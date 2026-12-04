@@ -75,17 +75,17 @@ jobs:
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-          DOKPLOY_APPLICATION_ID: ${{ matrix.image == 'web' && vars.DOKPLOY_APPLICATION_ID || vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
+          DEPLOY_IMAGE_KIND: ${{ matrix.image }}
+          DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
+          DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           VAULT_PROVIDER: ${{ github.ref_name == 'main' && 'infisical-wc-prod' || 'infisical-wc-dev' }}
         run: |
-          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\n' >> "${GITHUB_ENV}"
+          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
           : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
           source scripts/dokploy-get.sh
-          application="$(dokploy_get "application.one?applicationId=${DOKPLOY_APPLICATION_ID}")"
-          if ! jq -e --arg expected "${DOKPLOY_APPLICATION_ID}" '.applicationId == $expected' <<<"${application}" >/dev/null; then
-            printf '%s\n' 'Dokploy returned a different application' >&2
-            exit 1
-          fi
+          dokploy_select_application
+          application="$(dokploy_get_application)"
+          unset CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET DOKPLOY_ACCESS_ORIGIN DOKPLOY_API_KEY
           secret_dir="${RUNNER_TEMP}/build-secrets"
           mkdir -p "${secret_dir}"
           build_args=""
@@ -258,11 +258,15 @@ jobs:
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-          DOKPLOY_APPLICATION_ID: ${{ matrix.image == 'web' && vars.DOKPLOY_APPLICATION_ID || vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
+          DEPLOY_IMAGE_KIND: ${{ matrix.image }}
+          DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
+          DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           IMAGE_REF: ${{ steps.index.outputs.image_ref }}
           SITE_URL: ${{ matrix.image == 'web' && (github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com') || '' }}
         run: |
-          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\n' >> "${GITHUB_ENV}"
+          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
           : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
+          source scripts/dokploy-get.sh
+          dokploy_select_application
           # The web image's release id is the short HEAD hash (Dockerfile builder stage).
           bash scripts/dokploy-deploy-image.sh "${IMAGE_REF}" "${SITE_URL}" "$(git rev-parse --short HEAD)"

@@ -9,10 +9,21 @@ dokploy_check_access() {
     printf '%s\n' 'Dokploy Access credentials must be configured together' >&2
     return 1
   fi
-  if [[ ! "${DOKPLOY_URL:-}" =~ ^https://[A-Za-z0-9.-]+(:443)?/?$ ]]; then
-    printf '%s\n' 'Dokploy Access requires a plain HTTPS origin' >&2
+  local origin="${DOKPLOY_URL:-}" approved="${DOKPLOY_ACCESS_ORIGIN:-}"
+  if [[ ! "${origin%/}" =~ ^https://[A-Za-z0-9.-]+(:443)?$ || "${origin%/}" != "${approved%/}" ]]; then
+    printf '%s\n' 'Dokploy Access requires the approved HTTPS origin' >&2
     return 1
   fi
+}
+
+dokploy_select_application() {
+  case "${DEPLOY_IMAGE_KIND:-}" in
+    web) DOKPLOY_APPLICATION_ID="${DOKPLOY_WEB_APPLICATION_ID:-}" ;;
+    scheduler) DOKPLOY_APPLICATION_ID="${DOKPLOY_SCHEDULER_APPLICATION_ID:-}" ;;
+    *) printf '%s\n' 'Unknown Dokploy deployment target' >&2; return 1 ;;
+  esac
+  : "${DOKPLOY_APPLICATION_ID:?Missing Dokploy application ID for the selected target}"
+  export DOKPLOY_APPLICATION_ID
 }
 
 dokploy_headers() {
@@ -62,4 +73,15 @@ dokploy_get() {
   printf 'Dokploy %s read failed: curl=%s HTTP=%s media=%s body=%s redirect=%s\n' \
     "${route%%\?*}" "${curl_status}" "${http_status}" "${media}" "${json_body}" "${redirect}" >&2
   return 1
+}
+
+dokploy_get_application() {
+  : "${DOKPLOY_APPLICATION_ID:?Missing Dokploy application ID}"
+  local application
+  application="$(dokploy_get "application.one?applicationId=${DOKPLOY_APPLICATION_ID}")" || return 1
+  if ! jq -e --arg expected "${DOKPLOY_APPLICATION_ID}" '.applicationId == $expected' <<<"${application}" >/dev/null 2>&1; then
+    printf '%s\n' 'Dokploy returned a different application' >&2
+    return 1
+  fi
+  printf '%s' "${application}"
 }

@@ -83,6 +83,7 @@ printf '%s\\n' CALL "$@" >> "$CALL_LOG"
 while IFS= read -r header; do printf '%s\\n' "$header"; done >> "$CALL_LOG"
 case "\${!#}" in
   *application.one*) printf '%s\\n200\\tapplication/json\\t' "$APPLICATION" ;;
+  *application.update*) printf '%s\\n200' "$UPDATE_REPLY" ;;
   *application.deploy*)
     if [[ -n "$REDIRECT" ]]; then printf 'private-body-canary\\n302';
     else printf '{"deploymentId":"deployment"}\\n200'; fi ;;
@@ -92,24 +93,31 @@ esac
 `,
       { mode: 0o700 },
     );
-    const run = async (overrides: Record<string, string>) => {
+    const run = async (overrides: Record<string, string>, update = false) => {
       await writeFile(callLog, "");
-      const child = spawn("bash", ["scripts/dokploy-deploy-image.sh", image], {
+      const command =
+        'source scripts/dokploy-get.sh; dokploy_select_application; exec bash scripts/dokploy-deploy-image.sh "$1"';
+      const child = spawn("bash", ["-ec", command, "fixture", image], {
         env: {
           NODE_ENV: "test",
           PATH: `${fixture}:/usr/bin:/bin`,
           HOME: fixture,
           CALL_LOG: callLog,
           REDIRECT: "",
+          UPDATE_REPLY: "true",
           DOKPLOY_URL: "https://dokploy.example.test",
+          DOKPLOY_ACCESS_ORIGIN: "https://dokploy.example.test",
           DOKPLOY_API_KEY: "dokploy-key-canary",
           CF_ACCESS_CLIENT_ID: "access-id-canary",
           CF_ACCESS_CLIENT_SECRET: "access-secret-canary",
-          DOKPLOY_APPLICATION_ID: "scheduler",
+          DEPLOY_IMAGE_KIND: "scheduler",
+          DOKPLOY_WEB_APPLICATION_ID: "",
+          DOKPLOY_SCHEDULER_APPLICATION_ID: "scheduler",
           GITHUB_SHA: "reviewed",
           APPLICATION: JSON.stringify({
+            applicationId: "scheduler",
             sourceType: "docker",
-            dockerImage: image,
+            dockerImage: update ? image.replace(/a{64}$/, "b".repeat(64)) : image,
             autoDeploy: false,
             registryId: "registry",
             labelsSwarm: { "otel.service.version": "reviewed" },
@@ -151,6 +159,8 @@ esac
       { CF_ACCESS_CLIENT_SECRET: "" },
       { DOKPLOY_URL: "http://127.0.0.1:9" },
       { DOKPLOY_URL: "https://dokploy.example.test@other.example.test" },
+      { DOKPLOY_URL: "https://other.example.test" },
+      { DEPLOY_IMAGE_KIND: "web" },
     ];
     for (const invalid of invalidEnvironments) {
       const result = await run(invalid);
@@ -161,6 +171,16 @@ esac
     expect(redirected.code).toBe(1);
     expect(redirected.output).toContain("Dokploy application.deploy write failed: curl=0 HTTP=302");
     expect(redirected.calls).toHaveLength(2);
+    const wrongApp = await run({ DOKPLOY_SCHEDULER_APPLICATION_ID: "different-app" });
+    expect(wrongApp.code).toBe(1);
+    expect(wrongApp.calls).toHaveLength(1);
+    const unacknowledged = await run({ UPDATE_REPLY: "false" }, true);
+    expect(unacknowledged.code).toBe(1);
+    expect(unacknowledged.output).toContain("did not acknowledge the application update");
+    expect(unacknowledged.calls).toHaveLength(2);
+    const acknowledged = await run({}, true);
+    expect(acknowledged.code).toBe(0);
+    expect(acknowledged.calls).toHaveLength(4);
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
@@ -176,6 +196,7 @@ it("reuses unchanged desired deployments but submits a new identity after runtim
     if (path === "/api/application.one") {
       response.end(
         JSON.stringify({
+          applicationId: "scheduler",
           sourceType: "docker",
           dockerImage: image,
           autoDeploy: false,
