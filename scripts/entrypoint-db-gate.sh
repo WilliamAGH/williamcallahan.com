@@ -149,7 +149,7 @@ require_embedding_failures_migration() {
         return 1
     fi
 
-    node --input-type=module <<'NODE'
+    run_bootstrap_step node --input-type=module <<'NODE'
 import postgres from "postgres";
 
 const requiredMigrationError =
