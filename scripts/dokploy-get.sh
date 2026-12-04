@@ -1,12 +1,35 @@
 #!/usr/bin/env bash
 
+dokploy_check_access() {
+  local access_id="${CF_ACCESS_CLIENT_ID:-}" access_secret="${CF_ACCESS_CLIENT_SECRET:-}"
+  if [[ -z "${access_id}" && -z "${access_secret}" ]]; then
+    return 0
+  fi
+  if [[ -z "${access_id}" || -z "${access_secret}" ]]; then
+    printf '%s\n' 'Dokploy Access credentials must be configured together' >&2
+    return 1
+  fi
+  if [[ ! "${DOKPLOY_URL:-}" =~ ^https://[A-Za-z0-9.-]+(:443)?/?$ ]]; then
+    printf '%s\n' 'Dokploy Access requires a plain HTTPS origin' >&2
+    return 1
+  fi
+}
+
+dokploy_headers() {
+  printf 'x-api-key: %s\n' "${DOKPLOY_API_KEY}"
+  if [[ -n "${CF_ACCESS_CLIENT_ID:-}" ]]; then
+    printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' \
+      "${CF_ACCESS_CLIENT_ID}" "${CF_ACCESS_CLIENT_SECRET}"
+  fi
+}
+
 # Dokploy reads return JSON. Report only safe response metadata when an ingress
 # reply is not the API response; its body may contain application configuration.
 dokploy_get() {
   local route="$1" reply metadata http_status content_type redirect_path media body
   local curl_status=0 json_body=unchecked redirect=none
-  reply="$(printf 'x-api-key: %s\n' "${DOKPLOY_API_KEY}" |
-    curl -q -fs --connect-timeout 10 --max-time 30 -H @- \
+  dokploy_check_access || return 1
+  reply="$(dokploy_headers | curl -q -fs --connect-timeout 10 --max-time 30 -H @- \
       --write-out $'\n%{http_code}\t%{content_type}\t%{redirect_url}' "${DOKPLOY_URL%/}/api/${route}")" || curl_status=$?
   metadata="${reply##*$'\n'}"
   http_status="${metadata%%$'\t'*}"

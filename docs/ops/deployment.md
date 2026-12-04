@@ -198,6 +198,12 @@ image, so ARM64 hosts need this publisher.
   If the reply is not HTTP 200 with a JSON media type, check the curl exit code, HTTP status,
   and media classification in the job log before retrying. The helper does not follow redirects
   or print the response body, request parameters, or API key.
+- Cloudflare Access authenticates the release workflow before Dokploy checks the existing API key.
+  The expiring service identity lives in a separate Infisical project readable only by the two
+  branch- and workflow-bound GitHub identities. Only the masked project reference lives in GitHub.
+  Its grant covers the application and deployment operations the workflow uses, not the dashboard.
+  Both jobs load the identity immediately before use and clear it for subsequent steps. Neither
+  reads nor writes follow redirects. A refused write is not replayed.
 - `scripts/dokploy-deploy-image.sh` switches the application to `sourceType: docker` with the
   exact `<tag>@<digest>` reference, deploys it, waits for the deployment row, then waits until
   consecutive uncached requests all advertise `dpl=<short sha>`.

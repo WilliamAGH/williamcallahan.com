@@ -20,14 +20,17 @@ api="${DOKPLOY_URL%/}/api"
 # shellcheck source=scripts/dokploy-get.sh
 source "$(dirname "${BASH_SOURCE[0]}")/dokploy-get.sh"
 dokploy_post() {
-  local response
-  if ! response="$(printf 'x-api-key: %s\n' "${DOKPLOY_API_KEY}" | curl -sS --fail-with-body --connect-timeout 10 --max-time 30 -H @- \
-    -H 'content-type: application/json' -X POST --data "$2" "${api}/$1")"; then
-    # Only the error message: a full response body can echo application configuration.
-    echo "::error::Dokploy $1 failed: $(jq -r '.message // "no message"' <<<"${response}" 2>/dev/null || echo unparsable)" >&2
+  local response status curl_status=0
+  dokploy_check_access || return 1
+  response="$(dokploy_headers | curl -q -fs --connect-timeout 10 --max-time 30 -H @- \
+    -H 'content-type: application/json' -X POST --data "$2" --write-out $'\n%{http_code}' "${api}/$1")" || curl_status=$?
+  status="${response##*$'\n'}"
+  [[ "${status}" =~ ^[0-9]{3}$ ]] || status=unavailable
+  if [[ "${curl_status}" != 0 || "${status}" != 2[0-9][0-9] ]]; then
+    printf 'Dokploy %s write failed: curl=%s HTTP=%s\n' "$1" "${curl_status}" "${status}" >&2
     return 1
   fi
-  printf '%s' "${response}"
+  printf '%s' "${response%$'\n'*}"
 }
 
 application="$(dokploy_get "application.one?applicationId=${DOKPLOY_APPLICATION_ID}")"
@@ -68,7 +71,11 @@ deployment_key="$(jq -cS --arg image "${image_ref}" --argjson labels "${target_l
 deploy_body="$(jq -nc --arg id "${DOKPLOY_APPLICATION_ID}" --arg image "${image_ref}" --arg key "${deployment_key}" \
   --argjson labels "${target_labels}" \
   '{applicationId: $id, expectedDockerImage: $image, expectedLabelsSwarm: $labels, idempotencyKey: $key}')"
-deployment_id="$(dokploy_post application.deploy "${deploy_body}" | jq -er '.deploymentId')"
+deployment_response="$(dokploy_post application.deploy "${deploy_body}")"
+if ! deployment_id="$(jq -er '.deploymentId | select(type == "string" and length > 0)' <<<"${deployment_response}" 2>/dev/null)"; then
+  printf '%s\n' 'Dokploy deployment reply did not contain an ID' >&2
+  exit 1
+fi
 echo "Dokploy deployment ${deployment_id} submitted"
 
 # Dokploy reports `done` only after Swarm's start-first update converges. The

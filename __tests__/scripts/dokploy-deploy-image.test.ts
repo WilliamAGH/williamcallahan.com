@@ -3,7 +3,7 @@ import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -40,6 +40,8 @@ it.each([
         env: {
           ...process.env,
           DOKPLOY_URL: `http://127.0.0.1:${address.port}`,
+          CF_ACCESS_CLIENT_ID: "",
+          CF_ACCESS_CLIENT_SECRET: "",
           DOKPLOY_API_KEY: "key-canary",
           DOKPLOY_APPLICATION_ID: "query-canary",
           CURL_HOME: curlHome,
@@ -67,6 +69,105 @@ it.each([
     }
   },
 );
+
+it("sends the complete Access identity only on HTTPS and never follows a write redirect", async () => {
+  const fixture = await mkdtemp(join(tmpdir(), "dokploy-access-"));
+  const callLog = join(fixture, "calls");
+  const image = `registry.example.com/scheduler:reviewed@sha256:${"a".repeat(64)}`;
+  try {
+    await writeFile(
+      join(fixture, "curl"),
+      `#!/usr/bin/env bash
+set -eu
+printf '%s\\n' CALL "$@" >> "$CALL_LOG"
+while IFS= read -r header; do printf '%s\\n' "$header"; done >> "$CALL_LOG"
+case "\${!#}" in
+  *application.one*) printf '%s\\n200\\tapplication/json\\t' "$APPLICATION" ;;
+  *application.deploy*)
+    if [[ -n "$REDIRECT" ]]; then printf 'private-body-canary\\n302';
+    else printf '{"deploymentId":"deployment"}\\n200'; fi ;;
+  *deployment.all*) printf '[{"deploymentId":"deployment","status":"done"}]\\n200\\tapplication/json\\t' ;;
+  *) exit 2 ;;
+esac
+`,
+      { mode: 0o700 },
+    );
+    const run = async (overrides: Record<string, string>) => {
+      await writeFile(callLog, "");
+      const child = spawn("bash", ["scripts/dokploy-deploy-image.sh", image], {
+        env: {
+          NODE_ENV: "test",
+          PATH: `${fixture}:/usr/bin:/bin`,
+          HOME: fixture,
+          CALL_LOG: callLog,
+          REDIRECT: "",
+          DOKPLOY_URL: "https://dokploy.example.test",
+          DOKPLOY_API_KEY: "dokploy-key-canary",
+          CF_ACCESS_CLIENT_ID: "access-id-canary",
+          CF_ACCESS_CLIENT_SECRET: "access-secret-canary",
+          DOKPLOY_APPLICATION_ID: "scheduler",
+          GITHUB_SHA: "reviewed",
+          APPLICATION: JSON.stringify({
+            sourceType: "docker",
+            dockerImage: image,
+            autoDeploy: false,
+            registryId: "registry",
+            labelsSwarm: { "otel.service.version": "reviewed" },
+          }),
+          ...overrides,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let output = "";
+      for (const stream of [child.stdout, child.stderr]) {
+        stream.on("data", (chunk: Buffer) => {
+          output += chunk.toString();
+        });
+      }
+      const [code] = await once(child, "close");
+      expect(output).not.toMatch(
+        /access-(id|secret)-canary|dokploy-key-canary|private-body-canary/,
+      );
+      return {
+        code,
+        output,
+        calls: (await readFile(callLog, "utf8")).split("CALL\n").filter(Boolean),
+      };
+    };
+    const success = await run({});
+    expect(success.code).toBe(0);
+    expect(success.calls).toHaveLength(3);
+    for (const call of success.calls) {
+      expect(call.startsWith("-q\n")).toBe(true);
+      const headers = call.split("\n").filter((line) => /^(CF-Access-|x-api-key:)/.test(line));
+      expect(headers).toEqual([
+        "x-api-key: dokploy-key-canary",
+        "CF-Access-Client-Id: access-id-canary",
+        "CF-Access-Client-Secret: access-secret-canary",
+      ]);
+      expect(call.replace(headers.join("\n"), "")).not.toMatch(
+        /canary|(?:^|\n)(?:--location|-L)\n/,
+      );
+    }
+    const invalidEnvironments: Record<string, string>[] = [
+      { CF_ACCESS_CLIENT_ID: "" },
+      { CF_ACCESS_CLIENT_SECRET: "" },
+      { DOKPLOY_URL: "http://127.0.0.1:9" },
+      { DOKPLOY_URL: "https://dokploy.example.test@other.example.test" },
+    ];
+    for (const invalid of invalidEnvironments) {
+      const result = await run(invalid);
+      expect(result.code).toBe(1);
+      expect(result.calls).toEqual([]);
+    }
+    const redirected = await run({ REDIRECT: "true" });
+    expect(redirected.code).toBe(1);
+    expect(redirected.output).toContain("Dokploy application.deploy write failed: curl=0 HTTP=302");
+    expect(redirected.calls).toHaveLength(2);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
 
 it("reuses unchanged desired deployments but submits a new identity after runtime configuration changes", async () => {
   const image = `registry.example.com/scheduler:reviewed@sha256:${"a".repeat(64)}`;
@@ -123,6 +224,8 @@ it("reuses unchanged desired deployments but submits a new identity after runtim
       env: {
         ...process.env,
         DOKPLOY_URL: `http://127.0.0.1:${address.port}`,
+        CF_ACCESS_CLIENT_ID: "",
+        CF_ACCESS_CLIENT_SECRET: "",
         DOKPLOY_API_KEY: "fixture",
         DOKPLOY_APPLICATION_ID: "scheduler",
         GITHUB_SHA: "reviewed",

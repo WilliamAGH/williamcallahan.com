@@ -22,6 +22,7 @@ concurrency:
 # Each job reads them over OIDC with the identity bound to its GitHub environment.
 jobs:
   build:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
     name: Build ${{ matrix.image }} (${{ matrix.platform }})
     # Native runner per platform: a Next.js build under QEMU is too slow.
     runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -55,6 +56,16 @@ jobs:
           project-slug: williamcallahan-com-zo0a
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
 
+      - name: Load Dokploy Access identity
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with: &dokploy_access
+          method: oidc
+          identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
+          domain: https://infisical.haiku.host
+          project-id: ${{ secrets.DOKPLOY_ACCESS_PROJECT_ID }}
+          env-slug: prod
+          include-imports: false
+
       # Each build reads the build arguments and BuildKit secrets stored on the
       # Dokploy application it deploys to, BASE_REGISTRY included, so Dokploy stays
       # their owner. A reference to this environment's Infisical provider resolves
@@ -67,8 +78,14 @@ jobs:
           DOKPLOY_APPLICATION_ID: ${{ matrix.image == 'web' && vars.DOKPLOY_APPLICATION_ID || vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           VAULT_PROVIDER: ${{ github.ref_name == 'main' && 'infisical-wc-prod' || 'infisical-wc-dev' }}
         run: |
+          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\n' >> "${GITHUB_ENV}"
+          : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
           source scripts/dokploy-get.sh
           application="$(dokploy_get "application.one?applicationId=${DOKPLOY_APPLICATION_ID}")"
+          if ! jq -e --arg expected "${DOKPLOY_APPLICATION_ID}" '.applicationId == $expected' <<<"${application}" >/dev/null; then
+            printf '%s\n' 'Dokploy returned a different application' >&2
+            exit 1
+          fi
           secret_dir="${RUNNER_TEMP}/build-secrets"
           mkdir -p "${secret_dir}"
           build_args=""
@@ -233,6 +250,10 @@ jobs:
           digest="$(docker buildx imagetools inspect "${tag}" --format '{{json .Manifest}}' | jq -er '.digest')"
           echo "image_ref=${IMAGE}:${GITHUB_REF_NAME}-${GITHUB_SHA}@${digest}" >> "${GITHUB_OUTPUT}"
 
+      - name: Load Dokploy Access identity
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with: *dokploy_access
+
       - name: Deploy the digest to Dokploy
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
@@ -241,5 +262,7 @@ jobs:
           IMAGE_REF: ${{ steps.index.outputs.image_ref }}
           SITE_URL: ${{ matrix.image == 'web' && (github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com') || '' }}
         run: |
+          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\n' >> "${GITHUB_ENV}"
+          : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
           # The web image's release id is the short HEAD hash (Dockerfile builder stage).
           bash scripts/dokploy-deploy-image.sh "${IMAGE_REF}" "${SITE_URL}" "$(git rev-parse --short HEAD)"
