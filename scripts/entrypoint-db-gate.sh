@@ -1,8 +1,22 @@
 #!/usr/bin/env bash
-# Shared database gate for container entrypoints (web + scheduler).
-# Source this file, then call:
-#   rewrite_database_url_for_internal_service
-#   wait_for_database_readiness   (gate startup until the DB endpoint accepts TCP)
+# Shared startup and database gate for the web and scheduler containers.
+
+abort_bootstrap() {
+    echo "[Entrypoint] Signal received during bootstrap; aborting startup" >&2
+    # Bootstrap runs one job at a time. Address the job directly so a signal
+    # between launch and wait still reaches the child, not a stale PID.
+    if kill -TERM %+ 2>/dev/null; then
+        wait %+ 2>/dev/null || true
+    fi
+    exit 143
+}
+
+run_bootstrap_step() {
+    # Bash dispatches traps during wait, not while an external command runs
+    # in the foreground. Preserve stdin for the database probe's here-document.
+    "$@" <&0 &
+    wait "$!"
+}
 
 # Every runtime (production, development, preview) reaches the one shared database
 # through the internal tailnet route; only off-tailnet GitHub-hosted builds use the
@@ -67,7 +81,7 @@ NODE
 }
 
 check_database_endpoint_once() {
-    node <<'NODE'
+    run_bootstrap_step node <<'NODE'
 const net = require("node:net");
 const raw = process.env.DATABASE_URL ?? "";
 if (!raw) {
@@ -118,7 +132,7 @@ wait_for_database_readiness() {
             return 0
         fi
         echo "⏳ [Entrypoint] Database not reachable yet (attempt ${attempt}/${max_attempts}); retrying in ${retry_seconds}s"
-        sleep "$retry_seconds"
+        run_bootstrap_step sleep "$retry_seconds"
         attempt=$((attempt + 1))
     done
 

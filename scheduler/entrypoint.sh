@@ -4,33 +4,9 @@
 # The web container (scripts/entrypoint.sh) serves traffic only.
 set -euo pipefail
 
-# Everything before the final exec runs with this shell as PID 1, for minutes:
-# the database gate retries, then the data bootstrap. Bash defers traps until the
-# foreground command returns, so every long step is backgrounded and waited on.
-# Without this a SIGTERM in that window is dropped until the orchestrator SIGKILLs.
-bootstrap_pid=""
-
-abort_bootstrap() {
-    echo "🛑 [Entrypoint] SIGTERM received during bootstrap; aborting startup" >&2
-    if [ -n "$bootstrap_pid" ]; then
-        kill -TERM "$bootstrap_pid" 2>/dev/null || true
-        wait "$bootstrap_pid" 2>/dev/null || true
-    fi
-    exit 143
-}
-trap abort_bootstrap TERM INT
-
-run_bootstrap_step() {
-    "$@" &
-    bootstrap_pid=$!
-    local status=0
-    wait "$bootstrap_pid" || status=$?
-    bootstrap_pid=""
-    return "$status"
-}
-
 # shellcheck source=scripts/entrypoint-db-gate.sh
 source /app/scripts/entrypoint-db-gate.sh
+trap abort_bootstrap TERM INT
 
 rewrite_database_url_for_internal_service
 wait_for_database_readiness
