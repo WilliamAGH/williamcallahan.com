@@ -122,9 +122,9 @@ official releases for the existing script tests. The job does not fetch Ubuntu
 packages. Keep the image version paired with
 `@playwright/test`; mismatched versions cannot locate the expected browser binaries.
 It invokes `pnpm run verify:browser`, which adds the blog E2E test after the
-browser-free gate. The pre-push hook in `.config/lefthook.yml` runs the production build
-and then the browser-free `pnpm run verify` gate for every branch push; a push that only
-updates `refs/wip/*` skips both.
+browser-free gate. The pre-push hook in `.config/lefthook.yml` runs `pnpm run verify`
+for branch pushes; `refs/wip/*` pushes skip it. Deploy builds the release images with
+Dokploy's build configuration. The hook does not build against a local `.env`.
 
 ## MDX Toolchain Compatibility
 
