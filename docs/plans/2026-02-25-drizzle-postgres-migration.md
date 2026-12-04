@@ -2,7 +2,7 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** Replace all S3 JSON persistence/retrieval with PostgreSQL via Drizzle ORM, using the PG 18 instance at `167.234.219.57:5438` with 3-layer hybrid search (FTS + trigram + pgvector).
+**Goal:** Replace all S3 JSON persistence/retrieval with PostgreSQL via Drizzle ORM, using PostgreSQL 18 with 3-layer hybrid search (FTS + trigram + pgvector).
 
 **Architecture:** Drizzle schema is the single source of truth for types (Option A). Existing Zod schemas in `src/types/schemas/` are retired entity-by-entity as Drizzle tables replace them. The data access layer (`src/lib/data-access/`, `src/lib/bookmarks/`) is surgically edited to swap S3 JSON reads/writes for Drizzle queries. S3 stays for binary assets (images, OG cache). Blog MDX files stay on filesystem.
 
@@ -14,7 +14,7 @@
 
 - [ ] Read `docs/standards/code-change.md` before any edit [CC0d]
 - [ ] Confirm `bun run validate` passes on current `dev` branch before starting
-- [ ] Confirm PG 18 instance is accessible: `psql "postgres://...@167.234.219.57:5438/postgres?sslmode=require" -c "SELECT 1;"`
+- [ ] Confirm PG 18 instance is accessible: `psql "$DATABASE_URL" -c "SELECT 1;"`
 - [ ] Extensions verified: vector 0.8.2, pg_trgm 1.6, unaccent 1.1, btree_gin 1.3, fuzzystrmatch 1.2, pg_stat_statements 1.12
 
 ---
@@ -117,7 +117,7 @@ git add src/lib/db/connection.ts drizzle.config.ts
 git commit -m "feat(db): add Drizzle connection and drizzle-kit config"
 ```
 
-**ENV Note [CC0i]:** `DATABASE_URL` is a new required env var. Add to `.env-example` with placeholder. Value: `postgres://postgres:<password>@167.234.219.57:5438/postgres?sslmode=require`.
+**ENV Note [CC0i]:** `DATABASE_URL` is a new required env var. Add to `.env-example` with placeholder. Value: `postgres://postgres:<password>@db.internal:5432/postgres?sslmode=require`.
 
 ---
 
@@ -263,7 +263,7 @@ git commit -m "feat(db): add bookmarks Drizzle schema with hybrid search columns
 **Step 1: Push schema**
 
 ```bash
-DATABASE_URL="postgres://postgres:<password>@<host>:5438/postgres?sslmode=require" bun drizzle-kit push
+DATABASE_URL="postgres://postgres:<password>@<host>:5432/postgres?sslmode=require" bun drizzle-kit push
 ```
 
 Expected: creates `bookmarks` table with all columns and indexes.
@@ -271,7 +271,7 @@ Expected: creates `bookmarks` table with all columns and indexes.
 **Step 2: Verify in psql**
 
 ```bash
-psql "postgres://...@167.234.219.57:5438/postgres?sslmode=require" \
+psql "$DATABASE_URL" \
   -c "\d bookmarks" \
   -c "\di+ idx_bookmarks_*"
 ```
@@ -514,13 +514,13 @@ migrate().catch((err) => {
 **Step 2: Run migration**
 
 ```bash
-DATABASE_URL="postgres://...@167.234.219.57:5438/postgres?sslmode=require" bun run scripts/migrate-s3-to-postgres.ts
+node --env-file-if-exists=.env scripts/migrate-s3-data-to-pg.node.mjs
 ```
 
 **Step 3: Verify data**
 
 ```bash
-psql "postgres://...@167.234.219.57:5438/postgres?sslmode=require" \
+psql "$DATABASE_URL" \
   -c "SELECT count(*) FROM bookmarks;" \
   -c "SELECT id, slug, title, search_vector IS NOT NULL AS has_fts FROM bookmarks LIMIT 5;"
 ```
@@ -774,7 +774,7 @@ git commit -m "feat(db): add generated Drizzle migration SQL"
 **Step 1: Add DATABASE_URL to .env-example**
 
 ```
-DATABASE_URL=postgres://user:password@host:5438/postgres?sslmode=require
+DATABASE_URL=postgres://user:password@host:5432/postgres?sslmode=require
 ```
 
 **Step 2: Run full validation suite**

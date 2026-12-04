@@ -141,6 +141,7 @@ async function main() {
   const { BOOKMARKS_API_CONFIG } = await import("../src/lib/constants.ts");
   const karakeepBase = BOOKMARKS_API_CONFIG.API_URL;
   const karakeepToken = BOOKMARKS_API_CONFIG.BEARER_TOKEN;
+  if (!karakeepBase) throw new Error("BOOKMARKS_API_URL is required.");
   if (!karakeepToken) throw new Error("BOOKMARK_BEARER_TOKEN is required.");
   const siteBase = (process.env.SITE_SEARCH_BASE?.trim() || "http://localhost:3000").replace(
     /\/?$/,

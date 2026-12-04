@@ -85,10 +85,12 @@ For a route param `feature`, the server resolves configuration with this precede
    - `AI_DEFAULT_OPENAI_API_KEY` (optional for config resolution; required before upstream calls when no feature key is set)
    - `AI_DEFAULT_MAX_PARALLEL` (optional; default: 1)
 3. Built-in non-secret defaults:
-   - `baseUrl = https://api.llm-gateway.iocloudhost.net`
    - `model = qwen3.8-27b-self-hosted`
    - `maxParallel = 1`
    - no API key
+
+Set a feature-specific URL or `AI_DEFAULT_OPENAI_BASE_URL` before calling the gateway
+(for example, `https://llm.example.com`). There is no built-in upstream URL.
 
 `<FEATURE>` is normalized server-side as: uppercase, non-alphanumerics replaced with `_`.
 

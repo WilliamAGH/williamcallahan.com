@@ -18,56 +18,70 @@ run_bootstrap_step() {
     wait "$!"
 }
 
-# Every runtime (production, development, preview) reaches the one shared database
-# through the internal tailnet route; only off-tailnet GitHub-hosted builds use the
-# public listener, and their workflow points INTERNAL_DATABASE_* at it.
-EXTERNAL_PRODUCTION_DB_HOST="167.234.219.57"
-EXTERNAL_PRODUCTION_DB_PORT="5438"
-
+# Runtimes use a direct database route. Off-network builds may explicitly select
+# their reachable endpoint via INTERNAL_DATABASE_HOST and INTERNAL_DATABASE_PORT.
 rewrite_database_url_for_internal_service() {
     if [ -z "${DATABASE_URL:-}" ]; then
         return 0
     fi
 
-    local internal_host="${INTERNAL_DATABASE_HOST:-}"
-    local internal_port="${INTERNAL_DATABASE_PORT:-}"
     local rewritten_url
-
     if ! rewritten_url="$(
         DATABASE_URL="$DATABASE_URL" \
-        EXTERNAL_DB_HOST="$EXTERNAL_PRODUCTION_DB_HOST" \
-        EXTERNAL_DB_PORT="$EXTERNAL_PRODUCTION_DB_PORT" \
-        INTERNAL_DB_HOST="$internal_host" \
-        INTERNAL_DB_PORT="$internal_port" \
+        EXTERNAL_PRODUCTION_DB_HOST="${EXTERNAL_PRODUCTION_DB_HOST:-}" \
+        EXTERNAL_PRODUCTION_DB_PORT="${EXTERNAL_PRODUCTION_DB_PORT:-}" \
+        INTERNAL_DATABASE_HOST="${INTERNAL_DATABASE_HOST:-}" \
+        INTERNAL_DATABASE_PORT="${INTERNAL_DATABASE_PORT:-}" \
         node <<'NODE'
-const raw = process.env.DATABASE_URL ?? "";
-if (!raw) {
-  process.exit(0);
-}
+const { BlockList, isIP } = require("node:net");
+const normalizeHost = (host) => host.toLowerCase().replace(/\.$/, "").replace(/^\[|\]$/g, "");
+const directNetworks = new BlockList();
+directNetworks.addSubnet("10.0.0.0", 8);
+directNetworks.addSubnet("172.16.0.0", 12);
+directNetworks.addSubnet("192.168.0.0", 16);
+directNetworks.addSubnet("100.64.0.0", 10); // Tailnet IPv4 range.
+directNetworks.addSubnet("fd7a:115c:a1e0::", 48, "ipv6"); // Tailnet IPv6 range.
+
 try {
-  const parsed = new URL(raw);
+  const parsed = new URL(process.env.DATABASE_URL);
+  if (!["postgres:", "postgresql:"].includes(parsed.protocol) || !parsed.hostname) {
+    throw new Error("Expected a PostgreSQL URL with a host.");
+  }
+  const currentHost = normalizeHost(parsed.hostname);
   const currentPort = parsed.port || "5432";
-  const isExternalEndpoint =
-    parsed.hostname === process.env.EXTERNAL_DB_HOST &&
-    currentPort === process.env.EXTERNAL_DB_PORT;
-  if (!isExternalEndpoint) {
-    process.exit(0);
-  }
-  const targetHost = process.env.INTERNAL_DB_HOST;
-  const targetPort = process.env.INTERNAL_DB_PORT;
+  const loopback = currentHost === "localhost" || currentHost === "::1" ||
+    (isIP(currentHost) === 4 && currentHost.startsWith("127."));
+  if (loopback) process.exit(0);
+
+  const externalHost = normalizeHost(process.env.EXTERNAL_PRODUCTION_DB_HOST.trim());
+  const externalPort = process.env.EXTERNAL_PRODUCTION_DB_PORT.trim();
+  const knownExternal = externalHost && currentHost === externalHost &&
+    (!externalPort || currentPort === externalPort);
+  const ipVersion = isIP(currentHost);
+  const directRoute = ipVersion
+    ? directNetworks.check(currentHost, ipVersion === 6 ? "ipv6" : "ipv4")
+    : /^[a-z0-9-]+$/.test(currentHost) || /\.(internal|local)$/.test(currentHost);
+  if (!knownExternal && directRoute) process.exit(0);
+
+  const targetHost = process.env.INTERNAL_DATABASE_HOST.trim();
+  const targetPort = process.env.INTERNAL_DATABASE_PORT.trim();
   if (!targetHost || !targetPort) {
-    console.error("[Entrypoint] INTERNAL_DATABASE_HOST and INTERNAL_DATABASE_PORT are required to route DATABASE_URL off the public proxy listener.");
-    process.exit(1);
+    throw new Error("INTERNAL_DATABASE_HOST and INTERNAL_DATABASE_PORT are required for a non-direct DATABASE_URL.");
   }
-  const targetChanged = parsed.hostname !== targetHost || currentPort !== targetPort;
-  if (targetChanged) {
-    parsed.hostname = targetHost;
-    parsed.port = targetPort;
-    process.stdout.write(parsed.toString());
+  const host = normalizeHost(targetHost);
+  const portNumber = Number(targetPort);
+  if (!(isIP(host) || /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(host)) ||
+      !/^\d+$/.test(targetPort) || portNumber < 1 || portNumber > 65535) {
+    throw new Error("Invalid INTERNAL_DATABASE_HOST or INTERNAL_DATABASE_PORT.");
   }
-} catch (e) {
-  console.error("[Entrypoint] Failed to parse DATABASE_URL for internal rewrite:", e?.message ?? e);
-  process.exit(1);
+  const port = String(portNumber);
+  if (host === currentHost && port === currentPort) process.exit(0);
+  parsed.hostname = isIP(host) === 6 ? `[${host}]` : host;
+  parsed.port = port;
+  process.stdout.write(parsed.toString());
+} catch (error) {
+  console.error("[Entrypoint] Failed to route DATABASE_URL:", error.message);
+  process.exitCode = 1;
 }
 NODE
     )"; then
@@ -76,7 +90,7 @@ NODE
 
     if [ -n "$rewritten_url" ]; then
         export DATABASE_URL="$rewritten_url"
-        echo "✅ [Entrypoint] Rewrote DATABASE_URL to internal DB service (${internal_host}:${internal_port})"
+        echo "✅ [Entrypoint] Rewrote DATABASE_URL to the configured database endpoint"
     fi
 }
 
@@ -91,7 +105,7 @@ let host;
 let port;
 try {
   const parsed = new URL(raw);
-  host = parsed.hostname;
+  host = parsed.hostname.replace(/^\[|\]$/g, "");
   port = Number.parseInt(parsed.port || "5432", 10);
   if (!host || !Number.isInteger(port) || port <= 0) {
     process.exit(1);

@@ -11,6 +11,8 @@
  */
 
 import { execSync, spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /**
  * Smoke test suite for data-updater.ts script interface validation
@@ -156,7 +158,7 @@ describe("Scheduler and data-updater flag consistency", () => {
       env: {
         ...process.env,
         S3_BOOKMARKS_CRON: "invalid",
-        SCHEDULER_HEARTBEAT_FILE: "/tmp/scheduler-fatal-test-heartbeat",
+        SCHEDULER_HEARTBEAT_FILE: join(tmpdir(), "scheduler-fatal-test-heartbeat"),
       },
     });
 
@@ -194,12 +196,12 @@ describe("Scheduler and data-updater flag consistency", () => {
   });
 
   it("rewrites the database proxy route to the explicit target outside production too", () => {
-    const databaseUrl = "postgresql://user:password@167.234.219.57:5438/database?sslmode=require";
+    const databaseUrl = "postgresql://user:password@203.0.113.10:6433/database?sslmode=require";
     const result = spawnSync(
       "bash",
       [
         "-c",
-        'source "$1"; rewrite_database_url_for_internal_service >/dev/null; printf "%s" "$DATABASE_URL"',
+        'source "$1"; rewrite_database_url_for_internal_service >/dev/null && printf "%s" "$DATABASE_URL"',
         "bash",
         "scripts/entrypoint-db-gate.sh",
       ],
@@ -222,56 +224,100 @@ describe("Scheduler and data-updater flag consistency", () => {
     expect(rewritten.port).toBe("6432");
     expect(rewritten.username).toBe("user");
     expect(rewritten.password).toBe("password");
+    expect(rewritten.pathname).toBe("/database");
     expect(rewritten.searchParams.get("sslmode")).toBe("require");
   });
 
-  it("rejects a development database proxy route without an explicit target", () => {
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      DATABASE_URL: "postgresql://user:password@167.234.219.57:5438/database?sslmode=require",
-      NEXT_PUBLIC_SITE_URL: "https://dev.williamcallahan.com",
-    };
-    delete env.INTERNAL_DATABASE_HOST;
-    delete env.INTERNAL_DATABASE_PORT;
+  it.each([
+    ["203.0.113.10", "", ""],
+    ["proxy.example.com", "", ""],
+    ["10.0.0.10", "10.0.0.10", "6433"],
+    ["10.0.0.10", "10.0.0.10", ""],
+  ])(
+    "rejects non-direct database host %s without an explicit target",
+    (host, externalHost, externalPort) => {
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        DATABASE_URL: `postgresql://user:password@${host}:6433/database?sslmode=require`,
+        EXTERNAL_PRODUCTION_DB_HOST: externalHost,
+        EXTERNAL_PRODUCTION_DB_PORT: externalPort,
+        NEXT_PUBLIC_SITE_URL: "https://dev.williamcallahan.com",
+      };
+      delete env.INTERNAL_DATABASE_HOST;
+      delete env.INTERNAL_DATABASE_PORT;
 
-    const result = spawnSync(
-      "bash",
-      [
-        "-c",
-        'source "$1"; rewrite_database_url_for_internal_service',
+      const result = spawnSync(
         "bash",
-        "scripts/entrypoint-db-gate.sh",
-      ],
-      { cwd: process.cwd(), encoding: "utf8", env },
-    );
+        [
+          "-c",
+          'source "$1"; rewrite_database_url_for_internal_service',
+          "bash",
+          "scripts/entrypoint-db-gate.sh",
+        ],
+        { cwd: process.cwd(), encoding: "utf8", env },
+      );
 
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("INTERNAL_DATABASE_HOST and INTERNAL_DATABASE_PORT");
-  });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("INTERNAL_DATABASE_HOST and INTERNAL_DATABASE_PORT");
+    },
+  );
 
-  it("keeps an already-direct production database route without a target override", () => {
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      DATABASE_URL: "postgresql://user:password@100.64.0.10:6432/database?sslmode=require",
-      NEXT_PUBLIC_SITE_URL: "https://williamcallahan.com",
-    };
-    delete env.INTERNAL_DATABASE_HOST;
-    delete env.INTERNAL_DATABASE_PORT;
+  it.each(["100.64.0.10", "db.internal", "localhost", "[::1]"])(
+    "keeps the direct database route %s without a target override",
+    (host) => {
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        DATABASE_URL: `postgresql://user:password@${host}:6432/database?sslmode=require`,
+        EXTERNAL_PRODUCTION_DB_HOST: "",
+        EXTERNAL_PRODUCTION_DB_PORT: "",
+        NEXT_PUBLIC_SITE_URL: "https://williamcallahan.com",
+      };
+      delete env.INTERNAL_DATABASE_HOST;
+      delete env.INTERNAL_DATABASE_PORT;
 
-    const result = spawnSync(
-      "bash",
-      [
-        "-c",
-        'source "$1"; rewrite_database_url_for_internal_service >/dev/null; printf "%s" "$DATABASE_URL"',
+      const result = spawnSync(
         "bash",
-        "scripts/entrypoint-db-gate.sh",
-      ],
-      { cwd: process.cwd(), encoding: "utf8", env },
-    );
+        [
+          "-c",
+          'source "$1"; rewrite_database_url_for_internal_service >/dev/null && printf "%s" "$DATABASE_URL"',
+          "bash",
+          "scripts/entrypoint-db-gate.sh",
+        ],
+        { cwd: process.cwd(), encoding: "utf8", env },
+      );
 
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe(env.DATABASE_URL);
-  });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe(env.DATABASE_URL);
+    },
+  );
+
+  it.each(["localhost", "100.64.0.10", "db.internal", "203.0.113.10"])(
+    "keeps %s unchanged when it is direct or already matches the configured target",
+    (host) => {
+      const databaseUrl = `postgresql://user:password@${host}:6433/database?sslmode=require`;
+      const result = spawnSync(
+        "bash",
+        [
+          "-c",
+          'source "$1"; rewrite_database_url_for_internal_service >/dev/null && printf "%s" "$DATABASE_URL"',
+          "bash",
+          "scripts/entrypoint-db-gate.sh",
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            DATABASE_URL: databaseUrl,
+            INTERNAL_DATABASE_HOST: "203.0.113.10",
+            INTERNAL_DATABASE_PORT: "6433",
+          },
+        },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe(databaseUrl);
+    },
+  );
 
   it("fails closed when bootstrap cache revalidation cannot reach the web app", () => {
     const env: NodeJS.ProcessEnv = {
@@ -349,7 +395,6 @@ describe("Scheduler and data-updater flag consistency", () => {
 
   it("constructs the scheduler migration preflight client with required TLS", async () => {
     const fs = await import("node:fs/promises");
-    const { tmpdir } = await import("node:os");
     const path = await import("node:path");
     const temporaryDirectory = await fs.mkdtemp(path.join(tmpdir(), "scheduler-preflight-"));
     const packageDirectory = path.join(temporaryDirectory, "node_modules/postgres");

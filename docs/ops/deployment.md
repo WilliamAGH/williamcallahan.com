@@ -52,7 +52,7 @@ SHA-256 in Node's
 unsupported architectures. Do not replace that stage with a floating NodeSource
 `node_*.x` channel or application-level compatibility code.
 
-Production builds in `.github/workflows/deploy.yml` resolve `infisical-wc-prod` vault
+Production builds in `.github/workflows/deploy.yml` resolve production vault
 references into BuildKit secrets. The web Dockerfile mounts public build configuration as canonical files under
 `/run/secrets/build`, then promotes only present values before `pnpm run build`. This
 preserves ordinary `--build-arg` values when the corresponding optional secret is absent.
@@ -156,8 +156,8 @@ For a runtime update, change `package.json`'s version and both architecture chec
 together from the matching official release manifest, then verify each projected stage
 before deploying:
 
-Both Dockerfiles require `BASE_REGISTRY`, the Infisical key of the same name in project
-`williamcallahan-com`; run these inside `infisical run --projectId <project id> --env prod -- bash` so it is set:
+Both Dockerfiles require `BASE_REGISTRY`. Run these inside an Infisical shell for the
+site's production environment so it is set:
 
 ```bash
 docker buildx build --target node --build-arg BASE_REGISTRY="${BASE_REGISTRY:?}" --load \
@@ -183,18 +183,13 @@ image, so ARM64 hosts need this publisher.
 - A push to `dev` deploys the web image to the GitHub `development` environment; a push to
   `main` deploys web and scheduler to `production`. `DOKPLOY_APPLICATION_ID` (and, in
   production, `DOKPLOY_SCHEDULER_APPLICATION_ID`) are GitHub environment variables.
-- Registry hostnames live only in Infisical project `williamcallahan-com`: `IMAGE_REGISTRY`
+- Registry hostnames live only in the site’s Infisical project: `IMAGE_REGISTRY`
   receives the pushed images and `BASE_REGISTRY` serves the base images, in both `dev` and
   `prod`. No repository file, GitHub secret, or GitHub variable holds a registry hostname.
-- Every job reads Infisical over GitHub OIDC with the identity bound to its GitHub environment:
-  `github-actions-williamcallahan-com-production` (`5816c153-bc1f-4b51-a879-995bffba176b`)
-  reads `prod` for `production`, and `github-actions-williamcallahan-com-development`
-  (`ff932f6a-e086-443f-b27f-f884c91f37a7`) reads `dev` for `development`.
-- Each build reads `buildArgs` and `buildSecrets` from the Dokploy application it deploys
-  to, so Dokploy stays their owner. A `${{vault.infisical-wc-prod.KEY}}` (main) or
-  `${{vault.infisical-wc-dev.KEY}}` (dev) reference, `BASE_REGISTRY` included, resolves from
-  the job's Infisical step; any other vault reference fails the build. Plaintext
-  build-secret copies are not stored in GitHub. Both build and rollout use `scripts/dokploy-get.sh`.
+- Each job uses GitHub OIDC to read the Infisical environment bound to its GitHub environment.
+- Each build reads `buildArgs` and `buildSecrets` from its Dokploy application. Only vault
+  references assigned to that deployment environment are resolved; build secrets are not copied
+  into GitHub. Both build and rollout use `scripts/dokploy-get.sh`.
   If the reply is not HTTP 200 with a JSON media type, check the curl exit code, HTTP status,
   and media classification in the job log before retrying. The helper does not follow redirects
   or print the response body, request parameters, or API key.
@@ -210,29 +205,13 @@ image, so ARM64 hosts need this publisher.
 
 ## Production Control Plane (Dokploy)
 
-Dokploy project `BMXTsKla8_lsB6n63EqFT`, production environment
-`Twbm9C6LWHx9U5K6GxHuj`, owns both production applications:
+The production Dokploy environment owns the web and scheduler applications. Look up application IDs,
+placement, resource limits, and rollout settings in Dokploy. The image workflow disables native Git
+push builds and deploys the published digest.
 
-| Application | ID                      | Git source | Replicas | Resources                                                                |
-| ----------- | ----------------------- | ---------- | -------- | ------------------------------------------------------------------------ |
-| Web         | `bUgv7h_BN9tuULqqZjmRp` | `main`     | 2        | 10 GiB memory limit, 8 GiB reservation, no CPU limit or CPU reservation  |
-| Scheduler   | `OUteyEQrGINFHwCyYMVUa` | `main`     | 1        | 1 CPU limit, 3 GiB memory limit, 512 MiB reservation, no CPU reservation |
-
-The image workflow above disables native Git push builds and deploys the published digest.
-Only nodes labeled `williamcallahan.com.production=true` are eligible; `MaxReplicas: 1`
-keeps the two web replicas on different nodes. Live updates and rollbacks use `start-first`;
-read the current Dokploy/Swarm policy before planning rollout overlap rather than assuming
-an older documented placement or update order.
-
-`infisical-wc-prod` (`DmhmwE6WCLgWnnieZuPso`) is the production configuration
-owner. Dokploy stores only `${{vault.infisical-wc-prod.KEY}}` references; never copy
-secret values into an application environment, build argument, repository file, or
-deployment command. The provider assignment to the project and production environment
-is the attachment for both applications.
-
-The retained Coolify web (`d4oco0ck4o80g8skokgwcsk0`) and scheduler
-(`wmegirwbmj6ahx0pkzhqvi9l`) records are rollback sources only. Keep them stopped after
-the DNS cutover; do not delete them or re-enable their source deployment automation.
+Infisical owns production configuration. Dokploy stores vault references; never copy secret values
+into application settings, build arguments, repository files, or deployment commands. The stopped
+Coolify applications are rollback sources only; do not delete them or re-enable source deployments.
 
 ## Scheduler Service
 
@@ -275,15 +254,12 @@ docker run -d -p 3000:3000 --name williamcallahan-com williamcallahan-com
 
 ## Database Startup Safeguards
 
-Every web and scheduler runtime (production, development, preview) applies two safeguards at startup:
+Web and scheduler containers check `DATABASE_URL` before starting. The gate preserves loopback
+and direct routes (private IPs, tailnet IPs, or internal DNS names). Other URLs require both
+`INTERNAL_DATABASE_HOST` and `INTERNAL_DATABASE_PORT`; the gate switches the endpoint without
+changing the credentials, database name, or query parameters. Set `EXTERNAL_PRODUCTION_DB_HOST`
+and optionally `EXTERNAL_PRODUCTION_DB_PORT` to identify a proxy listener that would otherwise
+look like a direct route. Off-network builds can explicitly select their reachable endpoint
+using the same host and port settings.
 
-1. `DATABASE_URL` is rewritten from the public proxy endpoint to the
-   `INTERNAL_DATABASE_HOST` and `INTERNAL_DATABASE_PORT` tailnet route supplied by the
-   environment's Infisical provider (`infisical-wc-prod` or `infisical-wc-dev`). A runtime whose
-   `DATABASE_URL` names the public proxy without those two values exits at startup. Only
-   off-tailnet GitHub-hosted builds use the public listener (`.github/workflows/deploy.yml`).
-2. The app startup is gated until the resolved database endpoint is reachable.
-
-The stopped rollback records retain their former service-name default. Every Dokploy web and
-scheduler application must keep the explicit direct-tailnet host and port references in its
-runtime env; builds need no stored value because the workflow derives them from `DATABASE_URL`.
+Startup then waits for the selected database endpoint to accept TCP connections.

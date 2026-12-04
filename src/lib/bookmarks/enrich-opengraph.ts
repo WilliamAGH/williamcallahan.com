@@ -441,10 +441,10 @@ export async function processBookmarksInBatches(
 
 /** Fetches a Karakeep image asset with one retry and a deadline per complete download. */
 export async function fetchKarakeepImage(assetId: string): Promise<Buffer | null> {
-  const bearerToken = BOOKMARKS_API_CONFIG.BEARER_TOKEN;
+  const { API_URL: apiUrl, BEARER_TOKEN: bearerToken } = BOOKMARKS_API_CONFIG;
 
-  if (!bearerToken) {
-    console.warn("[fetchKarakeepImage] Bearer token not configured - returning null");
+  if (!apiUrl || !bearerToken) {
+    console.warn("[fetchKarakeepImage] Bookmarks API URL or bearer token not configured");
     return null;
   }
 
@@ -455,14 +455,11 @@ export async function fetchKarakeepImage(assetId: string): Promise<Buffer | null
     const buffer = await retryWithThrow(
       async () => {
         const deadline = AbortSignal.timeout(BOOKMARKS_API_CONFIG.REQUEST_TIMEOUT_MS);
-        const response = await fetchWithTimeout(
-          `${BOOKMARKS_API_CONFIG.API_URL}/assets/${assetId}`,
-          {
-            headers: { Authorization: `Bearer ${bearerToken}` },
-            timeout: BOOKMARKS_API_CONFIG.REQUEST_TIMEOUT_MS,
-            signal: deadline,
-          },
-        );
+        const response = await fetchWithTimeout(`${apiUrl}/assets/${assetId}`, {
+          headers: { Authorization: `Bearer ${bearerToken}` },
+          timeout: BOOKMARKS_API_CONFIG.REQUEST_TIMEOUT_MS,
+          signal: deadline,
+        });
         if (!response.ok) {
           console.warn(
             `[fetchKarakeepImage] Failed to fetch asset ${assetId}: ${response.status} ${response.statusText}`,

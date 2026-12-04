@@ -11,11 +11,9 @@
 "use client";
 
 import Script from "next/script";
-import { UMAMI_ENABLED } from "@/config/csp";
+import { getPlausibleOrigin } from "@/config/csp";
 import type { JSX } from "react";
 
-/** Umami hard limit on event names (see GH issue #2986) */
-const UMAMI_MAX_EVENT_NAME_LENGTH = 50;
 const SIMPLE_ANALYTICS_NOSCRIPT_PIXEL =
   '<img src="https://queue.simpleanalyticscdn.com/noscript.gif?collect-dnt=true" referrerpolicy="no-referrer-when-downgrade" width="1" height="1" style="display:none" alt="" />';
 const CLICKY_NOSCRIPT_PIXEL =
@@ -23,8 +21,7 @@ const CLICKY_NOSCRIPT_PIXEL =
 
 /**
  * Analytics component following official provider documentation
- * - Umami: Auto-tracks pageviews via data attributes
- * - Plausible: Auto-tracks pageviews when loaded
+ * - Plausible: Auto-tracks pageviews when configured
  * - Simple Analytics: Auto-tracks pageviews
  * - Clicky: Auto-tracks pageviews
  */
@@ -34,70 +31,26 @@ export function Analytics(): JSX.Element | null {
     return null;
   }
 
-  // Resolve site URL from build-time env var (NEXT_PUBLIC_* inlined at build).
-  // When missing, siteUrl is undefined — Umami and Plausible are deterministically
-  // skipped on both server and client so missing config is immediately visible.
-  const siteUrl = (() => {
-    const envSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-    if (envSiteUrl && envSiteUrl.length > 0) return envSiteUrl;
-    console.error("[Analytics] NEXT_PUBLIC_SITE_URL missing; Umami and Plausible will be disabled");
-    return undefined;
-  })();
-
-  const umamiWebsiteId = (() => {
-    const envWebsiteId = process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID?.trim();
-    return envWebsiteId && envWebsiteId.length > 0 ? envWebsiteId : undefined;
-  })();
-
-  const domain = (() => {
-    if (!siteUrl) return undefined;
+  const plausibleOrigin = getPlausibleOrigin();
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  let domain: string | undefined;
+  if (plausibleOrigin && siteUrl) {
     try {
-      return new URL(siteUrl).hostname;
+      domain = new URL(siteUrl).hostname;
     } catch {
-      console.error(`[Analytics] Cannot parse site URL "${siteUrl}"; Plausible will be disabled`);
-      return undefined;
+      console.warn("[Analytics] Invalid NEXT_PUBLIC_SITE_URL; Plausible will not load");
     }
-  })();
-
-  const shouldLoadUmami = (() => {
-    if (!UMAMI_ENABLED || !umamiWebsiteId || !siteUrl) return false;
-    if (globalThis.window === undefined) return false;
-    try {
-      void globalThis.localStorage.length;
-      return true;
-    } catch {
-      // localStorage unavailable (private browsing, storage disabled, or iframe sandbox).
-      // Skip Umami rather than crash; Plausible/SA/Clicky still track without localStorage.
-      console.warn("[Analytics] localStorage unavailable; skipping Umami");
-      return false;
-    }
-  })();
+  }
 
   return (
     <>
-      {/* Umami Analytics - Official docs: https://umami.is/docs/install */}
-      {shouldLoadUmami && (
-        <Script
-          id="umami"
-          strategy="afterInteractive"
-          src="/stats/script.js"
-          data-website-id={umamiWebsiteId}
-          data-host-url={siteUrl}
-          data-auto-track="true"
-          onError={() => {
-            console.warn("[Analytics] Failed to load Umami script - continuing without analytics");
-          }}
-        />
-      )}
-
-      {/* Plausible Analytics - Official docs: https://plausible.io/docs/script-extensions */}
-      {domain && (
+      {plausibleOrigin && domain && (
         <Script
           id="plausible"
           strategy="afterInteractive"
-          src="https://plausible.iocloudhost.net/js/script.js"
+          src={`${plausibleOrigin}/js/script.js`}
           data-domain={domain}
-          data-api="https://plausible.iocloudhost.net/api/event"
+          data-api={`${plausibleOrigin}/api/event`}
         />
       )}
 
@@ -121,24 +74,4 @@ export function Analytics(): JSX.Element | null {
       <noscript dangerouslySetInnerHTML={{ __html: CLICKY_NOSCRIPT_PIXEL }} />
     </>
   );
-}
-
-/**
- * safeTrack — defensive wrapper around window.umami.track
- *   • Truncates event names exceeding UMAMI_MAX_EVENT_NAME_LENGTH
- *   • Silently no-ops if Umami is unavailable (script blocked or disabled)
- */
-export function safeTrack(name: string, data: Record<string, unknown> = {}): void {
-  if (name.length > UMAMI_MAX_EVENT_NAME_LENGTH) {
-    console.warn(
-      `[analytics] Event name truncated to ${UMAMI_MAX_EVENT_NAME_LENGTH} chars: ${name}`,
-    );
-  }
-  const eventName = name.slice(0, UMAMI_MAX_EVENT_NAME_LENGTH);
-  try {
-    globalThis.umami?.track?.(eventName, data);
-  } catch (error: unknown) {
-    // [RC0b] Always log tracking failures so production issues are visible
-    console.warn("[analytics] Failed to track event:", { name: eventName, error });
-  }
 }

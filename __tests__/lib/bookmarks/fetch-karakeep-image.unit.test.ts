@@ -21,6 +21,7 @@ describe("fetchKarakeepImage", () => {
 
   beforeAll(async () => {
     vi.stubEnv("BOOKMARK_BEARER_TOKEN", "test-token");
+    vi.stubEnv("BOOKMARKS_API_URL", "https://bookmarks.example.com");
     vi.resetModules();
     ({ fetchKarakeepImage } = await import("@/lib/bookmarks/enrich-opengraph"));
   });

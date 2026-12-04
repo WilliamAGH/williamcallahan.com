@@ -14,7 +14,6 @@ import { gatewayClientHostHeaders } from "../src/lib/ai/openai-compatible/gatewa
 const DEFAULT_LIMIT = 1;
 const DEFAULT_RELATED_LIMIT = 8;
 const DEFAULT_TIMEOUT_MS = 60_000;
-const DEFAULT_BASE_URL = "https://api.llm-gateway.iocloudhost.net";
 const BOOKMARK_SITE_ORIGIN = "https://williamcallahan.com";
 const DEFAULT_MODEL = "qwen3.8-27b-self-hosted";
 const AI_OUTPUT_SCHEMA = z.object({
@@ -110,8 +109,11 @@ function resolveModelConfig() {
     );
   const baseUrl =
     process.env.AI_BOOKMARK_ANALYSIS_OPENAI_BASE_URL?.trim() ||
-    process.env.AI_DEFAULT_OPENAI_BASE_URL?.trim() ||
-    DEFAULT_BASE_URL;
+    process.env.AI_DEFAULT_OPENAI_BASE_URL?.trim();
+  if (!baseUrl)
+    throw new Error(
+      "Set AI_BOOKMARK_ANALYSIS_OPENAI_BASE_URL or AI_DEFAULT_OPENAI_BASE_URL to ingest aliases.",
+    );
   const modelRaw =
     process.env.AI_BOOKMARK_ANALYSIS_LLM_MODEL?.trim() ||
     process.env.AI_DEFAULT_LLM_MODEL?.trim() ||

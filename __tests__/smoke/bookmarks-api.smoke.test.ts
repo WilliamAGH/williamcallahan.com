@@ -8,6 +8,7 @@
  * - Minimum data availability checks
  *
  * Requires environment variables:
+ * - BOOKMARKS_API_URL: Service URL (example: https://bookmarks.example.com)
  * - BOOKMARK_BEARER_TOKEN: API authentication token
  * - BOOKMARKS_LIST_ID: Target bookmark list identifier
  *
@@ -16,12 +17,32 @@
  * @fileoverview External API connectivity smoke test for bookmarks backend
  */
 
+import { BOOKMARKS_API_CONFIG } from "@/lib/constants";
 import type { BookmarksApiResponse, RawApiBookmark } from "@/types/schemas/bookmark";
 
-const BOOKMARK_BEARER_TOKEN = process.env.BOOKMARK_BEARER_TOKEN;
-const BOOKMARKS_LIST_ID = process.env.BOOKMARKS_LIST_ID;
+const {
+  API_URL,
+  BEARER_TOKEN: BOOKMARK_BEARER_TOKEN,
+  LIST_ID: BOOKMARKS_LIST_ID,
+} = BOOKMARKS_API_CONFIG;
+const hasConfiguration = Boolean(API_URL && BOOKMARK_BEARER_TOKEN && BOOKMARKS_LIST_ID);
 
-const hasCredentials = Boolean(BOOKMARK_BEARER_TOKEN && BOOKMARKS_LIST_ID);
+describe("Bookmarks API URL configuration", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(["https://bookmarks.example.com/", "https://bookmarks.example.com/api/v1/"])(
+    "normalizes %s without switching hosts",
+    (configuredUrl) => {
+      vi.stubEnv("BOOKMARKS_API_URL", configuredUrl);
+      expect(BOOKMARKS_API_CONFIG.API_URL).toBe("https://bookmarks.example.com/api/v1");
+    },
+  );
+
+  it("has no upstream when BOOKMARKS_API_URL is unset", () => {
+    vi.stubEnv("BOOKMARKS_API_URL", undefined);
+    expect(BOOKMARKS_API_CONFIG.API_URL).toBeUndefined();
+  });
+});
 
 /**
  * Smoke test suite for bookmarks API backend connectivity
@@ -29,8 +50,8 @@ const hasCredentials = Boolean(BOOKMARK_BEARER_TOKEN && BOOKMARKS_LIST_ID);
  * Tests real external API connection when credentials are available.
  * Automatically skipped in environments without API credentials.
  */
-describe.skipIf(!hasCredentials)("Bookmarks API Backend Connection", () => {
-  const API_ENDPOINT = `https://bookmark.iocloudhost.net/api/v1/lists/${BOOKMARKS_LIST_ID}/bookmarks`;
+describe.skipIf(!hasConfiguration)("Bookmarks API Backend Connection", () => {
+  const API_ENDPOINT = `${API_URL}/lists/${BOOKMARKS_LIST_ID}/bookmarks`;
 
   // Extended timeout for external API calls with pagination
   vi.setConfig({ testTimeout: 60000 });

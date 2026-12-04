@@ -25,7 +25,7 @@ import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getS3Client } from "@/lib/s3/client";
 import { getS3Config } from "@/lib/s3/config";
 import { getExtensionFromContentType, IMAGE_EXTENSIONS } from "@/lib/utils/content-type";
-import { IMAGE_S3_PATHS } from "@/lib/constants";
+import { BOOKMARKS_API_CONFIG, IMAGE_S3_PATHS } from "@/lib/constants";
 import { assetIdSchema } from "@/types/schemas/url";
 import { IMAGE_SECURITY_HEADERS, IMAGE_CDN_CACHE_HEADERS } from "@/lib/validators/url";
 import {
@@ -40,7 +40,6 @@ const MAX_ASSET_SIZE_BYTES = 50 * 1024 * 1024; // 50MB limit
 const CDN_FETCH_TIMEOUT_MS = 15_000; // 15s — shorter than Karakeep's 30s
 // Response headers must leave within this budget; Cloudflare drops the request at 100s
 const UPSTREAM_DEADLINE_MS = 30_000;
-const DEFAULT_BOOKMARKS_API_URL = "https://bookmark.iocloudhost.net/api/v1";
 
 const getS3Context = () => {
   const { bucket } = getS3Config();
@@ -86,14 +85,13 @@ function getAssetBaseUrl(apiUrl: string): string {
     const url = new URL(apiUrl);
     const pathname = url.pathname;
 
-    // Remove /api/v1 from the end if it exists, handling optional trailing slash
-    const cleanedPathname = pathname.replace(/\/api\/v1\/?$/, "");
+    const cleanedPathname = pathname.replace(/\/api(?:\/v\d+)?\/?$/, "");
 
     return `${url.protocol}//${url.host}${cleanedPathname}`;
   } catch (error) {
     console.warn("[Assets API] URL parsing failed, using fallback:", error);
     // Fallback to regex replacement if URL parsing fails
-    return apiUrl.replace(/\/api\/v1\/?$/, "");
+    return apiUrl.replace(/\/api(?:\/v\d+)?\/?$/, "");
   }
 }
 
@@ -308,25 +306,16 @@ export async function GET(
     // STEP 2: Asset not in S3, fetch from Karakeep/Hoarder
     console.log(`[Assets API] Asset not in S3, fetching from Karakeep: ${assetId}`);
 
-    // Get the external bookmarks API URL
-    const envBookmarksApiUrl = process.env.BOOKMARKS_API_URL;
-    if (!envBookmarksApiUrl) {
-      console.warn(
-        `[Assets API] BOOKMARKS_API_URL env var is missing. Using fallback: ${DEFAULT_BOOKMARKS_API_URL}`,
-      );
-    }
-    const bookmarksApiUrl = envBookmarksApiUrl ?? DEFAULT_BOOKMARKS_API_URL;
-    // More robust base URL extraction
-    const baseUrl = getAssetBaseUrl(bookmarksApiUrl);
+    const bookmarksApiUrl = BOOKMARKS_API_CONFIG.API_URL;
     const bearerToken = process.env.BOOKMARK_BEARER_TOKEN;
 
-    if (!bearerToken) {
-      console.error("[Assets API] Bearer token not configured");
+    if (!bookmarksApiUrl || !bearerToken) {
+      console.error("[Assets API] BOOKMARKS_API_URL and BOOKMARK_BEARER_TOKEN must be configured");
       return NextResponse.json({ error: "Service configuration error" }, { status: 500 });
     }
 
     // Construct the asset URL for the external service (non-versioned asset endpoint)
-    const assetUrl = `${baseUrl}/api/assets/${assetId}`;
+    const assetUrl = `${getAssetBaseUrl(bookmarksApiUrl)}/api/assets/${assetId}`;
 
     // Prepare headers for external request
     const fetchHeaders = {
