@@ -17,111 +17,110 @@ import type { ThoughtsListProps } from "@/types/features/thoughts";
 /** Number of thought cards to priority-preload */
 const PRELOAD_COUNT = 3;
 
-/**
- * ThoughtsList Server Component
- *
- * Renders a list of thought cards with an immersive editorial layout.
- * Features warm amber accents, decorative elements, and
- * a personality-rich header section.
- */
-export function ThoughtsListServer({
-  thoughts,
+export function ThoughtsHeader({
   title,
   description,
-}: ThoughtsListProps): React.JSX.Element {
+}: Pick<ThoughtsListProps, "title" | "description">): React.JSX.Element | null {
+  if (!title && !description) {
+    return null;
+  }
+
+  return (
+    <header className="relative mb-6 sm:mb-8 pb-4 sm:pb-6">
+      {/* Decorative floating elements */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+        <div className="absolute top-2 left-[8%] w-1.5 h-1.5 bg-amber-300/40 dark:bg-amber-500/20 rounded-full animate-gentle-pulse" />
+        <div
+          className="absolute top-8 right-[15%] w-2 h-2 bg-zinc-300/50 dark:bg-zinc-600/30 rounded-full animate-gentle-pulse"
+          style={{ animationDelay: "0.5s" }}
+        />
+        <div
+          className="absolute bottom-12 left-[25%] w-1 h-1 bg-amber-400/30 dark:bg-amber-400/15 rounded-full animate-gentle-pulse"
+          style={{ animationDelay: "1s" }}
+        />
+      </div>
+
+      {/* Title */}
+      {title && (
+        <div className="relative mb-4">
+          <h1
+            className={cn(
+              "text-3xl sm:text-4xl md:text-5xl",
+              "font-bold tracking-tight",
+              "text-zinc-900 dark:text-zinc-100",
+            )}
+          >
+            {title}
+          </h1>
+        </div>
+      )}
+
+      {/* Description - plain text (no quotes) */}
+      {description && (
+        <p
+          className={cn(
+            "text-base sm:text-lg",
+            "text-zinc-600 dark:text-zinc-400",
+            "max-w-2xl leading-relaxed",
+          )}
+        >
+          {description}
+        </p>
+      )}
+
+      {/* Faulkner Quote - editorial pull-quote styling */}
+      <figure className="mt-8 relative">
+        {/* Large decorative opening quote mark */}
+        <span
+          className={cn(
+            "absolute left-1 -top-4 sm:left-0 sm:-top-6",
+            "text-5xl sm:text-7xl font-serif",
+            "text-amber-200/60 dark:text-amber-700/30",
+            "select-none pointer-events-none",
+            "leading-none",
+          )}
+          aria-hidden="true"
+        >
+          &ldquo;
+        </span>
+
+        <blockquote className="relative pl-6 sm:pl-8">
+          <p
+            className={cn(
+              "text-base sm:text-lg",
+              "text-zinc-600 dark:text-zinc-400",
+              "italic leading-relaxed tracking-wide",
+              "font-light",
+            )}
+          >
+            I never know what I think about something until I read what I&apos;ve written on it.
+          </p>
+        </blockquote>
+
+        <figcaption className="mt-3 pl-6 sm:pl-8 flex items-center gap-2">
+          <span className="w-6 h-px bg-amber-400/50 dark:bg-amber-500/30" aria-hidden="true" />
+          <cite
+            className={cn(
+              "text-xs sm:text-sm",
+              "text-amber-700/70 dark:text-amber-400/60",
+              "not-italic font-medium tracking-wide",
+            )}
+          >
+            William Faulkner
+          </cite>
+        </figcaption>
+      </figure>
+    </header>
+  );
+}
+
+export function ThoughtsEntries({
+  thoughts,
+}: Pick<ThoughtsListProps, "thoughts">): React.JSX.Element {
   const isEmpty = !thoughts || thoughts.length === 0;
 
   return (
-    <div className="py-6 sm:py-8 px-4 sm:px-6">
-      {/* Header Section - Immersive Introduction */}
-      {(title || description) && (
-        <header className="relative mb-6 sm:mb-8 pb-4 sm:pb-6">
-          {/* Decorative floating elements */}
-          <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-            <div className="absolute top-2 left-[8%] w-1.5 h-1.5 bg-amber-300/40 dark:bg-amber-500/20 rounded-full animate-gentle-pulse" />
-            <div
-              className="absolute top-8 right-[15%] w-2 h-2 bg-zinc-300/50 dark:bg-zinc-600/30 rounded-full animate-gentle-pulse"
-              style={{ animationDelay: "0.5s" }}
-            />
-            <div
-              className="absolute bottom-12 left-[25%] w-1 h-1 bg-amber-400/30 dark:bg-amber-400/15 rounded-full animate-gentle-pulse"
-              style={{ animationDelay: "1s" }}
-            />
-          </div>
-
-          {/* Title */}
-          {title && (
-            <div className="relative mb-4">
-              <h1
-                className={cn(
-                  "text-3xl sm:text-4xl md:text-5xl",
-                  "font-bold tracking-tight",
-                  "text-zinc-900 dark:text-zinc-100",
-                )}
-              >
-                {title}
-              </h1>
-            </div>
-          )}
-
-          {/* Description - plain text (no quotes) */}
-          {description && (
-            <p
-              className={cn(
-                "text-base sm:text-lg",
-                "text-zinc-600 dark:text-zinc-400",
-                "max-w-2xl leading-relaxed",
-              )}
-            >
-              {description}
-            </p>
-          )}
-
-          {/* Faulkner Quote - editorial pull-quote styling */}
-          <figure className="mt-8 relative">
-            {/* Large decorative opening quote mark */}
-            <span
-              className={cn(
-                "absolute left-1 -top-4 sm:left-0 sm:-top-6",
-                "text-5xl sm:text-7xl font-serif",
-                "text-amber-200/60 dark:text-amber-700/30",
-                "select-none pointer-events-none",
-                "leading-none",
-              )}
-              aria-hidden="true"
-            >
-              &ldquo;
-            </span>
-
-            <blockquote className="relative pl-6 sm:pl-8">
-              <p
-                className={cn(
-                  "text-base sm:text-lg",
-                  "text-zinc-600 dark:text-zinc-400",
-                  "italic leading-relaxed tracking-wide",
-                  "font-light",
-                )}
-              >
-                I never know what I think about something until I read what I&apos;ve written on it.
-              </p>
-            </blockquote>
-
-            <figcaption className="mt-3 pl-6 sm:pl-8 flex items-center gap-2">
-              <span className="w-6 h-px bg-amber-400/50 dark:bg-amber-500/30" aria-hidden="true" />
-              <cite
-                className={cn(
-                  "text-xs sm:text-sm",
-                  "text-amber-700/70 dark:text-amber-400/60",
-                  "not-italic font-medium tracking-wide",
-                )}
-              >
-                William Faulkner
-              </cite>
-            </figcaption>
-          </figure>
-        </header>
-      )}
-
+    <>
       {/* Empty State - Animated "thinking" illustration */}
       {isEmpty ? (
         <div className="text-center py-20 sm:py-24">
@@ -189,6 +188,26 @@ export function ThoughtsListServer({
           </div>
         </footer>
       )}
+    </>
+  );
+}
+
+/**
+ * ThoughtsList Server Component
+ *
+ * Renders a list of thought cards with an immersive editorial layout.
+ * Features warm amber accents, decorative elements, and
+ * a personality-rich header section.
+ */
+export function ThoughtsListServer({
+  thoughts,
+  title,
+  description,
+}: ThoughtsListProps): React.JSX.Element {
+  return (
+    <div className="py-6 sm:py-8 px-4 sm:px-6">
+      <ThoughtsHeader title={title} description={description} />
+      <ThoughtsEntries thoughts={thoughts} />
     </div>
   );
 }

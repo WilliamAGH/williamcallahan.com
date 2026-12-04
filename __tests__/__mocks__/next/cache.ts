@@ -18,6 +18,7 @@ type UnstableCacheMock = (
 ) => CachedFunctionMock;
 
 // Mock functions for caching
+export const io = vi.fn<typeof NextCache.io>(async () => {});
 export const unstable_cacheLife = vi.fn<typeof NextCache.cacheLife>();
 export const unstable_cacheTag = vi.fn<typeof NextCache.cacheTag>();
 export const revalidateTag = vi.fn<typeof NextCache.revalidateTag>();
@@ -46,6 +47,7 @@ export const cacheTag = unstable_cacheTag;
 
 // Default export for compatibility
 export default {
+  io,
   unstable_cacheLife,
   unstable_cacheTag,
   revalidateTag,

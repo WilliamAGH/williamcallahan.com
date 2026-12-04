@@ -28,11 +28,13 @@ let hasLoggedProductionRuntimeManifestFallback = false;
 let isLoading = false;
 let loadingPromise: Promise<void> | null = null;
 
+const PHASE_ENV_KEY = "NEXT_PHASE" as const;
 const BUILD_PHASE = "phase-production-build" as const;
+const isProductionBuildPhase = (): boolean => process.env[PHASE_ENV_KEY] === BUILD_PHASE;
 const isProductionNodeRuntime = (): boolean =>
   process.env.NODE_ENV === "production" &&
   process.env.NEXT_RUNTIME === "nodejs" &&
-  process.env.NEXT_PHASE !== BUILD_PHASE;
+  !isProductionBuildPhase();
 
 /**
  * Direct manifest loading from PostgreSQL (no Next.js cache)
@@ -143,6 +145,11 @@ export async function getLogoFromManifestAsync(domain: string): Promise<LogoMani
   // Fast path for warmed manifest cache.
   if (logoManifest) {
     return logoManifest[domain] || null;
+  }
+
+  // Off-network production builds fall back to direct S3 logo discovery instead of PostgreSQL.
+  if (isProductionBuildPhase()) {
+    return null;
   }
 
   if (USE_NEXTJS_CACHE) {

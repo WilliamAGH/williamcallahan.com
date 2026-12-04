@@ -10,7 +10,7 @@
  */
 
 import { limitByTypeAndTotal } from "@/lib/utils/limit-by-type";
-import { cacheLife, cacheTag } from "next/cache";
+import { io } from "next/cache";
 import { RelatedContentSection } from "./related-content-section";
 import { debug } from "@/lib/utils/debug";
 import { resolveBookmarkIdFromSlug } from "@/lib/bookmarks/slug-helpers";
@@ -30,7 +30,6 @@ import {
   DEFAULT_MAX_PER_TYPE,
   DEFAULT_MAX_TOTAL,
   getEnabledContentTypes,
-  RELATED_CONTENT_CACHE_TAG,
 } from "@/config/related-content.config";
 
 const normalizeTagForComparison = (tag: string): string =>
@@ -220,9 +219,7 @@ export async function RelatedContent({
   options,
   className,
 }: RelatedContentProps) {
-  "use cache";
-  cacheLife("hours");
-  cacheTag(RELATED_CONTENT_CACHE_TAG);
+  await io();
 
   let limited: RelatedContentSuggestion[] = [];
   try {
