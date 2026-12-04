@@ -60,7 +60,7 @@ try {
   const ipVersion = isIP(currentHost);
   const directRoute = ipVersion
     ? directNetworks.check(currentHost, ipVersion === 6 ? "ipv6" : "ipv4")
-    : /^[a-z0-9-]+$/.test(currentHost) || /\.(internal|local)$/.test(currentHost);
+    : /^[a-z0-9-]+$/.test(currentHost) || /\.(internal|local|ts\.net)$/.test(currentHost);
   if (!knownExternal && directRoute) process.exit(0);
 
   const targetHost = process.env.INTERNAL_DATABASE_HOST.trim();

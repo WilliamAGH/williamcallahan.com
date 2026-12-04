@@ -186,7 +186,8 @@ image, so ARM64 hosts need this publisher.
 - Registry hostnames live only in the site’s Infisical project: `IMAGE_REGISTRY`
   receives the pushed images and `BASE_REGISTRY` serves the base images, in both `dev` and
   `prod`. No repository file, GitHub secret, or GitHub variable holds a registry hostname.
-- Each job uses GitHub OIDC to read the Infisical environment bound to its GitHub environment.
+- Each job reads `INFISICAL_DOMAIN` from repository secrets and uses GitHub OIDC to read the Infisical environment bound to its GitHub environment.
+- Runtime bookmarks require `BOOKMARKS_API_URL` in Dokploy environment settings; Plausible analytics loads only when `NEXT_PUBLIC_PLAUSIBLE_URL` is configured at build time.
 - Each build reads `buildArgs` and `buildSecrets` from its Dokploy application. Only vault
   references assigned to that deployment environment are resolved; build secrets are not copied
   into GitHub. Both build and rollout use `scripts/dokploy-get.sh`.
@@ -255,7 +256,7 @@ docker run -d -p 3000:3000 --name williamcallahan-com williamcallahan-com
 ## Database Startup Safeguards
 
 Web and scheduler containers check `DATABASE_URL` before starting. The gate preserves loopback
-and direct routes (private IPs, tailnet IPs, or internal DNS names). Other URLs require both
+and direct routes (private IPs, tailnet IPs, `*.ts.net` Tailscale DNS names, or internal DNS names). Other URLs require both
 `INTERNAL_DATABASE_HOST` and `INTERNAL_DATABASE_PORT`; the gate switches the endpoint without
 changing the credentials, database name, or query parameters. Set `EXTERNAL_PRODUCTION_DB_HOST`
 and optionally `EXTERNAL_PRODUCTION_DB_PORT` to identify a proxy listener that would otherwise

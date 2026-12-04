@@ -262,7 +262,7 @@ describe("Scheduler and data-updater flag consistency", () => {
     },
   );
 
-  it.each(["100.64.0.10", "db.internal", "localhost", "[::1]"])(
+  it.each(["100.64.0.10", "db.internal", "db.example.ts.net", "localhost", "[::1]"])(
     "keeps the direct database route %s without a target override",
     (host) => {
       const env: NodeJS.ProcessEnv = {
