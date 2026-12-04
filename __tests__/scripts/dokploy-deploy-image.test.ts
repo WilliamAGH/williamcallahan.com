@@ -18,27 +18,41 @@ it.each([
   {
     status: 401,
     media: "application/json",
-    diagnostic: "curl=22 HTTP=401 media=json body=unclassified-refusal",
+    diagnostic: "curl=0 HTTP=401 media=json body=unclassified-refusal",
   },
   {
     status: 401,
     media: "application/json",
     body: '{"message":"Unauthorized"}',
-    diagnostic: "curl=22 HTTP=401 media=json body=standard-auth-refusal",
+    diagnostic: "curl=0 HTTP=401 media=json body=standard-auth-refusal",
+  },
+  {
+    status: 401,
+    media: "application/json",
+    body: '{"message":"Unauthorized"}',
+    truncated: true,
+    diagnostic: "curl=18 HTTP=401 media=json body=unclassified-refusal",
+  },
+  {
+    status: 401,
+    media: "application/json",
+    body: '{"message":"Unauthorized"}\0',
+    diagnostic: "curl=0 HTTP=401 media=json body=unclassified-refusal",
   },
   {
     status: 401,
     media: "application/json",
     body: '{"message":"Unauthorized","private":"private-response-canary"}',
-    diagnostic: "curl=22 HTTP=401 media=json body=unclassified-refusal",
+    diagnostic: "curl=0 HTTP=401 media=json body=unclassified-refusal",
   },
 ])(
   "refuses a Dokploy HTTP $status $media response without logging its body",
-  async ({ status, media, diagnostic, body }) => {
+  async ({ status, media, diagnostic, body, truncated }) => {
     const requests: string[] = [];
     const curlHome = await mkdtemp(join(tmpdir(), "dokploy-curl-"));
     const server = createServer((request, response) => {
       requests.push(`${request.method} ${request.url}`);
+      if (truncated && body) response.setHeader("content-length", Buffer.byteLength(body) + 1);
       response.writeHead(status, {
         "content-type": media,
         location: "/cdn-cgi/access/login?redirect-canary",
@@ -100,12 +114,12 @@ set -eu
 printf '%s\\n' CALL "$@" >> "$CALL_LOG"
 while IFS= read -r header; do printf '%s\\n' "$header"; done >> "$CALL_LOG"
 case "\${!#}" in
-  *application.one*) printf '%s\\n200\\tapplication/json\\t' "$APPLICATION" ;;
+  *application.one*) printf '%s\\n200\\tapplication/json\\t\\t%s' "$APPLICATION" "\${#APPLICATION}" ;;
   *application.update*) printf '%s\\n200' "$UPDATE_REPLY" ;;
   *application.deploy*)
     if [[ -n "$REDIRECT" ]]; then printf 'private-body-canary\\n302';
     else printf '{"deploymentId":"deployment"}\\n200'; fi ;;
-  *deployment.all*) printf '[{"deploymentId":"deployment","status":"done"}]\\n200\\tapplication/json\\t' ;;
+  *deployment.all*) printf '[{"deploymentId":"deployment","status":"done"}]\\n200\\tapplication/json\\t\\t47' ;;
   *) exit 2 ;;
 esac
 `,

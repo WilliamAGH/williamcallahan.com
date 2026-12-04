@@ -37,12 +37,14 @@ dokploy_headers() {
 # Dokploy reads return JSON. Report only safe response metadata when an ingress
 # reply is not the API response; its body may contain application configuration.
 dokploy_get() {
-  local route="$1" reply metadata http_status content_type redirect_path media body
+  local route="$1" reply metadata http_status content_type redirect_path media body download_size
   local curl_status=0 json_body=unchecked redirect=none
   dokploy_check_access || return 1
-  reply="$(dokploy_headers | curl -q -s --fail-with-body --connect-timeout 10 --max-time 30 -H @- \
-      --write-out $'\n%{http_code}\t%{content_type}\t%{redirect_url}' "${DOKPLOY_URL%/}/api/${route}")" || curl_status=$?
+  reply="$(dokploy_headers | curl -q -s --connect-timeout 10 --max-time 30 -H @- \
+      --write-out $'\n%{http_code}\t%{content_type}\t%{redirect_url}\t%{size_download}' "${DOKPLOY_URL%/}/api/${route}")" || curl_status=$?
   metadata="${reply##*$'\n'}"
+  download_size="${metadata##*$'\t'}"
+  metadata="${metadata%$'\t'*}"
   http_status="${metadata%%$'\t'*}"
   [[ "${http_status}" =~ ^[0-9]{3}$ ]] || http_status=unavailable
   metadata="${metadata#*$'\t'}"
@@ -61,7 +63,9 @@ dokploy_get() {
     json_body=invalid
   elif [[ "${http_status}" == 401 ]]; then
     json_body=unclassified-refusal
-    if [[ "${media}" == json ]] && jq -es 'length == 1 and .[0] == {"message":"Unauthorized"}' <<<"${body}" >/dev/null 2>&1; then
+    local LC_ALL=C
+    if [[ "${curl_status}" == 0 && "${media}" == json && "${download_size}" == "${#body}" ]] &&
+      jq -es 'length == 1 and .[0] == {"message":"Unauthorized"}' <<<"${body}" >/dev/null 2>&1; then
       json_body=standard-auth-refusal
     fi
   elif [[ "${http_status}" == 3[0-9][0-9] ]]; then
