@@ -154,7 +154,9 @@ For `/investments`, keep every company's semantic content outside Suspense and p
   `NEXT_PHASE` guards that remove sitemap sections or production/build local fallbacks.
 - Off-network image builds defer PostgreSQL reads (`ThoughtsPage` paired with React `cache()`,
   `<RelatedContent>`, `<BooksServer>`, `<ProjectDetailAnalysis>`, and `/feed.xml`) with `await io()` from `next/cache`
-  inside `<Suspense>` or route handlers, while `image-manifest-loader.ts` checks bracket-accessed
+  inside `<Suspense>` or route handlers before entering any inner `"use cache"` helper (`ThoughtsPage`'s
+  `getCachedThoughtsSnapshot`, `<RelatedContent>`'s `selectRelatedContent` keeping `RELATED_CONTENT_CACHE_TAG`,
+  and `getCachedAnalysis`), while `image-manifest-loader.ts` checks bracket-accessed
   `NEXT_PHASE` during `phase-production-build` so logo resolution falls back to direct S3 lookup.
   Installed evidence: `node_modules/next/dist/server/request/io.js` and
   `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/io.md`.

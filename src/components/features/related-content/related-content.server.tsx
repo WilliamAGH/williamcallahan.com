@@ -10,7 +10,7 @@
  */
 
 import { limitByTypeAndTotal } from "@/lib/utils/limit-by-type";
-import { io } from "next/cache";
+import { cacheLife, cacheTag, io } from "next/cache";
 import { RelatedContentSection } from "./related-content-section";
 import { debug } from "@/lib/utils/debug";
 import { resolveBookmarkIdFromSlug } from "@/lib/bookmarks/slug-helpers";
@@ -30,6 +30,7 @@ import {
   DEFAULT_MAX_PER_TYPE,
   DEFAULT_MAX_TOTAL,
   getEnabledContentTypes,
+  RELATED_CONTENT_CACHE_TAG,
 } from "@/config/related-content.config";
 
 const normalizeTagForComparison = (tag: string): string =>
@@ -156,6 +157,10 @@ async function selectRelatedContent({
 }: Pick<RelatedContentProps, "sourceType" | "sourceId" | "sourceSlug" | "options">): Promise<
   RelatedContentSuggestion[]
 > {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(RELATED_CONTENT_CACHE_TAG);
+
   // For bookmarks, prefer slug over ID for idempotency
   let actualSourceId = sourceId;
   if (sourceType === "bookmark" && sourceSlug) {

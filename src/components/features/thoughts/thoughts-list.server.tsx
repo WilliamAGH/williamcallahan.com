@@ -191,23 +191,3 @@ export function ThoughtsEntries({
     </>
   );
 }
-
-/**
- * ThoughtsList Server Component
- *
- * Renders a list of thought cards with an immersive editorial layout.
- * Features warm amber accents, decorative elements, and
- * a personality-rich header section.
- */
-export function ThoughtsListServer({
-  thoughts,
-  title,
-  description,
-}: ThoughtsListProps): React.JSX.Element {
-  return (
-    <div className="py-6 sm:py-8 px-4 sm:px-6">
-      <ThoughtsHeader title={title} description={description} />
-      <ThoughtsEntries thoughts={thoughts} />
-    </div>
-  );
-}

@@ -8,7 +8,7 @@
 
 import { cache, Suspense } from "react";
 import type { Metadata } from "next";
-import { io } from "next/cache";
+import { cacheLife, io } from "next/cache";
 import { ThoughtsWindow } from "@/components/features/thoughts/thoughts-window.client";
 import {
   ThoughtsEntries,
@@ -23,11 +23,17 @@ import { formatSeoDate } from "@/lib/seo/utils";
 import { getStaticImageUrl } from "@/lib/data-access/static-images";
 import { getThoughtListItems } from "@/lib/thoughts/service.server";
 
+async function getCachedThoughtsSnapshot() {
+  "use cache";
+  cacheLife("hours");
+  return getThoughtListItems();
+}
+
 // Metadata and visible content share one request-scoped memoized loader;
-// await io() defers PostgreSQL reads out of static prerendering.
+// await io() defers PostgreSQL reads out of static prerendering into the inner cache.
 const getThoughtsSnapshot = cache(async () => {
   await io();
-  return getThoughtListItems();
+  return getCachedThoughtsSnapshot();
 });
 
 /**
