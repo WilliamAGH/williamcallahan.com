@@ -67,8 +67,8 @@ jobs:
           DOKPLOY_APPLICATION_ID: ${{ matrix.image == 'web' && vars.DOKPLOY_APPLICATION_ID || vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           VAULT_PROVIDER: ${{ github.ref_name == 'main' && 'infisical-wc-prod' || 'infisical-wc-dev' }}
         run: |
-          application="$(curl -fsS --connect-timeout 10 --max-time 30 -H "x-api-key: ${DOKPLOY_API_KEY}" \
-            "${DOKPLOY_URL%/}/api/application.one?applicationId=${DOKPLOY_APPLICATION_ID}")"
+          source scripts/dokploy-get.sh
+          application="$(dokploy_get "application.one?applicationId=${DOKPLOY_APPLICATION_ID}")"
           secret_dir="${RUNNER_TEMP}/build-secrets"
           mkdir -p "${secret_dir}"
           build_args=""

@@ -714,6 +714,7 @@ File/Path Functionality Description
 - [x] `validate-opengraph-clear-cache.ts` `seo` - Script to validate and clear social media caches
 - [x] `entrypoint.sh` `deployment` - Web container entrypoint (DB gate + Next.js server only)
 - [x] `entrypoint-db-gate.sh` `deployment` - Shared DATABASE_URL rewrite/readiness gate plus scheduler embedding-migration preflight
+- [x] `dokploy-get.sh` `deployment` - Authenticated JSON reads for image build and rollout
 
 ## Scheduler Directory
 

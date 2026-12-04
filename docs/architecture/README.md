@@ -19,7 +19,7 @@ are retained independently. `ops/deployment.md` owns hashed chunk/media retentio
 
 Image deployment and scheduler dependency configuration live in `docs/ops/deployment.md`;
 `__tests__/scripts/dokploy-deploy-image.test.ts` exercises the actual shell/API boundary so
-runtime-reference changes cannot silently reuse an earlier failed deployment.
+runtime-reference changes cannot silently reuse an earlier failed deployment and non-API replies cannot start a deployment.
 
 This document serves as the master index for all architectural documentation in the repository. It provides a high-level overview of each defined "functionality," its core objective, and direct links to its detailed documentation and visual diagrams.
 

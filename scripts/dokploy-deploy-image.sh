@@ -17,10 +17,8 @@ if [[ ! "$digest_hex" =~ ^[a-f0-9]{64}$ ]]; then
 fi
 
 api="${DOKPLOY_URL%/}/api"
-dokploy_get() {
-  printf 'x-api-key: %s\n' "${DOKPLOY_API_KEY}" |
-    curl -fsS --connect-timeout 10 --max-time 30 -H @- "${api}/$1"
-}
+# shellcheck source=scripts/dokploy-get.sh
+source "$(dirname "${BASH_SOURCE[0]}")/dokploy-get.sh"
 dokploy_post() {
   local response
   if ! response="$(printf 'x-api-key: %s\n' "${DOKPLOY_API_KEY}" | curl -sS --fail-with-body --connect-timeout 10 --max-time 30 -H @- \

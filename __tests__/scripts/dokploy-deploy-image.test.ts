@@ -4,6 +4,50 @@ import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
+it.each([
+  { status: 200, media: "text/plain", diagnostic: "curl=0 HTTP=200 media=non-json" },
+  { status: 302, media: "text/plain", diagnostic: "curl=0 HTTP=302 media=non-json" },
+  { status: 401, media: "application/json", diagnostic: "curl=22 HTTP=401 media=json" },
+])(
+  "refuses a Dokploy HTTP $status $media response without logging its body",
+  async ({ status, media, diagnostic }) => {
+    const requests: string[] = [];
+    const server = createServer((request, response) => {
+      requests.push(`${request.method} ${request.url}`);
+      response.writeHead(status, { "content-type": media, location: "/api/unexpected" });
+      response.end("private-response-canary");
+    });
+    server.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Expected local HTTP listener");
+      const image = `registry.example.com/scheduler:reviewed@sha256:${"a".repeat(64)}`;
+      const child = spawn("bash", ["scripts/dokploy-deploy-image.sh", image], {
+        env: {
+          ...process.env,
+          DOKPLOY_URL: `http://127.0.0.1:${address.port}`,
+          DOKPLOY_API_KEY: "key-canary",
+          DOKPLOY_APPLICATION_ID: "query-canary",
+        },
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
+      const [code] = await once(child, "close");
+      expect(code).toBe(1);
+      expect(stderr).toContain(`application.one read failed: ${diagnostic}`);
+      expect(stderr).not.toMatch(/private-response-canary|key-canary|query-canary/);
+      expect(requests).toEqual(["GET /api/application.one?applicationId=query-canary"]);
+    } finally {
+      server.close();
+      await once(server, "close");
+    }
+  },
+);
+
 it("reuses unchanged desired deployments but submits a new identity after runtime configuration changes", async () => {
   const image = `registry.example.com/scheduler:reviewed@sha256:${"a".repeat(64)}`;
   let runtimeEnv = "AUDIOBOOKSHELF_URL=${{vault.production.AUDIOBOOKSHELF_URL}}";

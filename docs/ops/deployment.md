@@ -194,7 +194,10 @@ image, so ARM64 hosts need this publisher.
   to, so Dokploy stays their owner. A `${{vault.infisical-wc-prod.KEY}}` (main) or
   `${{vault.infisical-wc-dev.KEY}}` (dev) reference, `BASE_REGISTRY` included, resolves from
   the job's Infisical step; any other vault reference fails the build. Plaintext
-  build-secret copies are not stored in GitHub.
+  build-secret copies are not stored in GitHub. Both build and rollout use `scripts/dokploy-get.sh`.
+  If the reply is not HTTP 200 with a JSON media type, check the curl exit code, HTTP status,
+  and media classification in the job log before retrying. The helper does not follow redirects
+  or print the response body, request parameters, or API key.
 - `scripts/dokploy-deploy-image.sh` switches the application to `sourceType: docker` with the
   exact `<tag>@<digest>` reference, deploys it, waits for the deployment row, then waits until
   consecutive uncached requests all advertise `dpl=<short sha>`.
