@@ -186,12 +186,15 @@ export async function persistImageToS3(
  */
 function isFirstPartyKarakeepAsset(imageUrl: string): boolean {
   if (imageUrl.startsWith("/api/assets/")) return true;
+  const apiUrl = BOOKMARKS_API_CONFIG.API_URL;
+  if (!apiUrl) return false;
+
   try {
-    return new URL(imageUrl).hostname === new URL(BOOKMARKS_API_CONFIG.API_URL).hostname;
+    return new URL(imageUrl).hostname === new URL(apiUrl).hostname;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(
-      `[Image S3] Failed to classify Karakeep asset URL. imageUrl=${imageUrl}, apiUrl=${BOOKMARKS_API_CONFIG.API_URL}: ${message}`,
+      `[Image S3] Failed to classify Karakeep asset URL. imageUrl=${imageUrl}, apiUrl=${apiUrl}: ${message}`,
     );
     throw new Error(`Invalid Karakeep asset URL configuration: ${message}`, { cause: error });
   }

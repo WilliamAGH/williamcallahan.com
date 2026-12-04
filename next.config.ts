@@ -147,32 +147,29 @@ function buildRemotePattern(url: URL, hostnamePrefix = ""): RemotePattern {
   return {
     protocol,
     hostname: `${hostnamePrefix}${url.hostname}`,
-    ...(url.port ? { port: url.port } : {}),
+    port: url.port,
     pathname: "/**",
   };
 }
 
-function buildHttpsRemotePattern(hostname: string): RemotePattern {
-  return { protocol: "https", hostname, pathname: "/**" };
-}
+function buildCdnRemotePatterns(): RemotePattern[] {
+  const patterns = CALLAHAN_IMAGE_HOSTS.map<RemotePattern>((hostname) => ({
+    protocol: "https",
+    hostname,
+    pathname: "/**",
+  }));
+  const cdnUrl = process.env.NEXT_PUBLIC_S3_CDN_URL?.trim();
+  if (cdnUrl) patterns.push(buildRemotePattern(new URL(cdnUrl)));
 
-function parsePublicCdnRemotePattern(value?: string | null) {
-  if (!value?.trim()) return null;
-  return buildRemotePattern(new URL(value.trim()));
-}
-
-function buildBucketRemotePattern() {
-  const bucket = process.env.S3_BUCKET?.trim();
   const serverUrl = parseS3Endpoint(process.env.S3_SERVER_URL);
-  if (!bucket || !serverUrl) return null;
-  return buildRemotePattern(new URL(serverUrl), `${bucket}.`);
+  if (serverUrl) {
+    const endpoint = new URL(serverUrl);
+    patterns.push(buildRemotePattern(endpoint));
+    const bucket = process.env.S3_BUCKET?.trim();
+    if (bucket) patterns.push(buildRemotePattern(endpoint, `${bucket}.`));
+  }
+  return patterns;
 }
-
-const CDN_REMOTE_PATTERNS = [
-  ...CALLAHAN_IMAGE_HOSTS.map(buildHttpsRemotePattern),
-  parsePublicCdnRemotePattern(process.env.NEXT_PUBLIC_S3_CDN_URL),
-  buildBucketRemotePattern(),
-].filter((pattern) => pattern !== null);
 
 function resolveStaticGenerationMaxConcurrency(): number {
   const raw = process.env.STATIC_GEN_CONCURRENCY;
@@ -348,7 +345,7 @@ function createNextConfig(releaseId: string | null) {
         { pathname: "/api/og-image" },
       ],
       remotePatterns: [
-        ...CDN_REMOTE_PATTERNS,
+        ...buildCdnRemotePatterns(),
         { protocol: "https", hostname: "cdn.discordapp.com" },
         { protocol: "https", hostname: "media.discordapp.net" },
         { protocol: "https", hostname: "avatars.githubusercontent.com" },
@@ -364,15 +361,6 @@ function createNextConfig(releaseId: string | null) {
         { protocol: "https", hostname: "icons.duckduckgo.com" },
         { protocol: "https", hostname: "www.google.com" },
         { protocol: "https", hostname: "external-content.duckduckgo.com" },
-        { protocol: "https", hostname: "plausible.iocloudhost.net" },
-        { protocol: "https", hostname: "*.iocloudhost.net" },
-        { protocol: "https", hostname: "*.popos-sf1.com" },
-        { protocol: "https", hostname: "*.popos-sf2.com" },
-        { protocol: "https", hostname: "*.popos-sf3.com" },
-        { protocol: "https", hostname: "*.popos-sf4.com" },
-        { protocol: "https", hostname: "*.popos-sf5.com" },
-        { protocol: "https", hostname: "*.popos-sf6.com" },
-        { protocol: "https", hostname: "*.popos-sf7.com" },
       ],
       deviceSizes: [640, 750, 800, 828, 1080, 1200, 1600, 1920],
       imageSizes: [48, 64, 96, 128, 256, 384],

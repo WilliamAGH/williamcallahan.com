@@ -6,10 +6,14 @@
  * Implements proper SEO with schema.org structured data.
  */
 
+import { cache, Suspense } from "react";
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
+import { cacheLife, io } from "next/cache";
 import { ThoughtsWindow } from "@/components/features/thoughts/thoughts-window.client";
-import { ThoughtsListServer } from "@/components/features/thoughts/thoughts-list.server";
+import {
+  ThoughtsEntries,
+  ThoughtsHeader,
+} from "@/components/features/thoughts/thoughts-list.server";
 import { getStaticPageMetadata } from "@/lib/seo/metadata";
 import { SEARCH_EXCLUDED_ROBOTS } from "@/lib/seo/search-exclusion";
 import { JsonLdScript } from "@/components/seo/json-ld";
@@ -19,12 +23,18 @@ import { formatSeoDate } from "@/lib/seo/utils";
 import { getStaticImageUrl } from "@/lib/data-access/static-images";
 import { getThoughtListItems } from "@/lib/thoughts/service.server";
 
-// Metadata and visible content share one cache entry, never independent empty/nonempty epochs.
-async function getThoughtsSnapshot() {
+async function getCachedThoughtsSnapshot() {
   "use cache";
   cacheLife("hours");
   return getThoughtListItems();
 }
+
+// Metadata and visible content share one request-scoped memoized loader;
+// await io() defers PostgreSQL reads out of static prerendering into the inner cache.
+const getThoughtsSnapshot = cache(async () => {
+  await io();
+  return getCachedThoughtsSnapshot();
+});
 
 /**
  * Generate metadata for the Thoughts page; an empty list stays out of search indexes.
@@ -35,10 +45,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return thoughts.length > 0 ? base : { ...base, robots: SEARCH_EXCLUDED_ROBOTS };
 }
 
-/**
- * Thoughts list page component
- */
-export default async function ThoughtsPage() {
+async function ThoughtsContent() {
   const thoughts = await getThoughtsSnapshot();
 
   // Generate JSON-LD schema for the thoughts page
@@ -70,20 +77,32 @@ export default async function ThoughtsPage() {
 
   const jsonLdData = generateSchemaGraph(schemaParams);
 
+  return (
+    <>
+      <JsonLdScript data={jsonLdData} />
+      <ThoughtsEntries thoughts={thoughts} />
+    </>
+  );
+}
+
+/**
+ * Thoughts list page component
+ */
+export default function ThoughtsPage() {
+  const pageMetadata = PAGE_METADATA.thoughts;
+
   // Use uiTitle/uiDescription for on-page display, falling back to meta values
   const displayTitle = pageMetadata.uiTitle ?? "Thoughts";
   const displayDescription = pageMetadata.uiDescription ?? pageMetadata.description;
 
   return (
-    <>
-      <JsonLdScript data={jsonLdData} />
-      <ThoughtsWindow windowTitle="~/thoughts">
-        <ThoughtsListServer
-          thoughts={thoughts}
-          title={displayTitle}
-          description={displayDescription}
-        />
-      </ThoughtsWindow>
-    </>
+    <ThoughtsWindow windowTitle="~/thoughts">
+      <div className="py-6 sm:py-8 px-4 sm:px-6">
+        <ThoughtsHeader title={displayTitle} description={displayDescription} />
+        <Suspense fallback={<div className="py-12" aria-hidden="true" />}>
+          <ThoughtsContent />
+        </Suspense>
+      </div>
+    </ThoughtsWindow>
   );
 }

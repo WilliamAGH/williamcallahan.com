@@ -6,7 +6,7 @@
  * config/csp.ts (single owner); this module only serializes it and merges post-build style hashes.
  */
 
-import { CSP_DIRECTIVES } from "@/config/csp";
+import { CSP_DIRECTIVES, getPlausibleOrigin } from "@/config/csp";
 
 /**
  * Dynamically imports Content Security Policy (CSP) hashes from the auto-generated file.
@@ -58,13 +58,14 @@ export async function buildCspHeader(): Promise<string> {
   // directive — and the trust-boundary justification for accepting it as an interim posture pending the
   // server-render migration — lives in the canonical CSP_DIRECTIVES.scriptSrc (single owner). prod and dev
   // derive identical script sources here; no per-env subtraction.
-  const scriptSrc = [...CSP_DIRECTIVES.scriptSrc];
-  const styleSrc = [...CSP_DIRECTIVES.styleSrc, ...cspHashes.styleSrc];
-
+  const plausibleOrigin = getPlausibleOrigin();
   const cspDirectives: typeof CSP_DIRECTIVES = {
     ...CSP_DIRECTIVES,
-    scriptSrc,
-    styleSrc,
+    ...(plausibleOrigin && {
+      scriptSrc: [...CSP_DIRECTIVES.scriptSrc, plausibleOrigin],
+      connectSrc: [...CSP_DIRECTIVES.connectSrc, plausibleOrigin],
+    }),
+    styleSrc: [...CSP_DIRECTIVES.styleSrc, ...cspHashes.styleSrc],
   };
 
   return Object.entries(cspDirectives)

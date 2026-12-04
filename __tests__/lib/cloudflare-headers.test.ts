@@ -115,9 +115,9 @@ describe("Cloudflare header enforcement", () => {
       "cf-ray": "forged",
       "cf-connecting-ip": "203.0.113.5",
       "true-client-ip": "198.51.100.2",
-      "x-forwarded-for": "192.0.2.3, 99.9.208.198",
+      "x-forwarded-for": "192.0.2.3, 203.0.113.198",
     });
-    expect(getClientIp(headers)).toBe("99.9.208.198");
+    expect(getClientIp(headers)).toBe("203.0.113.198");
     expect(validateCloudflareHeaders(headers).reasons).toContain("untrusted_proxy");
   });
   it.each([
@@ -150,11 +150,11 @@ describe("Cloudflare header enforcement", () => {
   });
   it("allows direct-origin IP responses without Cloudflare headers", async () => {
     const request = new NextRequest("https://origin.example/api/ip", {
-      headers: { "x-forwarded-for": "99.9.208.198" },
+      headers: { "x-forwarded-for": "203.0.113.198" },
     });
     const response = await getIp(request);
     expect(response.status).toBe(200);
-    await expect(response.text()).resolves.toBe("99.9.208.198");
+    await expect(response.text()).resolves.toBe("203.0.113.198");
   });
   it.each([
     ["/stats/script.js", true],
@@ -184,16 +184,23 @@ describe("Cloudflare header enforcement", () => {
       clearDeploymentId();
       vi.stubEnv("NODE_ENV", "development");
       vi.stubEnv("S3_BUCKET", "media-bucket");
-      vi.stubEnv("S3_SERVER_URL", "http://localhost:9000");
+      vi.stubEnv("S3_SERVER_URL", "http://storage.example.com:9000");
+      vi.stubEnv("NEXT_PUBLIC_S3_CDN_URL", "https://images.example.com/assets");
 
       const nextConfig = await loadNextConfig();
 
-      expect(nextConfig.images.remotePatterns).toContainEqual({
-        protocol: "http",
-        hostname: "media-bucket.localhost",
-        port: "9000",
-        pathname: "/**",
-      });
+      expect(nextConfig.images.remotePatterns).toEqual(
+        expect.arrayContaining([
+          { protocol: "https", hostname: "images.example.com", port: "", pathname: "/**" },
+          { protocol: "http", hostname: "storage.example.com", port: "9000", pathname: "/**" },
+          {
+            protocol: "http",
+            hostname: "media-bucket.storage.example.com",
+            port: "9000",
+            pathname: "/**",
+          },
+        ]),
+      );
     });
     const missingFile = (filePath: string): never => {
       throw Object.assign(new Error(`ENOENT: no such file or directory, open '${filePath}'`), {

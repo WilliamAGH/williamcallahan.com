@@ -13,7 +13,8 @@ const readinessURL = `${baseURL}/blog/${BLOG_RENDER_CANARIES[0].slug}`;
 
 const e2eEnvironment = {
   __NEXT_PROCESSED_ENV: "true",
-  DATABASE_URL: "postgresql://e2e:e2e@127.0.0.1:1/williamcallahan",
+  // Disable postgres.js reconnect backoff against the intentionally closed E2E DB port.
+  DATABASE_URL: "postgresql://e2e:e2e@127.0.0.1:1/williamcallahan?backoff=0",
   DATABASE_CONNECT_TIMEOUT_SECONDS: "1",
   DATABASE_POOL_MAX: "1",
   DEPLOYMENT_ENV: "development",

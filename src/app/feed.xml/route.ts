@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { NextResponse } from "next/server";
 import { getAllPostsMeta } from "@/lib/blog";
 import { getBookmarksPage } from "@/lib/bookmarks/service.server";
@@ -35,10 +36,10 @@ function parseFeedDate(rawValue: string, label: string): Date | null {
   return date;
 }
 
-// Next.js 16 + cacheComponents means pages are dynamic by default.
-// API routes (`app/api/**/route.ts` and general Route Handlers) are exempt from `use cache`.
-// We use HTTP caching headers (Cache-Control) to cache the feed output at the CDN/Edge.
+// Next.js 16 + cacheComponents prerenders GET route handlers by default unless dynamic I/O is declared.
+// Await io() so the feed runs at request time while Cache-Control caches output at the CDN/Edge.
 export async function GET() {
+  await io();
   const [posts, bookmarks] = await Promise.all([
     getAllPostsMeta(false), // exclude drafts
     getBookmarksPage(1, MAX_FEED_ITEMS), // lightweight, bounded fetch for feed generation

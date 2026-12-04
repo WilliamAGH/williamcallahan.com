@@ -74,8 +74,13 @@ export function validateApiConfig(): BookmarksApiContext {
     throw new Error("CRITICAL_CONFIG: BOOKMARK_BEARER_TOKEN environment variable is not set.");
   }
 
+  const apiUrl = BOOKMARKS_API_CONFIG.API_URL;
+  if (!apiUrl) {
+    throw new Error("CRITICAL_CONFIG: BOOKMARKS_API_URL environment variable is not set.");
+  }
+
   return {
-    apiUrl: `${BOOKMARKS_API_CONFIG.API_URL}/lists/${bookmarksListId}/bookmarks`,
+    apiUrl: `${apiUrl}/lists/${bookmarksListId}/bookmarks`,
     requestHeaders: {
       Accept: "application/json",
       Authorization: `Bearer ${bearerToken}`,

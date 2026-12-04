@@ -32,7 +32,7 @@ File/Path Functionality Description
 ## Components Directory
 
 - [x] **analytics/**
-  - [x] `analytics.client.tsx` `analytics` - Client-side analytics tracking component
+  - [x] `analytics.client.tsx` `analytics` - Asynchronous provider scripts, with Plausible enabled by configuration
 - [~] **features/**
   - [x] `index.ts` `components` - Removed; import feature components from concrete files
   - [x] **bookmarks/**
@@ -713,7 +713,8 @@ File/Path Functionality Description
 - [x] `generate-books.ts` `books` - CLI wrapper for books dataset generation (delegates to lib/books/generate.ts)
 - [x] `validate-opengraph-clear-cache.ts` `seo` - Script to validate and clear social media caches
 - [x] `entrypoint.sh` `deployment` - Web container entrypoint (DB gate + Next.js server only)
-- [x] `entrypoint-db-gate.sh` `deployment` - Shared DATABASE_URL rewrite/readiness gate plus scheduler embedding-migration preflight
+- [x] `entrypoint-db-gate.sh` `deployment` - Routes database URLs to configured endpoints, checks readiness, and verifies the scheduler’s embedding migration
+- [x] `dokploy-get.sh` `deployment` - Authenticated JSON reads for image build and rollout
 
 ## Scheduler Directory
 

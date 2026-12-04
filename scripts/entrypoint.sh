@@ -6,6 +6,7 @@ set -euo pipefail
 
 # shellcheck source=scripts/entrypoint-db-gate.sh
 source /app/scripts/entrypoint-db-gate.sh
+trap abort_bootstrap TERM INT
 
 rewrite_database_url_for_internal_service
 wait_for_database_readiness

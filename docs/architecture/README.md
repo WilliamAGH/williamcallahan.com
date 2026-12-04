@@ -19,7 +19,7 @@ are retained independently. `ops/deployment.md` owns hashed chunk/media retentio
 
 Image deployment and scheduler dependency configuration live in `docs/ops/deployment.md`;
 `__tests__/scripts/dokploy-deploy-image.test.ts` exercises the actual shell/API boundary so
-runtime-reference changes cannot silently reuse an earlier failed deployment.
+runtime-reference changes cannot silently reuse an earlier failed deployment and non-API replies cannot start a deployment.
 
 This document serves as the master index for all architectural documentation in the repository. It provides a high-level overview of each defined "functionality," its core objective, and direct links to its detailed documentation and visual diagrams.
 
@@ -154,7 +154,7 @@ TerminalProvider is localized to the terminal subtree in `app/layout.tsx` for re
 | `accessibility`                | Provide reusable components and utilities to enhance accessibility and ensure WCAG compliance.                                                             | [accessibility.md](../features/accessibility.md)        | [Diagram](../features/accessibility.mmd)     |
 | `ai-shared-services`           | OpenAI SDK-backed AI gateway (`chat.completions` + `responses`) with queueing, tool calling, and per-feature upstream configuration.                       | [ai-services.md](ai-services.md)                        |                                              |
 | `next-js-16-usage`             | Governs Next.js 16, React 19, Vitest 4, and release-versioned static asset URLs.                                                                           | [nextjs-framework.md](../standards/nextjs-framework.md) |                                              |
-| `analytics`                    | Load and manage third-party tracking scripts (Plausible, Umami, Clicky) in a safe, non-blocking, and privacy-conscious manner.                             | [analytics.md](../features/analytics.md)                |                                              |
+| `analytics`                    | Load Simple Analytics and Clicky asynchronously, plus Plausible when configured.                                                                           | [analytics.md](../features/analytics.md)                |                                              |
 | `app-layout`                   | Provide the root layout wrapper with global styles, providers, and a consistent UI structure for all pages.                                                | [app-layout.md](app-layout.md)                          | [Diagram](app-layout.mmd)                    |
 | `batch-fetch-update`           | Outline the automated background refresh schedule and batch processing architecture for production data.                                                   | [batch-processing.md](batch-processing.md)              |                                              |
 | `blog`                         | Encompass blog display, interaction, data handling, and the shared browser/production render canary gate.                                                  | [blog.md](../features/blog.md)                          | [Diagram](../features/blog.mmd)              |

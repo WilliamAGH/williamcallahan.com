@@ -21,6 +21,16 @@ function getDirective(header: string, directive: string): string {
 }
 
 describe("buildCspHeader (emitted CSP header)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("allows the configured Plausible origin for both scripts and events", async () => {
+    const origin = "https://analytics.example.com";
+    vi.stubEnv("NEXT_PUBLIC_PLAUSIBLE_URL", `${origin}/`);
+    const header = await buildCspHeader();
+
+    expect(getDirective(header, "script-src").split(" ")).toContain(origin);
+    expect(getDirective(header, "connect-src").split(" ")).toContain(origin);
+  });
   it("serves 'unsafe-eval' in script-src so blog MDX client hydration is not blocked", async () => {
     const header = await buildCspHeader();
     const scriptSrc = getDirective(header, "script-src");

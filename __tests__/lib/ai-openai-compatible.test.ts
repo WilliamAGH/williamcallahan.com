@@ -288,8 +288,8 @@ describe("OpenAI-Compatible AI Utilities", () => {
       );
     });
 
-    it("resolves feature-specific variables, then default, then built-in fallback", () => {
-      process.env.AI_DEFAULT_OPENAI_BASE_URL = "https://default.example.com";
+    it("prefers the feature-specific URL to the configured default", () => {
+      process.env.AI_DEFAULT_OPENAI_BASE_URL = "https://llm.example.com";
       process.env.AI_DEFAULT_LLM_MODEL = "default-model";
       process.env.AI_SEARCH_OPENAI_BASE_URL = "https://feature.example.com";
       process.env.AI_SEARCH_LLM_MODEL = "feature-model";
@@ -299,8 +299,16 @@ describe("OpenAI-Compatible AI Utilities", () => {
       expect(feature.model).toBe("feature-model");
       expect(feature.apiKey).toBe("feature-key");
       const other = resolveOpenAiCompatibleFeatureConfig("other");
-      expect(other.baseUrl).toBe("https://default.example.com");
+      expect(other.baseUrl).toBe("https://llm.example.com");
       expect(other.model).toBe("default-model");
+    });
+
+    it("rejects missing upstream configuration instead of using a built-in URL", () => {
+      delete process.env.AI_SEARCH_OPENAI_BASE_URL;
+      delete process.env.AI_DEFAULT_OPENAI_BASE_URL;
+      expect(() => resolveOpenAiCompatibleFeatureConfig("search")).toThrow(
+        "Set AI_SEARCH_OPENAI_BASE_URL or AI_DEFAULT_OPENAI_BASE_URL",
+      );
     });
   });
   describe("feature-defaults", () => {

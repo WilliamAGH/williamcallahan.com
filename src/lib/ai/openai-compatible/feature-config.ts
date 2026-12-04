@@ -6,7 +6,6 @@ import type {
 } from "@/types/schemas/ai-openai-compatible";
 import { requireEmbeddingSpaceIdForProviderModelId } from "@/lib/ai/embeddings/embedding-space-registry";
 
-const DEFAULT_BASE_URL = "https://api.llm-gateway.iocloudhost.net";
 const DEFAULT_MODEL = "qwen3.8-27b-self-hosted";
 const DEFAULT_MAX_PARALLEL = 1;
 const DEFAULT_EMBEDDING_MODEL = "text-embedding-qwen3-embedding-4b";
@@ -44,7 +43,13 @@ export function resolveOpenAiCompatibleFeatureConfig(
   const defaultApiKey = readOptionalTrimmedEnv("AI_DEFAULT_OPENAI_API_KEY");
   const defaultMaxParallel = readOptionalTrimmedEnv("AI_DEFAULT_MAX_PARALLEL");
 
-  const baseUrl = baseUrlSchema.parse(featureBaseUrl ?? defaultBaseUrl ?? DEFAULT_BASE_URL);
+  const configuredBaseUrl = featureBaseUrl ?? defaultBaseUrl;
+  if (!configuredBaseUrl) {
+    throw new Error(
+      `Set AI_${normalized}_OPENAI_BASE_URL or AI_DEFAULT_OPENAI_BASE_URL to use ${feature}.`,
+    );
+  }
+  const baseUrl = baseUrlSchema.parse(configuredBaseUrl);
   const model = modelSchema.parse(featureModel ?? defaultModel ?? DEFAULT_MODEL);
   const apiKey = featureApiKey ?? defaultApiKey;
   const maxParallel = maxParallelSchema.parse(

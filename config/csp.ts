@@ -5,23 +5,20 @@
  * It is used by the middleware to set the Content-Security-Policy header.
  *
  * @module config/csp
- *
- * @remarks
- * Self-hosted infrastructure domains (popos-sf1 through popos-sf7.com):
- * These hosts run various self-hosted services that this application depends on:
- * - AudioBookShelf (popos-sf3.com) - Personal reading library API and book cover images
- * - Media servers and content APIs
- * - Other self-hosted applications
- *
- * All subdomains of popos-sf1.com through popos-sf7.com are whitelisted in:
- * - connectSrc: For API requests to these services
- * - imgSrc: For loading images (book covers, thumbnails, etc.)
- * - next.config.ts remotePatterns: For Next.js Image Optimization
  */
 
-export const UMAMI_ORIGIN = "https://umami.iocloudhost.net";
-/** Retained for reactivation, but the retired Umami service is currently disabled. */
-export const UMAMI_ENABLED = false;
+export function getPlausibleOrigin(): string | undefined {
+  const configuredUrl = process.env.NEXT_PUBLIC_PLAUSIBLE_URL?.trim();
+  if (!configuredUrl) return undefined;
+
+  try {
+    const url = new URL(configuredUrl);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.origin;
+  } catch (error) {
+    console.warn("[Analytics] Invalid NEXT_PUBLIC_PLAUSIBLE_URL; Plausible will not load", error);
+  }
+  return undefined;
+}
 
 // Clerk authentication domains
 // @see https://clerk.com/docs/security/clerk-csp
@@ -59,7 +56,6 @@ export const CSP_DIRECTIVES = {
     //   (next-mdx-remote/rsc <MDXRemote>) so no client `new Function` exists, then remove this directive.
     //   Until that lands, this is load-bearing — do not remove. Pinned by __tests__/lib/utils.test.ts.
     "'unsafe-eval'",
-    "https://plausible.iocloudhost.net",
     "https://static.cloudflareinsights.com",
     "https://*.sentry.io",
     "https://scripts.simpleanalyticscdn.com",
@@ -72,7 +68,6 @@ export const CSP_DIRECTIVES = {
   ],
   connectSrc: [
     "'self'",
-    "https://plausible.iocloudhost.net",
     "https://static.cloudflareinsights.com",
     "https://*.sentry.io",
     "https://*.ingest.sentry.io",
@@ -90,14 +85,6 @@ export const CSP_DIRECTIVES = {
     "https://*.sfo3.digitaloceanspaces.com",
     "https://williamcallahan-com.sfo3.digitaloceanspaces.com",
     "https://*.williamcallahan.com",
-    // Self-hosted infrastructure (popos-sf1 through sf7) - AudioBookShelf, media servers, etc.
-    "https://*.popos-sf1.com",
-    "https://*.popos-sf2.com",
-    "https://*.popos-sf3.com",
-    "https://*.popos-sf4.com",
-    "https://*.popos-sf5.com",
-    "https://*.popos-sf6.com",
-    "https://*.popos-sf7.com",
   ],
   workerSrc: ["'self'", "blob:"],
   imgSrc: [
@@ -112,14 +99,6 @@ export const CSP_DIRECTIVES = {
     "https://*.digitaloceanspaces.com",
     "https://*.sfo3.digitaloceanspaces.com",
     "https://williamcallahan-com.sfo3.digitaloceanspaces.com",
-    // Self-hosted infrastructure (popos-sf1 through sf7) - AudioBookShelf covers, media thumbnails, etc.
-    "https://*.popos-sf1.com",
-    "https://*.popos-sf2.com",
-    "https://*.popos-sf3.com",
-    "https://*.popos-sf4.com",
-    "https://*.popos-sf5.com",
-    "https://*.popos-sf6.com",
-    "https://*.popos-sf7.com",
   ],
   styleSrc: [
     "'self'",

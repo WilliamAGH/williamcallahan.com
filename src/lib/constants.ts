@@ -136,14 +136,14 @@ export const BOOKMARKS_CACHE_DURATION = {
 };
 
 /** Bookmarks API configuration */
-// Normalize Karakeep API base URL: ensure it ends with /api/v1
-const RAW_BOOKMARKS_API = process.env.BOOKMARKS_API_URL ?? "https://bookmark.iocloudhost.net";
-const NORMALIZED_BOOKMARKS_API = /\/api(\/v\d+)?\/?$/.test(RAW_BOOKMARKS_API)
-  ? RAW_BOOKMARKS_API.replace(/\/?$/, "")
-  : `${RAW_BOOKMARKS_API.replace(/\/?$/, "")}/api/v1`;
-
 export const BOOKMARKS_API_CONFIG = {
-  API_URL: NORMALIZED_BOOKMARKS_API,
+  get API_URL(): string | undefined {
+    const configuredUrl = process.env.BOOKMARKS_API_URL?.trim();
+    if (!configuredUrl) return undefined;
+
+    const baseUrl = configuredUrl.replace(/\/+$/, "");
+    return /\/api(?:\/v\d+)?$/.test(baseUrl) ? baseUrl : `${baseUrl}/api/v1`;
+  },
   LIST_ID: process.env.BOOKMARKS_LIST_ID,
   BEARER_TOKEN: process.env.BOOKMARK_BEARER_TOKEN,
   /** Per-page deadline; retain the 10s default until upstream measurements justify tuning. */

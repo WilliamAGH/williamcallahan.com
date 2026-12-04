@@ -137,7 +137,7 @@ image rules exclude 4xx/5xx responses from edge storage.
 ## Security & Reliability Invariants
 
 1. **SSRF Defense** – `safeUrlSchema`, inherited by `openGraphUrlSchema` and `logoUrlSchema`, blocks private IP ranges, non-HTTP schemes, credentials, and suspicious ports. `sanitizePath` separately validates local paths.
-2. **Hostname Allowing** – All remote origins must appear in `CALLAHAN_IMAGE_HOSTS` or explicit `remotePatterns`. CDN URL validation compares parsed host + base path to prevent prefix spoofing before proxying requests. Adding a CDN requires updating env vars + `next.config.ts`.
+2. **Image origins** – Next.js derives image patterns from `NEXT_PUBLIC_S3_CDN_URL` and `S3_SERVER_URL`, including the bucket hostname when `S3_BUCKET` is set. The remaining patterns cover known public image sources. CDN URL validation compares the parsed hostname and base path before proxying requests.
 3. **Bounded IO Paths** – large fetch/upload flows use explicit size/time boundaries and streaming fallback paths.
 4. **Streaming Re-fetch** – When a streaming upload consumes the response body and fails, the image service re-fetches before buffering; Response bodies are single-use, so buffering must use a fresh fetch.
 5. **Circuit Breaker** – `FailureTracker` + session maps block domains after repeated failures for 30 minutes, preventing infinite loops (e.g., recursive redirects).

@@ -108,9 +108,11 @@ ENV STATIC_GEN_CONCURRENCY=1
 
 # 3. Accept and propagate public env vars for Next.js build (changes occasionally)
 ARG NEXT_PUBLIC_UMAMI_WEBSITE_ID
+ARG NEXT_PUBLIC_PLAUSIBLE_URL
 ARG NEXT_PUBLIC_SITE_URL
 ARG DEPLOYMENT_ENV
 ENV NEXT_PUBLIC_UMAMI_WEBSITE_ID=$NEXT_PUBLIC_UMAMI_WEBSITE_ID
+ENV NEXT_PUBLIC_PLAUSIBLE_URL=$NEXT_PUBLIC_PLAUSIBLE_URL
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 ENV DEPLOYMENT_ENV=$DEPLOYMENT_ENV
 
@@ -174,6 +176,7 @@ RUN --mount=type=cache,id=corepack-${TARGETARCH},target=/root/.cache/node/corepa
     --mount=type=secret,id=S3_SERVER_URL,target=/run/secrets/build/S3_SERVER_URL,required=false \
     --mount=type=secret,id=NEXT_PUBLIC_S3_CDN_URL,target=/run/secrets/build/NEXT_PUBLIC_S3_CDN_URL,required=false \
     --mount=type=secret,id=NEXT_PUBLIC_SITE_URL,target=/run/secrets/build/NEXT_PUBLIC_SITE_URL,required=false \
+    --mount=type=secret,id=NEXT_PUBLIC_PLAUSIBLE_URL,target=/run/secrets/build/NEXT_PUBLIC_PLAUSIBLE_URL,required=false \
     --mount=type=secret,id=NEXT_PUBLIC_UMAMI_WEBSITE_ID,target=/run/secrets/build/NEXT_PUBLIC_UMAMI_WEBSITE_ID,required=false \
     --mount=type=secret,id=DEPLOYMENT_ENV,target=/run/secrets/build/DEPLOYMENT_ENV,required=false \
     --mount=type=secret,id=SENTRY_AUTH_TOKEN,env=SENTRY_AUTH_TOKEN,required=false \

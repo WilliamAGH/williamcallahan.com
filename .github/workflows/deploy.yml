@@ -22,6 +22,7 @@ concurrency:
 # Each job reads them over OIDC with the identity bound to its GitHub environment.
 jobs:
   build:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
     name: Build ${{ matrix.image }} (${{ matrix.platform }})
     # Native runner per platform: a Next.js build under QEMU is too slow.
     runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -39,7 +40,7 @@ jobs:
     env:
       DOCKERFILE: ${{ matrix.image == 'web' && 'Dockerfile' || 'scheduler/Dockerfile' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -51,9 +52,19 @@ jobs:
         with:
           method: oidc
           identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
-          domain: https://infisical.haiku.host
+          domain: ${{ secrets.INFISICAL_DOMAIN }}
           project-slug: williamcallahan-com-zo0a
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+
+      - name: Load Dokploy Access identity
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with: &dokploy_access
+          method: oidc
+          identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
+          domain: ${{ secrets.INFISICAL_DOMAIN }}
+          project-id: ${{ secrets.DOKPLOY_ACCESS_PROJECT_ID }}
+          env-slug: prod
+          include-imports: false
 
       # Each build reads the build arguments and BuildKit secrets stored on the
       # Dokploy application it deploys to, BASE_REGISTRY included, so Dokploy stays
@@ -64,11 +75,17 @@ jobs:
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-          DOKPLOY_APPLICATION_ID: ${{ matrix.image == 'web' && vars.DOKPLOY_APPLICATION_ID || vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
+          DEPLOY_IMAGE_KIND: ${{ matrix.image }}
+          DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
+          DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           VAULT_PROVIDER: ${{ github.ref_name == 'main' && 'infisical-wc-prod' || 'infisical-wc-dev' }}
         run: |
-          application="$(curl -fsS --connect-timeout 10 --max-time 30 -H "x-api-key: ${DOKPLOY_API_KEY}" \
-            "${DOKPLOY_URL%/}/api/application.one?applicationId=${DOKPLOY_APPLICATION_ID}")"
+          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
+          : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
+          source scripts/dokploy-get.sh
+          dokploy_select_application
+          application="$(dokploy_get_application)"
+          unset CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET DOKPLOY_ACCESS_ORIGIN DOKPLOY_API_KEY
           secret_dir="${RUNNER_TEMP}/build-secrets"
           mkdir -p "${secret_dir}"
           build_args=""
@@ -119,15 +136,15 @@ jobs:
             echo "SECRET_FILES_EOF"
           } >> "${GITHUB_OUTPUT}"
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       # IMAGE_REGISTRY receives the pushed images; BASE_REGISTRY serves the base images.
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ${{ env.IMAGE_REGISTRY }}
           username: ${{ secrets.REGISTRY_USERNAME }}
           password: ${{ secrets.REGISTRY_PASSWORD }}
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ${{ env.BASE_REGISTRY }}
           username: ${{ secrets.REGISTRY_USERNAME }}
@@ -144,7 +161,7 @@ jobs:
       # A path context keeps .git, which the web Dockerfile reads for the release id.
       - name: Build and push by digest
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: ${{ env.DOCKERFILE }}
@@ -164,7 +181,7 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/digests"
           touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: digests-${{ matrix.image }}-${{ env.PLATFORM_PAIR }}
           path: ${{ runner.temp }}/digests/*
@@ -188,7 +205,7 @@ jobs:
       matrix:
         image: ${{ fromJSON(github.ref_name == 'main' && '["web","scheduler"]' || '["web"]') }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -197,7 +214,7 @@ jobs:
         with:
           method: oidc
           identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
-          domain: https://infisical.haiku.host
+          domain: ${{ secrets.INFISICAL_DOMAIN }}
           project-slug: williamcallahan-com-zo0a
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
           secret-name: IMAGE_REGISTRY
@@ -207,15 +224,15 @@ jobs:
         env:
           IMAGE_NAME: ${{ matrix.image }}
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: ${{ runner.temp }}/digests
           pattern: digests-${{ matrix.image }}-*
           merge-multiple: true
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ${{ env.IMAGE_REGISTRY }}
           username: ${{ secrets.REGISTRY_USERNAME }}
@@ -233,13 +250,23 @@ jobs:
           digest="$(docker buildx imagetools inspect "${tag}" --format '{{json .Manifest}}' | jq -er '.digest')"
           echo "image_ref=${IMAGE}:${GITHUB_REF_NAME}-${GITHUB_SHA}@${digest}" >> "${GITHUB_OUTPUT}"
 
+      - name: Load Dokploy Access identity
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with: *dokploy_access
+
       - name: Deploy the digest to Dokploy
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-          DOKPLOY_APPLICATION_ID: ${{ matrix.image == 'web' && vars.DOKPLOY_APPLICATION_ID || vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
+          DEPLOY_IMAGE_KIND: ${{ matrix.image }}
+          DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
+          DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           IMAGE_REF: ${{ steps.index.outputs.image_ref }}
           SITE_URL: ${{ matrix.image == 'web' && (github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com') || '' }}
         run: |
+          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
+          : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
+          source scripts/dokploy-get.sh
+          dokploy_select_application
           # The web image's release id is the short HEAD hash (Dockerfile builder stage).
           bash scripts/dokploy-deploy-image.sh "${IMAGE_REF}" "${SITE_URL}" "$(git rev-parse --short HEAD)"

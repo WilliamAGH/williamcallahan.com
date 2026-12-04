@@ -13,6 +13,7 @@
 
 import "server-only";
 
+import { io } from "next/cache";
 import type { JSX } from "react";
 import type { BookBrief } from "@/types/schemas/book";
 import type { BooksServerProps } from "@/types/features/books";
@@ -36,6 +37,8 @@ export async function BooksServer({
   let books: BookBrief[] = [];
   let error: string | null = null;
   let isStale = false;
+
+  await io();
 
   try {
     // Enable blur placeholders for smooth loading experience (prevents B&W appearance)

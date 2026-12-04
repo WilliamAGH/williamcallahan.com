@@ -17,22 +17,23 @@ if [[ ! "$digest_hex" =~ ^[a-f0-9]{64}$ ]]; then
 fi
 
 api="${DOKPLOY_URL%/}/api"
-dokploy_get() {
-  printf 'x-api-key: %s\n' "${DOKPLOY_API_KEY}" |
-    curl -fsS --connect-timeout 10 --max-time 30 -H @- "${api}/$1"
-}
+# shellcheck source=scripts/dokploy-get.sh
+source "$(dirname "${BASH_SOURCE[0]}")/dokploy-get.sh"
 dokploy_post() {
-  local response
-  if ! response="$(printf 'x-api-key: %s\n' "${DOKPLOY_API_KEY}" | curl -sS --fail-with-body --connect-timeout 10 --max-time 30 -H @- \
-    -H 'content-type: application/json' -X POST --data "$2" "${api}/$1")"; then
-    # Only the error message: a full response body can echo application configuration.
-    echo "::error::Dokploy $1 failed: $(jq -r '.message // "no message"' <<<"${response}" 2>/dev/null || echo unparsable)" >&2
+  local response status curl_status=0
+  dokploy_check_access || return 1
+  response="$(dokploy_headers | curl -q -fs --connect-timeout 10 --max-time 30 -H @- \
+    -H 'content-type: application/json' -X POST --data "$2" --write-out $'\n%{http_code}' "${api}/$1")" || curl_status=$?
+  status="${response##*$'\n'}"
+  [[ "${status}" =~ ^[0-9]{3}$ ]] || status=unavailable
+  if [[ "${curl_status}" != 0 || "${status}" != 200 ]]; then
+    printf 'Dokploy %s write failed: curl=%s HTTP=%s\n' "$1" "${curl_status}" "${status}" >&2
     return 1
   fi
-  printf '%s' "${response}"
+  printf '%s' "${response%$'\n'*}"
 }
 
-application="$(dokploy_get "application.one?applicationId=${DOKPLOY_APPLICATION_ID}")"
+application="$(dokploy_get_application)"
 current_image="$(jq -r '.dockerImage // ""' <<<"${application}")"
 current_source="$(jq -r '.sourceType' <<<"${application}")"
 labels_swarm="$(jq -c '.labelsSwarm // {}' <<<"${application}")"
@@ -60,7 +61,11 @@ if [[ "${current_source}" != "docker" || "${current_image}" != "${image_ref}" ||
     --argjson labels "${labels_swarm}" --argjson target "${target_labels}" \
     '{applicationId: $id, sourceType: "docker", dockerImage: $image, autoDeploy: false, labelsSwarm: $target}
      + (if $expected == "" then {} else {expectedDockerImage: $expected, expectedLabelsSwarm: $labels} end)')"
-  dokploy_post application.update "${update_body}" >/dev/null
+  update_reply="$(dokploy_post application.update "${update_body}")"
+  if ! jq -es 'length == 1 and .[0] == true' <<<"${update_reply}" >/dev/null 2>&1; then
+    printf '%s\n' 'Dokploy did not acknowledge the application update' >&2
+    exit 1
+  fi
 fi
 
 # Runtime-reference repairs must not reuse a failed deployment for the same image.
@@ -70,7 +75,11 @@ deployment_key="$(jq -cS --arg image "${image_ref}" --argjson labels "${target_l
 deploy_body="$(jq -nc --arg id "${DOKPLOY_APPLICATION_ID}" --arg image "${image_ref}" --arg key "${deployment_key}" \
   --argjson labels "${target_labels}" \
   '{applicationId: $id, expectedDockerImage: $image, expectedLabelsSwarm: $labels, idempotencyKey: $key}')"
-deployment_id="$(dokploy_post application.deploy "${deploy_body}" | jq -er '.deploymentId')"
+deployment_response="$(dokploy_post application.deploy "${deploy_body}")"
+if ! deployment_id="$(jq -ers 'select(length == 1) | .[0].deploymentId | select(type == "string" and length > 0)' <<<"${deployment_response}" 2>/dev/null)"; then
+  printf '%s\n' 'Dokploy deployment reply did not contain an ID' >&2
+  exit 1
+fi
 echo "Dokploy deployment ${deployment_id} submitted"
 
 # Dokploy reports `done` only after Swarm's start-first update converges. The
@@ -95,6 +104,7 @@ while true; do
   sleep 5
 done
 echo "Dokploy deployment ${deployment_id} done"
+unset CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET DOKPLOY_ACCESS_ORIGIN DOKPLOY_API_KEY
 
 [[ -z "${site_url}" ]] && exit 0
 

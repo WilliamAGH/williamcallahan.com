@@ -9,8 +9,13 @@
  * @fileoverview Guards the deploy-time shutdown path described in docs/ops/deployment.md.
  */
 
+import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve as resolvePath } from "node:path";
 
 describe("Container graceful shutdown", () => {
   vi.setConfig({ testTimeout: 60000 });
@@ -47,6 +52,163 @@ describe("Container graceful shutdown", () => {
       // A failed assertion or an unmet `ready` would otherwise orphan a live
       // scheduler with cron timers and an hourly heartbeat for the runner's lifetime.
       scheduler.kill("SIGKILL");
+    }
+  });
+
+  it.each([
+    { scenario: "database probe", stop: true, scheduler: false, tcp: false, exit: 143 },
+    { scenario: "retry delay", stop: true, scheduler: false, tcp: false, exit: 143 },
+    { scenario: "migration query", stop: true, scheduler: true, tcp: true, exit: 143 },
+    { scenario: "web ready", stop: false, scheduler: false, tcp: true, exit: 0 },
+    { scenario: "scheduler ready", stop: false, scheduler: true, tcp: true, exit: 0 },
+    { scenario: "missing migration", stop: false, scheduler: true, tcp: true, exit: 1 },
+    { scenario: "attempt budget exhausted", stop: false, scheduler: false, tcp: false, exit: 1 },
+  ])("keeps startup correct: $scenario", async ({ scenario, stop, scheduler, tcp, exit }) => {
+    const appRoot = await mkdtemp(join(tmpdir(), "container-bootstrap-"));
+    let connections = 0;
+    const database = createServer((socket) => {
+      connections += 1;
+      socket.end();
+    });
+    try {
+      database.listen(0, "127.0.0.1");
+      await once(database, "listening");
+      const endpoint = database.address();
+      if (!endpoint || typeof endpoint === "string") throw new Error("Expected a TCP listener");
+
+      const bin = join(appRoot, "bin");
+      const postgres = join(appRoot, "node_modules/postgres");
+      await Promise.all([mkdir(bin), mkdir(postgres, { recursive: true })]);
+      await Promise.all([
+        writeFile(
+          join(bin, "node"),
+          `#!/usr/bin/env bash
+if [ "\${1:-}" = --input-type=module ] || [ -n "\${EXTERNAL_PRODUCTION_DB_HOST+x}" ]; then
+  exec "$REAL_NODE" "$@"
+fi
+if [ "$#" -ne 0 ]; then
+  printf 'bootstrap command: %s\\n' "$*"
+  exit 0
+fi
+if [ "$BOOTSTRAP_CASE" = 'database probe' ]; then
+  exec "$REAL_NODE" "$APP_ROOT/blocked.cjs"
+fi
+if [ "$REAL_TCP" = 1 ]; then
+  exec "$REAL_NODE"
+fi
+exit 1
+`,
+          { mode: 0o700 },
+        ),
+        writeFile(
+          join(bin, "sleep"),
+          `#!/usr/bin/env bash
+if [ "$BOOTSTRAP_CASE" = 'retry delay' ]; then
+  exec "$REAL_NODE" "$APP_ROOT/blocked.cjs"
+fi
+printf 'retry delay: %s\\n' "$1"
+`,
+          { mode: 0o700 },
+        ),
+        writeFile(
+          join(appRoot, "blocked.cjs"),
+          `process.on("SIGTERM", () => {
+  console.log("child stopped", process.pid);
+  process.exit(0);
+});
+console.log("child waiting", process.pid, process.ppid);
+setTimeout(() => process.exit(1), 4000);
+module.exports = new Promise(() => {});
+`,
+        ),
+        writeFile(join(postgres, "package.json"), '{"type":"module","exports":"./index.js"}'),
+        writeFile(
+          join(postgres, "index.js"),
+          `export default function postgres() {
+  const sql = async () => {
+    if (process.env.BOOTSTRAP_CASE === "migration query") {
+      await (await import("../../blocked.cjs")).default;
+    }
+    return [{ present: process.env.BOOTSTRAP_CASE !== "missing migration" }];
+  };
+  sql.end = async () => {};
+  return sql;
+}
+`,
+        ),
+      ]);
+      // The image mounts these paths under /app; use the test-owned directory instead.
+      const entrypointSource = await readFile(
+        scheduler ? "scheduler/entrypoint.sh" : "scripts/entrypoint.sh",
+        "utf8",
+      );
+      const entrypoint = entrypointSource
+        .replace("/app/scripts/entrypoint-db-gate.sh", '"$DATABASE_GATE"')
+        .replaceAll("/app/cache/s3_data", '"${APP_ROOT}/cache/s3_data"');
+      const command = scheduler ? ["--import", "tsx", "scheduler/scheduler.ts"] : ["next", "start"];
+      const shell = spawn("bash", ["-c", entrypoint, "entrypoint", "node", ...command], {
+        cwd: appRoot,
+        env: {
+          NODE_ENV: "test",
+          PATH: `${bin}:${process.env.PATH}`,
+          APP_ROOT: appRoot,
+          DATABASE_GATE: resolvePath("scripts/entrypoint-db-gate.sh"),
+          REAL_NODE: process.execPath,
+          BOOTSTRAP_CASE: scenario,
+          REAL_TCP: tcp ? "1" : "0",
+          DATABASE_URL: `postgres://127.0.0.1:${endpoint.port}/startup-test`,
+          DATABASE_STARTUP_MAX_ATTEMPTS: "3",
+          DATABASE_STARTUP_RETRY_SECONDS: "2",
+          AI_DEFAULT_EMBEDDING_MODEL: scheduler ? "test-model" : "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stdout = "";
+      let stderr = "";
+      let waiting: RegExpMatchArray | null = null;
+      shell.stdout.on("data", (chunk: Buffer) => {
+        stdout += chunk.toString();
+        if (stop && !waiting) {
+          waiting = stdout.match(/child waiting (\d+) (\d+)\n/);
+          if (waiting && Number(waiting[2]) === shell.pid) shell.kill("SIGTERM");
+        }
+      });
+      shell.stderr.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
+      const [code] = await once(shell, "close");
+      assert.equal(connections, tcp ? 1 : 0, stdout + stderr);
+      assert.equal(code, exit, stdout + stderr);
+      if (stop) {
+        assert.equal(Number(waiting?.[2]), shell.pid, stdout + stderr);
+        expect(stdout).toContain(`child stopped ${waiting?.[1]}`);
+      }
+      const commands = Array.from(
+        stdout.matchAll(/^bootstrap command: (.+)$/gm),
+        (entry) => entry[1],
+      );
+      if (scenario === "web ready") expect(commands).toEqual(["next start"]);
+      else if (scenario === "scheduler ready") {
+        expect(commands).toEqual([
+          "--run update-data",
+          "--run scheduler -- --revalidate-bootstrap-caches",
+          "--import tsx scheduler/scheduler.ts",
+        ]);
+      } else expect(commands).toEqual([]);
+      if (scenario === "missing migration")
+        expect(stderr).toContain("Required database migration 0024_embedding-failures is missing");
+      if (scenario === "attempt budget exhausted") {
+        expect(stdout.match(/Database not reachable yet \(attempt \d+\/3\)/g)).toHaveLength(3);
+        expect(stdout).toContain("retry delay: 2");
+        expect(stdout).toContain("Database endpoint did not become reachable in time; exiting");
+      }
+    } finally {
+      if (database.listening) {
+        const closed = once(database, "close");
+        database.close();
+        await closed;
+      }
+      await rm(appRoot, { recursive: true, force: true });
     }
   });
 
