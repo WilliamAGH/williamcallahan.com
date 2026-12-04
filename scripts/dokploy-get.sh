@@ -40,7 +40,7 @@ dokploy_get() {
   local route="$1" reply metadata http_status content_type redirect_path media body
   local curl_status=0 json_body=unchecked redirect=none
   dokploy_check_access || return 1
-  reply="$(dokploy_headers | curl -q -fs --connect-timeout 10 --max-time 30 -H @- \
+  reply="$(dokploy_headers | curl -q -s --fail-with-body --connect-timeout 10 --max-time 30 -H @- \
       --write-out $'\n%{http_code}\t%{content_type}\t%{redirect_url}' "${DOKPLOY_URL%/}/api/${route}")" || curl_status=$?
   metadata="${reply##*$'\n'}"
   http_status="${metadata%%$'\t'*}"
@@ -59,6 +59,11 @@ dokploy_get() {
       return 0
     fi
     json_body=invalid
+  elif [[ "${http_status}" == 401 ]]; then
+    json_body=unclassified-refusal
+    if [[ "${media}" == json ]] && jq -es 'length == 1 and .[0] == {"message":"Unauthorized"}' <<<"${body}" >/dev/null 2>&1; then
+      json_body=standard-auth-refusal
+    fi
   elif [[ "${http_status}" == 3[0-9][0-9] ]]; then
     redirect_path="${metadata#*$'\t'}"
     redirect_path="${redirect_path%%[?#]*}"

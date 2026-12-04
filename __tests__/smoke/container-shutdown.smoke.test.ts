@@ -83,7 +83,7 @@ describe("Container graceful shutdown", () => {
         writeFile(
           join(bin, "node"),
           `#!/usr/bin/env bash
-if [ "\${1:-}" = --input-type=module ] || [ -n "\${EXTERNAL_DB_HOST:-}" ]; then
+if [ "\${1:-}" = --input-type=module ] || [ -n "\${EXTERNAL_PRODUCTION_DB_HOST+x}" ]; then
   exec "$REAL_NODE" "$@"
 fi
 if [ "$#" -ne 0 ]; then

@@ -15,10 +15,26 @@ it.each([
     media: "text/plain",
     diagnostic: "curl=0 HTTP=302 media=non-json body=unchecked redirect=access-login-path",
   },
-  { status: 401, media: "application/json", diagnostic: "curl=22 HTTP=401 media=json" },
+  {
+    status: 401,
+    media: "application/json",
+    diagnostic: "curl=22 HTTP=401 media=json body=unclassified-refusal",
+  },
+  {
+    status: 401,
+    media: "application/json",
+    body: '{"message":"Unauthorized"}',
+    diagnostic: "curl=22 HTTP=401 media=json body=standard-auth-refusal",
+  },
+  {
+    status: 401,
+    media: "application/json",
+    body: '{"message":"Unauthorized","private":"private-response-canary"}',
+    diagnostic: "curl=22 HTTP=401 media=json body=unclassified-refusal",
+  },
 ])(
   "refuses a Dokploy HTTP $status $media response without logging its body",
-  async ({ status, media, diagnostic }) => {
+  async ({ status, media, diagnostic, body }) => {
     const requests: string[] = [];
     const curlHome = await mkdtemp(join(tmpdir(), "dokploy-curl-"));
     const server = createServer((request, response) => {
@@ -27,7 +43,7 @@ it.each([
         "content-type": media,
         location: "/cdn-cgi/access/login?redirect-canary",
       });
-      response.end("private-response-canary");
+      response.end(body ?? "private-response-canary");
     });
     server.listen(0, "127.0.0.1");
     try {
@@ -38,7 +54,9 @@ it.each([
       const image = `registry.example.com/scheduler:reviewed@sha256:${"a".repeat(64)}`;
       const child = spawn("bash", ["scripts/dokploy-deploy-image.sh", image], {
         env: {
-          ...process.env,
+          PATH: process.env.PATH,
+          HOME: curlHome,
+          NODE_ENV: "test",
           DOKPLOY_URL: `http://127.0.0.1:${address.port}`,
           CF_ACCESS_CLIENT_ID: "",
           CF_ACCESS_CLIENT_SECRET: "",
@@ -100,7 +118,7 @@ esac
       const child = spawn("bash", ["-ec", command, "fixture", image], {
         env: {
           NODE_ENV: "test",
-          PATH: `${fixture}:/usr/bin:/bin`,
+          PATH: `${fixture}:${process.env.PATH}`,
           HOME: fixture,
           CALL_LOG: callLog,
           REDIRECT: "",
@@ -140,7 +158,7 @@ esac
       return { code, output, calls: recordedCalls.split("CALL\n").filter(Boolean) };
     };
     const success = await run({});
-    expect(success.code).toBe(0);
+    assert.equal(success.code, 0, success.output);
     expect(success.calls).toHaveLength(3);
     for (const call of success.calls) {
       expect(call.startsWith("-q\n")).toBe(true);
