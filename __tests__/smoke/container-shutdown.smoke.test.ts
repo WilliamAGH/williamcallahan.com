@@ -9,12 +9,13 @@
  * @fileoverview Guards the deploy-time shutdown path described in docs/ops/deployment.md.
  */
 
+import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 
 describe("Container graceful shutdown", () => {
   vi.setConfig({ testTimeout: 60000 });
@@ -137,18 +138,21 @@ module.exports = new Promise(() => {});
         ),
       ]);
       // The image mounts these paths under /app; use the test-owned directory instead.
-      const entrypoint = (
-        await readFile(scheduler ? "scheduler/entrypoint.sh" : "scripts/entrypoint.sh", "utf8")
-      )
+      const entrypointSource = await readFile(
+        scheduler ? "scheduler/entrypoint.sh" : "scripts/entrypoint.sh",
+        "utf8",
+      );
+      const entrypoint = entrypointSource
         .replace("/app/scripts/entrypoint-db-gate.sh", '"$DATABASE_GATE"')
         .replaceAll("/app/cache/s3_data", '"${APP_ROOT}/cache/s3_data"');
       const command = scheduler ? ["--import", "tsx", "scheduler/scheduler.ts"] : ["next", "start"];
       const shell = spawn("bash", ["-c", entrypoint, "entrypoint", "node", ...command], {
         cwd: appRoot,
         env: {
+          NODE_ENV: "test",
           PATH: `${bin}:${process.env.PATH}`,
           APP_ROOT: appRoot,
-          DATABASE_GATE: resolve("scripts/entrypoint-db-gate.sh"),
+          DATABASE_GATE: resolvePath("scripts/entrypoint-db-gate.sh"),
           REAL_NODE: process.execPath,
           BOOTSTRAP_CASE: scenario,
           REAL_TCP: tcp ? "1" : "0",
@@ -172,14 +176,11 @@ module.exports = new Promise(() => {});
       shell.stderr.on("data", (chunk: Buffer) => {
         stderr += chunk.toString();
       });
-      const code = await new Promise<number | null>((resolveExit, reject) => {
-        shell.once("error", reject);
-        shell.once("close", resolveExit);
-      });
-      expect(connections, stdout + stderr).toBe(tcp ? 1 : 0);
-      expect(code, stdout + stderr).toBe(exit);
+      const [code] = await once(shell, "close");
+      assert.equal(connections, tcp ? 1 : 0, stdout + stderr);
+      assert.equal(code, exit, stdout + stderr);
       if (stop) {
-        expect(Number(waiting?.[2]), stdout + stderr).toBe(shell.pid);
+        assert.equal(Number(waiting?.[2]), shell.pid, stdout + stderr);
         expect(stdout).toContain(`child stopped ${waiting?.[1]}`);
       }
       const commands = Array.from(

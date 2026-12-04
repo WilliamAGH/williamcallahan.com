@@ -128,11 +128,8 @@ esac
       expect(output).not.toMatch(
         /access-(id|secret)-canary|dokploy-key-canary|private-body-canary/,
       );
-      return {
-        code,
-        output,
-        calls: (await readFile(callLog, "utf8")).split("CALL\n").filter(Boolean),
-      };
+      const recordedCalls = await readFile(callLog, "utf8");
+      return { code, output, calls: recordedCalls.split("CALL\n").filter(Boolean) };
     };
     const success = await run({});
     expect(success.code).toBe(0);
