@@ -54,7 +54,7 @@ it.each([
       const image = `registry.example.com/scheduler:reviewed@sha256:${"a".repeat(64)}`;
       const child = spawn("bash", ["scripts/dokploy-deploy-image.sh", image], {
         env: {
-          PATH: "/usr/bin:/bin",
+          PATH: process.env.PATH,
           HOME: curlHome,
           NODE_ENV: "test",
           DOKPLOY_URL: `http://127.0.0.1:${address.port}`,
@@ -118,7 +118,7 @@ esac
       const child = spawn("bash", ["-ec", command, "fixture", image], {
         env: {
           NODE_ENV: "test",
-          PATH: `${fixture}:/usr/bin:/bin`,
+          PATH: `${fixture}:${process.env.PATH}`,
           HOME: fixture,
           CALL_LOG: callLog,
           REDIRECT: "",
@@ -158,7 +158,7 @@ esac
       return { code, output, calls: recordedCalls.split("CALL\n").filter(Boolean) };
     };
     const success = await run({});
-    expect(success.code).toBe(0);
+    assert.equal(success.code, 0, success.output);
     expect(success.calls).toHaveLength(3);
     for (const call of success.calls) {
       expect(call.startsWith("-q\n")).toBe(true);
