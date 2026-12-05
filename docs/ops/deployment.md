@@ -5,7 +5,7 @@ Production runs as **two containers built from this repository**:
 | Container | Dockerfile             | Entrypoint                | Runs                                                                                                              |
 | --------- | ---------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Web       | `Dockerfile`           | `scripts/entrypoint.sh`   | Next.js server only                                                                                               |
-| Scheduler | `scheduler/Dockerfile` | `scheduler/entrypoint.sh` | Initial Node data bootstrap, web-cache revalidation, sitemap submission, and cron jobs (`scheduler/scheduler.ts`) |
+| Scheduler | `scheduler/Dockerfile` | `scheduler/entrypoint.sh` | Database gate, then `scheduler/scheduler.ts`: cron jobs plus an initial data bootstrap, web-cache revalidation, and sitemap submission run as its first job |
 
 Both entrypoints share the DATABASE_URL rewrite + readiness gate via `scripts/entrypoint-db-gate.sh`.
 
@@ -19,7 +19,8 @@ inside the deployment process and is never printed or passed as command-line arg
 Scheduler bootstrap requires all three `AUDIOBOOKSHELF_*` settings already used by the web
 application: `URL`, `API_KEY`, and `LIBRARY_ID`. Wire their existing production vault references
 into the scheduler's Dokploy environment; do not replace a missing dependency with an empty
-books/index success or disable the bootstrap health gate.
+books/index success. An unreachable AudioBookShelf fails the books and search-index operations
+(the previous dataset stays in place) and logs an error, but no longer stops the scheduler.
 
 Each `CMD` invokes the real long-running program so that `exec "$@"` leaves it as PID 1:
 `node ./node_modules/next/dist/bin/next start` for web, `node --import tsx
@@ -36,9 +37,9 @@ period.
 
 `scheduler/scheduler.ts` installs the equivalent handler: it stops the node-cron tasks,
 cancels pending jitter timers, and waits for an in-flight `update-data` child before exiting.
-`scheduler/entrypoint.sh` traps SIGTERM for the pre-`exec` bootstrap window, which the
-15-minute healthcheck start period bounds, and runs each long step in the background so bash
-can act on the trap instead of deferring it.
+`scheduler/entrypoint.sh` traps SIGTERM for the pre-`exec` database gate and runs each long
+step in the background so bash can act on the trap instead of deferring it. The data bootstrap
+runs after `exec`, as a tracked child of the scheduler, so the same handler drains it.
 
 ## Node Runtime
 
@@ -224,16 +225,17 @@ TypeScript directly via tsx, so its builds take minutes, not tens of minutes. No
 are exposed. Docker allows 15 minutes for startup work; afterward, health requires the
 scheduler heartbeat to be no more than two minutes old.
 
-Scheduler startup waits for the database gate, then runs `node --run update-data` with no
-operation flags. When endpoint-compatible embeddings are enabled, startup first verifies that
+Scheduler startup waits for the database gate and hands PID 1 to `scheduler/scheduler.ts
+--bootstrap`, whose first job runs `node --run update-data` with no operation flags. When endpoint-compatible embeddings are enabled, startup first verifies that
 migration `0024_embedding-failures` has created `public.embedding_failures` and fails with an
 explicit migration error before bootstrap if it is missing. Bootstrap processes at most one
 canonical bookmark embedding batch; later data-updater cycles drain due checkpoints. The data
 updater owns the default operation set, including books and search indexes. The scheduler next
 reuses its canonical authenticated endpoint inventory to invalidate
-bookmark, books, and GitHub web caches before sitemap submission and cron. A bootstrap or cache
-revalidation failure logs an error and exits instead of serving stale data; Swarm restarts the
-failed task according to the Dokploy service policy.
+bookmark, books, and GitHub web caches, then submits sitemaps. The cron jobs and heartbeat are
+already running, so a bootstrap or cache revalidation failure logs an error and leaves the
+scheduler up; sources that failed keep their stored data and are retried by their own cron
+schedule. Cron jobs skip a run while the bootstrap is still in progress.
 
 Local build + one-shot data prefetch:
 

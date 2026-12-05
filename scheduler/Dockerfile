@@ -107,4 +107,4 @@ ENTRYPOINT ["/app/scheduler/entrypoint.sh"]
 # or the `tsx` CLI: both fork a child, leaving a signal-deaf parent as PID 1 whose
 # SIGTERM the kernel discards. `--import tsx` keeps one process, so the scheduler
 # itself receives SIGTERM. Mirrors the `scheduler` script in package.json.
-CMD ["node", "--import", "tsx", "scheduler/scheduler.ts"]
+CMD ["node", "--import", "tsx", "scheduler/scheduler.ts", "--bootstrap"]

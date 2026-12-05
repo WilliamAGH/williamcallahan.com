@@ -319,62 +319,28 @@ describe("Scheduler and data-updater flag consistency", () => {
     },
   );
 
-  it("fails closed when bootstrap cache revalidation cannot reach the web app", () => {
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      API_BASE_URL: "http://127.0.0.1:54321",
-      BOOKMARK_CRON_REFRESH_SECRET: "test-secret",
-    };
-
-    const result = spawnSync(
-      "node",
-      ["--run", "scheduler", "--", "--revalidate-bootstrap-caches"],
-      { cwd: process.cwd(), encoding: "utf8", env },
-    );
-
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Cache invalidation error");
-    expect(result.stderr).toContain("Bootstrap cache revalidation failed");
-    expect(result.stdout).not.toContain("Setup complete");
-  });
-
-  it("bootstraps data through Node before starting cron and fails closed", async () => {
+  it("starts the scheduler before bootstrap so a long or failing bootstrap keeps the heartbeat", async () => {
     const fs = await import("node:fs/promises");
     const entrypoint = await fs.readFile("scheduler/entrypoint.sh", "utf8");
     const databaseGate = await fs.readFile("scripts/entrypoint-db-gate.sh", "utf8");
+    const schedulerSource = await fs.readFile("scheduler/scheduler.ts", "utf8");
     const syntaxCheck = spawnSync("bash", ["-n", "scheduler/entrypoint.sh"], {
       encoding: "utf8",
     });
     const gateSyntaxCheck = spawnSync("bash", ["-n", "scripts/entrypoint-db-gate.sh"], {
       encoding: "utf8",
     });
-    const migrationCheckIndex = entrypoint.indexOf("require_embedding_failures_migration");
-    const bootstrapIndex = entrypoint.indexOf("node --run update-data");
-    const revalidationIndex = entrypoint.indexOf(
-      "node --run scheduler -- --revalidate-bootstrap-caches",
-    );
-    const schedulerStartIndex = entrypoint.indexOf('echo "🕒 [Entrypoint] Starting scheduler..."');
-    const sitemapStartIndex = entrypoint.indexOf('echo "🗺️  [Entrypoint] Submitting sitemap..."');
 
     expect(syntaxCheck.status).toBe(0);
     expect(gateSyntaxCheck.status).toBe(0);
-    expect(entrypoint).toMatch(/if run_bootstrap_step node --run update-data; then/);
-    expect(migrationCheckIndex).toBeGreaterThan(-1);
-    expect(bootstrapIndex).toBeGreaterThan(-1);
-    expect(revalidationIndex).toBeGreaterThan(-1);
-    expect(sitemapStartIndex).toBeGreaterThan(-1);
-    expect(schedulerStartIndex).toBeGreaterThan(-1);
-    expect(migrationCheckIndex).toBeLessThan(bootstrapIndex);
-    expect(bootstrapIndex).toBeLessThan(sitemapStartIndex);
-    expect(bootstrapIndex).toBeLessThan(schedulerStartIndex);
-    expect(revalidationIndex).toBeGreaterThan(bootstrapIndex);
-    expect(revalidationIndex).toBeLessThan(sitemapStartIndex);
-    expect(revalidationIndex).toBeLessThan(schedulerStartIndex);
-    expect(entrypoint).toContain("Initial data bootstrap completed");
-    expect(entrypoint).toMatch(
-      /Initial data bootstrap failed; scheduler will not start" >&2\n {4}exit 1/,
+    expect(entrypoint.indexOf("require_embedding_failures_migration")).toBeLessThan(
+      entrypoint.indexOf('echo "🕒 [Entrypoint] Starting scheduler..."'),
     );
-    expect(entrypoint).not.toContain("background-data-populator");
+    expect(entrypoint).not.toContain("update-data");
+    expect(entrypoint).not.toContain("submit-sitemap");
+    expect(schedulerSource.indexOf("setInterval(writeHeartbeat, 30_000)")).toBeLessThan(
+      schedulerSource.indexOf("void runInitialBootstrap()"),
+    );
     expect(databaseGate).toContain("to_regclass('public.embedding_failures')");
     expect(databaseGate).toContain(
       "Required database migration 0024_embedding-failures is missing",

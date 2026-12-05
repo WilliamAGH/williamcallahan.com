@@ -38,12 +38,13 @@ cached weekly stats, marks `dataComplete=false`, and never writes unavailable ze
 Unknown/inaccessible repository history remains a distinct failure; no generic catch or alert rule
 is suppressed. Successful fresh calendar contributions do not imply fresh LOC for every repository.
 
-1. **Startup Bootstrap**: After the database readiness gate, `scheduler/entrypoint.sh` runs
-   `node --run update-data` with no operation flags. That invokes the canonical default
-   data-updater operation set, including books and search indexes. After success, the
-   scheduler invalidates the bookmark, books, and GitHub web caches through their existing
-   authenticated endpoints. Any bootstrap or cache-revalidation failure stops the container
-   before cron starts.
+1. **Startup Bootstrap**: After the database readiness gate, `scheduler/entrypoint.sh` starts
+   `scheduler/scheduler.ts --bootstrap`. Once cron and the heartbeat are running, the
+   scheduler's first job runs `node --run update-data` with no operation flags (the canonical
+   default operation set, including books and search indexes), invalidates the bookmark,
+   books, and GitHub web caches through their existing authenticated endpoints, and submits
+   sitemaps. Failures are logged as errors and do not stop the scheduler; cron retries each
+   source.
 
 2. **Async Scheduler**: Uses async `spawn` (not `spawnSync`) with job tracking so recurring
    jobs run independently without blocking.
@@ -144,9 +145,9 @@ pnpm run update-data -- --force --bookmarks
 
 `pnpm run prefetch` runs a one-shot refresh for bookmarks, GitHub activity, and logos. During a Next.js production build, `scheduler/data-updater.ts` refuses writes unless explicitly passed `--allow-build-writes`; recurring updates belong to the scheduler or an explicit manual command.
 
-At scheduler-container startup, the entrypoint runs the no-flag data updater through Node.js before
-sitemap submission and cron registration. It logs a successful bootstrap or exits nonzero with an
-error; it does not launch a polling background process.
+At scheduler-container startup, the scheduler registers cron and starts its heartbeat, then runs the
+no-flag data updater through Node.js, followed by cache revalidation and sitemap submission, as a
+tracked child. It logs the outcome and stays running; it does not launch a polling background process.
 
 **Background Updates (via scheduler):**
 
@@ -223,8 +224,7 @@ The schedules are deliberately staggered to prevent resource contention:
 ### Scheduler Logs
 
 ```bash
-[Entrypoint] Running initial data bootstrap...
-[Entrypoint] Initial data bootstrap completed
+[Entrypoint] Starting scheduler...
 [Scheduler] Starting at <timestamp> with Node <version> in <working-directory>
 [Scheduler] Bookmarks schedule: 0 */2 * * *
 [Scheduler] BookmarkTags schedule: 30 */4 * * *
@@ -307,9 +307,9 @@ NODE_ENV=development pnpm run scheduler
 ### Health Checks
 
 The scheduler process must remain running for automated updates. Docker allows a 15-minute
-startup grace for the database gate, bootstrap, cache revalidation, and sitemap submission.
-After cron starts, the scheduler writes an event-loop heartbeat every 30 seconds; its health
-check fails when that heartbeat is more than two minutes old. Monitor via:
+startup grace for the database gate and process start. The scheduler writes an event-loop
+heartbeat every 30 seconds from its first seconds, independent of how long the bootstrap child
+runs; its health check fails when that heartbeat is more than two minutes old. Monitor via:
 
 - Container health and stdout/stderr
 - Log output for successful cron triggers

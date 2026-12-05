@@ -56,6 +56,52 @@ describe("Container graceful shutdown", () => {
   });
 
   it.each([
+    { scenario: "hung bootstrap", stub: "exec sleep 20", failure: false },
+    { scenario: "failed bootstrap", stub: "exit 1", failure: true },
+  ])("keeps heartbeating and running through a $scenario", async ({ stub, failure }) => {
+    const workDir = await mkdtemp(join(tmpdir(), "scheduler-bootstrap-"));
+    const heartbeatFile = join(workDir, "heartbeat");
+    await mkdir(join(workDir, "bin"));
+    await writeFile(join(workDir, "bin", "node"), `#!/usr/bin/env bash\n${stub}\n`, {
+      mode: 0o700,
+    });
+    const scheduler = spawn(
+      process.execPath,
+      ["--import", "tsx", "scheduler/scheduler.ts", "--bootstrap"],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          PATH: `${join(workDir, "bin")}:${process.env.PATH}`,
+          SCHEDULER_HEARTBEAT_FILE: heartbeatFile,
+          BOOKMARK_CRON_REFRESH_SECRET: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stdout = "";
+    let exitCode: number | null | undefined;
+    scheduler.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    scheduler.on("exit", (code) => {
+      exitCode = code;
+    });
+    try {
+      const expected = failure ? "[Bootstrap] Complete" : "Spawning: node --run update-data";
+      for (let waited = 0; !stdout.includes(expected) && waited < 50; waited += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      expect(stdout).toContain(expected);
+      expect(Date.now() - Number(await readFile(heartbeatFile, "utf8"))).toBeLessThan(120_000);
+      expect(exitCode).toBeUndefined();
+    } finally {
+      scheduler.kill("SIGKILL");
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
     { scenario: "database probe", stop: true, scheduler: false, tcp: false, exit: 143 },
     { scenario: "retry delay", stop: true, scheduler: false, tcp: false, exit: 143 },
     { scenario: "migration query", stop: true, scheduler: true, tcp: true, exit: 143 },
@@ -145,7 +191,9 @@ module.exports = new Promise(() => {});
       const entrypoint = entrypointSource
         .replace("/app/scripts/entrypoint-db-gate.sh", '"$DATABASE_GATE"')
         .replaceAll("/app/cache/s3_data", '"${APP_ROOT}/cache/s3_data"');
-      const command = scheduler ? ["--import", "tsx", "scheduler/scheduler.ts"] : ["next", "start"];
+      const command = scheduler
+        ? ["--import", "tsx", "scheduler/scheduler.ts", "--bootstrap"]
+        : ["next", "start"];
       const shell = spawn("bash", ["-c", entrypoint, "entrypoint", "node", ...command], {
         cwd: appRoot,
         env: {
@@ -189,11 +237,8 @@ module.exports = new Promise(() => {});
       );
       if (scenario === "web ready") expect(commands).toEqual(["next start"]);
       else if (scenario === "scheduler ready") {
-        expect(commands).toEqual([
-          "--run update-data",
-          "--run scheduler -- --revalidate-bootstrap-caches",
-          "--import tsx scheduler/scheduler.ts",
-        ]);
+        // Bootstrap is the scheduler's own first job, so the entrypoint hands PID 1 over at once.
+        expect(commands).toEqual(["--import tsx scheduler/scheduler.ts --bootstrap"]);
       } else expect(commands).toEqual([]);
       if (scenario === "missing migration")
         expect(stderr).toContain("Required database migration 0024_embedding-failures is missing");
@@ -221,7 +266,9 @@ module.exports = new Promise(() => {});
     ]);
 
     expect(web).toContain('CMD ["node", "./node_modules/next/dist/bin/next", "start"]');
-    expect(scheduler).toContain('CMD ["node", "--import", "tsx", "scheduler/scheduler.ts"]');
+    expect(scheduler).toContain(
+      'CMD ["node", "--import", "tsx", "scheduler/scheduler.ts", "--bootstrap"]',
+    );
     expect(web).not.toMatch(/^CMD .*--run/m);
     expect(scheduler).not.toMatch(/^CMD .*--run/m);
   });
