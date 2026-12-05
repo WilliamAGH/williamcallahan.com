@@ -103,10 +103,11 @@ starts Next dev with the dependency-supported `--webpack` option and
 from making the gate unreliable. Installed-source evidence:
 `node_modules/next/dist/bin/next:114` defines the dev `--webpack` option and
 `node_modules/watchpack/lib/DirectoryWatcher.js:31-36` reads the polling environment
-variable. `test:e2e:blog` traps `next typegen` on every exit because Next dev rewrites
-tracked `next-env.d.ts` to its isolated development-types path; the exit handler
-regenerates the tracked declaration so a passing or failing browser run leaves the
-worktree hygienic.
+variable. `test:e2e:blog` runs `scripts/verify-next-types.mjs` on exit because Next dev
+rewrites tracked `next-env.d.ts` to its development-types path. The same script runs
+before `type-check`. It gives Next the project's config, routes, and dependencies
+in a temporary root without the checkout's dotenv files. Next still writes
+`.next/types` and `next-env.d.ts` to the checkout.
 
 Run the complete local browser-free gate with:
 
@@ -137,7 +138,7 @@ dependency boundary.
 
 - `config/vitest.config.ts` defines plugins, jsdom environment, and aliasing for Next.js internals.
 - `config/vitest/setup.ts` registers `@testing-library/jest-dom/vitest`, core DOM mocks, and console suppression.
-- `config/vitest/env-setup.ts` provides targeted environment mocks only when required by tests.
+- `config/vitest/env-setup.ts` installs synthetic database and S3 settings for tests.
 - `config/vitest/global-mocks.ts` provides global cache API stubs.
 
 ## Live Integration Tests (Opt-In)
@@ -145,6 +146,15 @@ dependency boundary.
 Some tests exercise real external services and are gated by environment variables with
 `describe.runIf(...)`. These tests must remain opt-in and should be run explicitly in
 controlled environments.
+
+The data updater smoke defaults to `DRY`, which exits before running any updates.
+For a live run, use an isolated environment with dedicated service credentials and
+an explicitly authorized writable database, inject the settings accepted by
+[`scheduler-smoke.ts`](../../config/vitest/scheduler-smoke.ts), and run
+`S3_TEST_MODE=NORMAL pnpm run test __tests__/smoke/update-data.smoke.test.ts`.
+`NORMAL` supplies a limit where the updater supports one; `FULL` omits the limit.
+Neither mode reads dotenv files or gets credentials from the synthetic test setup.
+Missing live inputs fail the smoke test without starting the updater.
 
 ## Mocking Patterns (Vitest)
 
