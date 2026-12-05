@@ -73,6 +73,12 @@ File/Path Functionality Description
     - [x] `blog-wrapper.tsx` `blog-article` - Legacy unreferenced dynamic wrapper outside the active detail route
     - [x] `index.ts` `blog-article` - Removed; import blog article components from concrete files
     - [x] `mdx-content.tsx` `blog-article` - Server handoff to the manual cached evaluator for `next-mdx-remote` serialized output, avoiding the package client renderer's global idle-callback polyfill
+    - [x] `mdx-runtime.client.tsx` `blog-article` - Cached MDX source evaluation with the dev or production JSX runtime
+    - [x] `mdx-pre-renderer.client.tsx` `blog-article` - MDX `<pre>` routing to the code block
+    - [x] `mdx-media-renderers.client.tsx` `blog-article` - MDX image and gallery renderers
+    - [x] `mdx-block-renderers.client.tsx` `blog-article` - Renderers for custom MDX components
+    - [x] `mdx-element-renderers.client.tsx` `blog-article` - Renderers for HTML elements in MDX
+    - [x] `mdx-keyed-children.ts` `blog-article` - Child-keying helpers for MDX renderers
     - [x] `software-schema.tsx` `terminal` - Inserts SoftwareApplication schema.org metadata
     - [x] `mdx-table.server.tsx` `blog-article` - Styled table components for MDX
   - [x] **blog-list/**
