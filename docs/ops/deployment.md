@@ -194,8 +194,10 @@ image, so ARM64 hosts need this publisher.
   If the reply is not HTTP 200 with a JSON media type, check the curl exit code, HTTP status,
   and media classification in the job log before retrying. The helper does not follow redirects
   or print the response body, request parameters, or API key.
-- Cloudflare Access authenticates the workflow before Dokploy checks the dedicated release key.
-  GitHub supplies `DOKPLOY_RELEASE_API_KEY` only to the two steps that call Dokploy.
+- Cloudflare Access authenticates the workflow before Dokploy checks the release key.
+  Store only a key from the dedicated non-Owner website release account in
+  `DOKPLOY_RELEASE_API_KEY`. GitHub supplies it only to the two steps that call Dokploy.
+  After changing this credential, verify the new image in development before promoting to production.
   The expiring Access identity lives in a separate Infisical project readable only by the two
   branch- and workflow-bound GitHub identities. Only the masked project reference lives in GitHub.
   Its grant covers the application and deployment operations the workflow uses, not the dashboard.
