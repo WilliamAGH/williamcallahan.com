@@ -210,3 +210,42 @@ describe("validateChecksumAndGetCached", () => {
     },
   );
 });
+
+describe("Bookmark refresh in the test updater", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { mode: "NORMAL", label: "valid inputs", token: "fixture-token", expectedIds: ["a"] },
+    { mode: "FULL", label: "valid inputs", token: "fixture-token", expectedIds: ["a"] },
+    { mode: "DRY", label: "valid inputs", token: "fixture-token", expectedIds: ["a", "history"] },
+    { mode: "NORMAL", label: "invalid token", token: "bad token", expectedIds: ["a", "history"] },
+  ])("returns $expectedIds in $mode with $label", async ({ mode, token, expectedIds }) => {
+    vi.stubEnv("IS_DATA_UPDATER", "true");
+    vi.stubEnv("S3_TEST_MODE", mode);
+    vi.stubEnv("BOOKMARKS_API_URL", "https://bookmarks.example.test");
+    vi.stubEnv("BOOKMARKS_LIST_ID", "smoke-list");
+    vi.stubEnv("BOOKMARK_BEARER_TOKEN", token);
+    vi.resetModules();
+
+    const selected = buildCached("a", { summary: "Persisted enrichment" });
+    mockGetAllBookmarks.mockResolvedValue([selected, buildCached("history")]);
+    mockGetBookmarksIndexFromDatabase.mockResolvedValue(
+      buildIndex(1, calculateBookmarksChecksum([selected])),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ bookmarks: [buildRaw("a")], nextCursor: null })),
+    );
+
+    const { refreshBookmarksData } = await import("@/lib/bookmarks/bookmarks");
+    const bookmarks = await refreshBookmarksData();
+
+    expect(bookmarks.map(({ id }) => id)).toEqual(expectedIds);
+    expect(bookmarks[0]?.summary).toBe("Persisted enrichment");
+  });
+});

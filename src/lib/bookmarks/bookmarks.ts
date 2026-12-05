@@ -14,6 +14,7 @@
  */
 
 import type { UnifiedBookmark } from "@/types/schemas/bookmark";
+import { liveBookmarkRefreshEnvSchema } from "@/types/schemas/env";
 
 import {
   validateApiConfig,
@@ -46,9 +47,14 @@ export async function refreshBookmarksData(force = false): Promise<UnifiedBookma
   );
 
   try {
-    // Test environment short-circuit
-    const testResult = await handleTestEnvironment();
-    if (testResult !== null) return testResult;
+    const isLiveUpdaterSmoke =
+      process.env.NODE_ENV === "test" &&
+      process.env.IS_DATA_UPDATER === "true" &&
+      liveBookmarkRefreshEnvSchema.safeParse(process.env).success;
+    if (!isLiveUpdaterSmoke) {
+      const testResult = await handleTestEnvironment();
+      if (testResult !== null) return testResult;
+    }
 
     // Validate configuration
     const ctx = validateApiConfig();

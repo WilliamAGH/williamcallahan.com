@@ -1,5 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { schedulerSmokeCommand } from "../../config/vitest/scheduler-smoke";
+import { resolve } from "node:path";
+import {
+  isolateSchedulerSmokeInputs,
+  schedulerSmokeCommand,
+} from "../../config/vitest/scheduler-smoke";
 import type { GraphQLRepoNode } from "@/types/github";
 import type {
   fetchContributedRepositories,
@@ -167,4 +171,95 @@ describe("GitHub stats updater log severity", () => {
       }
     },
   );
+});
+
+describe("Data updater child environment", () => {
+  const bookmarkInputs = {
+    BOOKMARKS_API_URL: "https://bookmarks.example.test/api/v1/",
+    BOOKMARKS_LIST_ID: "smoke-list",
+    BOOKMARK_BEARER_TOKEN: "fixture-token",
+  };
+  const parentEnv = process.env;
+
+  beforeEach(() => {
+    process.env = {
+      NODE_ENV: "test",
+      ...bookmarkInputs,
+      DATABASE_URL: "postgresql://127.0.0.1:1/scheduler_fixture",
+      DEPLOYMENT_ENV: "production",
+      S3_SERVER_URL: "http://127.0.0.1:1",
+      S3_BUCKET: "fixture-bucket",
+      S3_ACCESS_KEY_ID: "fixture-key",
+      S3_SECRET_ACCESS_KEY: "fixture-secret",
+      S3_REGION: "us-east-1",
+      NEXT_PUBLIC_S3_CDN_URL: "https://cdn.example.test",
+      AUDIOBOOKSHELF_URL: "https://audiobooks.example.test",
+      AUDIOBOOKSHELF_API_KEY: "fixture-audiobooks-key",
+      AUDIOBOOKSHELF_LIBRARY_ID: "fixture-library",
+      GITHUB_TOKEN: "fixture-github-token",
+      S3_READ_ONLY: "false",
+    };
+  });
+
+  afterEach(() => {
+    isolateSchedulerSmokeInputs(undefined);
+    process.env = parentEnv;
+  });
+
+  it.each(["NORMAL", "FULL"])("passes the bookmark settings only to the %s child", (mode) => {
+    process.env.S3_TEST_MODE = mode;
+    isolateSchedulerSmokeInputs(expect.getState().testPath);
+
+    const { env } = schedulerSmokeCommand();
+    expect(env).toMatchObject({ ...bookmarkInputs, S3_TEST_MODE: mode, NODE_ENV: "test" });
+    expect(env.S3_READ_ONLY).toBeUndefined();
+    for (const key of [...Object.keys(bookmarkInputs), "S3_TEST_MODE"]) {
+      expect(process.env[key]).toBeUndefined();
+    }
+  });
+
+  it("gives the default child no injected settings", () => {
+    isolateSchedulerSmokeInputs(expect.getState().testPath);
+
+    expect(schedulerSmokeCommand().env).toEqual({
+      NODE_ENV: "test",
+      VERBOSE: "true",
+      DRY_RUN: "true",
+    });
+  });
+
+  it.each([
+    { mode: "DRY", expectedToken: bookmarkInputs.BOOKMARK_BEARER_TOKEN },
+    { mode: "FULL", expectedToken: undefined },
+  ])("keeps the separate bookmark API smoke isolated in $mode", ({ mode, expectedToken }) => {
+    process.env.S3_TEST_MODE = mode;
+    isolateSchedulerSmokeInputs(resolve(import.meta.dirname, "bookmarks-api.smoke.test.ts"));
+
+    expect(process.env.BOOKMARK_BEARER_TOKEN).toBe(expectedToken);
+    expect(process.env.S3_TEST_MODE).toBeUndefined();
+    expect(schedulerSmokeCommand).toThrow(
+      "Scheduler smoke must run with the website Vitest setup.",
+    );
+  });
+
+  it.each([
+    { key: "BOOKMARKS_API_URL", invalidInput: "ftp://bookmarks.example.test" },
+    { key: "BOOKMARKS_LIST_ID", invalidInput: "other/list" },
+    { key: "BOOKMARK_BEARER_TOKEN", invalidInput: " " },
+  ])("refuses to launch when $key is invalid", ({ key, invalidInput }) => {
+    process.env.S3_TEST_MODE = "NORMAL";
+    process.env[key] = invalidInput;
+    isolateSchedulerSmokeInputs(expect.getState().testPath);
+
+    expect(schedulerSmokeCommand).toThrow(
+      `NORMAL scheduler smoke requires valid injected settings: ${key}.`,
+    );
+  });
+
+  it("refuses an unknown mode", () => {
+    process.env.S3_TEST_MODE = "LIVE";
+    isolateSchedulerSmokeInputs(expect.getState().testPath);
+
+    expect(schedulerSmokeCommand).toThrow("S3_TEST_MODE must be DRY, NORMAL, or FULL.");
+  });
 });

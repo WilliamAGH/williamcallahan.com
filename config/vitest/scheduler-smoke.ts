@@ -1,14 +1,23 @@
 import { resolve } from "node:path";
 import { z } from "zod/v4";
 import { DATA_UPDATER_FLAGS } from "../../src/lib/constants/cli-flags";
-import { envSchema } from "../../src/types/schemas/env";
+import {
+  bookmarkApiEnvSchema,
+  envSchema,
+  schedulerSmokeModeSchema,
+} from "../../src/types/schemas/env";
 import { s3EndpointSchema } from "../../src/types/schemas/s3-config";
 
 const schedulerSmokeFile = resolve(
   import.meta.dirname,
   "../../__tests__/smoke/update-data.smoke.test.ts",
 );
-const schedulerSmokeMode = z.enum(["DRY", "NORMAL", "FULL"]);
+const bookmarksApiSmokeFile = resolve(
+  import.meta.dirname,
+  "../../__tests__/smoke/bookmarks-api.smoke.test.ts",
+);
+type SchedulerSmokeMode = z.infer<typeof schedulerSmokeModeSchema>;
+
 const liveSchedulerEnv = envSchema
   .pick({
     S3_BUCKET: true,
@@ -27,6 +36,7 @@ const liveSchedulerEnv = envSchema
     AUDIOBOOKSHELF_API_KEY: z.string().min(1),
     AUDIOBOOKSHELF_LIBRARY_ID: z.string().min(1),
     GITHUB_REPO_OWNER: z.string().optional(),
+    ...bookmarkApiEnvSchema.shape,
   });
 const githubTokenKeys = [
   "GITHUB_ACCESS_TOKEN_COMMIT_GRAPH",
@@ -35,14 +45,19 @@ const githubTokenKeys = [
 ] as const;
 const liveSchedulerKeys = [...Object.keys(liveSchedulerEnv.shape), ...githubTokenKeys];
 
-let schedulerSmokeInputs: { mode: string; injectedEnv: Partial<NodeJS.ProcessEnv> } | undefined;
+let schedulerSmokeInputs:
+  | { mode: SchedulerSmokeMode | undefined; injectedEnv: Partial<NodeJS.ProcessEnv> }
+  | undefined;
 
 export function isolateSchedulerSmokeInputs(testPath: string | undefined): void {
   const isSchedulerSmoke = testPath === schedulerSmokeFile;
-  const mode = process.env.S3_TEST_MODE || "DRY";
-  const wantsLiveInputs = isSchedulerSmoke && (mode === "NORMAL" || mode === "FULL");
+  const { data: mode } = schedulerSmokeModeSchema.safeParse(process.env.S3_TEST_MODE || "DRY");
+  delete process.env.S3_TEST_MODE;
+  const wantsLiveInputs = isSchedulerSmoke && mode !== undefined && mode !== "DRY";
+  const isStandaloneBookmarksSmoke = testPath === bookmarksApiSmokeFile && mode === "DRY";
   const injectedEnv: Partial<NodeJS.ProcessEnv> = {};
   for (const key of liveSchedulerKeys) {
+    if (isStandaloneBookmarksSmoke && Object.hasOwn(bookmarkApiEnvSchema.shape, key)) continue;
     if (wantsLiveInputs) {
       const injected = process.env[key];
       if (injected?.trim()) injectedEnv[key] = injected;
@@ -53,7 +68,7 @@ export function isolateSchedulerSmokeInputs(testPath: string | undefined): void 
 }
 
 export function schedulerSmokeCommand(): {
-  mode: z.infer<typeof schedulerSmokeMode>;
+  mode: SchedulerSmokeMode;
   args: string[];
   env: NodeJS.ProcessEnv;
   timeout: number;
@@ -61,19 +76,17 @@ export function schedulerSmokeCommand(): {
   if (!schedulerSmokeInputs) {
     throw new Error("Scheduler smoke must run with the website Vitest setup.");
   }
-  const modeResult = schedulerSmokeMode.safeParse(schedulerSmokeInputs.mode);
-  if (!modeResult.success) throw new Error("S3_TEST_MODE must be DRY, NORMAL, or FULL.");
-  const mode = modeResult.data;
+  const { mode, injectedEnv } = schedulerSmokeInputs;
+  if (mode === undefined) throw new Error("S3_TEST_MODE must be DRY, NORMAL, or FULL.");
   const args = ["--import", "tsx", "scheduler/data-updater.ts"];
   const testEnv: NodeJS.ProcessEnv = { NODE_ENV: "test", VERBOSE: "true" };
   if (mode === "DRY") {
     return { mode, args, env: { ...testEnv, DRY_RUN: "true" }, timeout: 30_000 };
   }
 
-  const { injectedEnv } = schedulerSmokeInputs;
   const validated = liveSchedulerEnv.safeParse(injectedEnv);
   if (!validated.success) {
-    const invalidKeys = validated.error.issues.map((issue) => issue.path.join("."));
+    const invalidKeys = [...new Set(validated.error.issues.map((issue) => issue.path.join(".")))];
     throw new Error(
       `${mode} scheduler smoke requires valid injected settings: ${invalidKeys.join(", ")}.`,
     );
@@ -85,7 +98,12 @@ export function schedulerSmokeCommand(): {
     );
   }
 
-  const env = { ...testEnv, ...validated.data, [githubTokenKey]: injectedEnv[githubTokenKey] };
+  const env = {
+    ...testEnv,
+    ...validated.data,
+    S3_TEST_MODE: mode,
+    [githubTokenKey]: injectedEnv[githubTokenKey],
+  };
   if (mode === "NORMAL") {
     // Bookmarks read the environment limit; the updater passes its CLI limit to other operations.
     args.push(`${DATA_UPDATER_FLAGS.TEST_LIMIT_PREFIX}1`);
