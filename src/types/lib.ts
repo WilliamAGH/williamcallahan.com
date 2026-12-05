@@ -36,8 +36,6 @@
  * @see types/component-types.ts for architectural patterns
  */
 
-import type { CacheStats } from "./cache";
-
 import { z } from "zod/v4";
 
 // =============================================================================
@@ -381,50 +379,6 @@ export type PaginatedResponse<T> = {
 // DATA FETCHING - Generic data access patterns
 // =============================================================================
 
-/** Configuration for data fetch operations */
-export interface DataFetchOptions {
-  useCache?: boolean;
-  cacheTtl?: number;
-  background?: boolean;
-  timeout?: number;
-  retry?: RetryConfig;
-}
-
-/** Data fetch operation result */
-export interface DataFetchResult<T> extends OperationResult<T> {
-  fromCache: boolean;
-  statusCode?: number;
-}
-
-/**
- * Result of attempting to read and parse a JSON object by key.
- */
-export interface ReadJsonResult<T> {
-  key: string;
-  /** Whether the key exists in the backing store */
-  exists: boolean;
-  /** Whether the read/parse operation was successful */
-  ok: boolean;
-  /** Optional diagnostic details */
-  details?: unknown;
-  /** Error message if the operation failed */
-  error?: string;
-  /** Parsed value, or null when explicitly present-but-null */
-  parsed?: T | null;
-}
-
-/** Data fetch controller interface */
-export interface DataFetchController {
-  fetch: <T>(
-    key: string,
-    fetcher: () => Promise<T>,
-    options?: DataFetchOptions,
-  ) => Promise<DataFetchResult<T>>;
-  invalidate: (key: string) => void;
-  clearCache: () => void;
-  getCacheStats: () => CacheStats;
-}
-
 /**
  * Configuration for the data fetch manager
  */
@@ -476,99 +430,6 @@ export type DataUpdaterFlag =
   | "--help"
   | "-h"
   | "--allow-build-writes";
-
-// =============================================================================
-// SCHEDULING SYSTEM - Task scheduling infrastructure
-// =============================================================================
-
-/** Scheduled task definition */
-export interface ScheduledTask {
-  id: string;
-  name: string;
-  schedule: string;
-  handler: () => Promise<void>;
-  enabled: boolean;
-  lastRun?: Date;
-  nextRun?: Date;
-  metadata?: Record<string, unknown>;
-}
-
-/** Scheduler configuration */
-export interface SchedulerConfig {
-  enabled: boolean;
-  timezone?: string;
-  maxConcurrentTasks?: number;
-}
-
-/** Task execution result */
-export interface TaskExecutionResult {
-  taskId: string;
-  success: boolean;
-  duration: number;
-  error?: Error;
-  executedAt: Date;
-}
-
-// =============================================================================
-// IMAGE PROCESSING - Generic image utilities
-// =============================================================================
-
-/** Image analysis result */
-export interface ImageAnalysisResult {
-  dimensions?: { width: number; height: number };
-  colors?: string[];
-  format?: string;
-  fileSize?: number;
-  isValid: boolean;
-  error?: string;
-}
-
-/** Image comparison result */
-export interface ImageCompareResult {
-  similarity: number;
-  isSimilar: boolean;
-  method: string;
-  metadata?: Record<string, unknown>;
-}
-
-/** Image processing configuration */
-export interface ImageProcessingOptions {
-  width?: number;
-  height?: number;
-  quality?: number;
-  format?: "jpeg" | "png" | "webp";
-  maintainAspectRatio?: boolean;
-}
-
-// =============================================================================
-// UTILITY PROCESSING - Text and data processing options
-// =============================================================================
-
-/** Text sanitization configuration */
-export interface SanitizationOptions {
-  stripHtml?: boolean;
-  encodeHtml?: boolean;
-  trim?: boolean;
-  maxLength?: number;
-  allowedTags?: string[];
-}
-
-/** Tag processing configuration */
-export interface TagProcessingOptions {
-  normalize?: boolean;
-  lowercase?: boolean;
-  removeDuplicates?: boolean;
-  maxTags?: number;
-  separator?: string;
-}
-
-/** URL processing configuration */
-export interface UrlProcessingOptions {
-  normalize?: boolean;
-  validate?: boolean;
-  resolveRedirects?: boolean;
-  timeout?: number;
-}
 
 // =============================================================================
 // REQUEST LOGGING - Server-side request tracking

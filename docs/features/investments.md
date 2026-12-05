@@ -10,7 +10,7 @@ See [Investments Architecture Diagram](./investments.mmd).
 
 ## Data & Rendering Flow
 
-1. **Data Source**: A large, static array of `Investment` objects is defined in `data/investments.ts`.
+1. **Data Source**: A large, static array of `Investment` objects is defined across `data/investments/ids-*.ts` (grouped by the first letter of each investment id, each file under the 500-line ceiling) and concatenated in order by `data/investments.ts`.
 2. **Server-Side Pre-Rendering (`Investments` server component)**:
    - Resolves all entries through `resolveInvestmentCardData` with bounded concurrency of six, preserving source order.
 3. **Logo Fetching (`resolveInvestmentCardData`)**:
