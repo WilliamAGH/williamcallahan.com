@@ -22,6 +22,7 @@
  */
 
 import sharp from "sharp";
+import type { OgImageBox } from "@/types/opengraph";
 
 import {
   ensureAbsoluteUrl,
@@ -50,12 +51,6 @@ export async function openPixelBoundedImage(buffer: Buffer) {
     throw error;
   }
   return image;
-}
-
-/** The box an image renders into; layouts draw every fetched image with `objectFit: "cover"`. */
-export interface OgImageBox {
-  width: number;
-  height: number;
 }
 
 /**

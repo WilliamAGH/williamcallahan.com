@@ -70,3 +70,24 @@ export interface ChecksumResult {
   cached: import("./schemas/bookmark").UnifiedBookmark[] | null;
   checksum: string;
 }
+
+export interface ChunkReloadAttempts {
+  attempts: number[];
+  lastReset: number;
+}
+
+export type BookmarksPageProps = Readonly<{
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}>;
+
+export type PersistedBookmarkSlug = Pick<
+  import("./schemas/bookmark").UnifiedBookmark,
+  "id" | "slug"
+>;
+
+export type BookmarkContentDates =
+  | Pick<
+      import("./schemas/bookmark").UnifiedBookmark,
+      "modifiedAt" | "dateCreated" | "dateBookmarked"
+    >
+  | Pick<import("./db/bookmarks").BookmarkSelect, "modifiedAt" | "dateCreated" | "dateBookmarked">;

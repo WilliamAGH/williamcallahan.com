@@ -351,3 +351,8 @@ export const bookmarkSlugMappingSchema = z.object({
   reverseMap: z.record(z.string(), z.string()),
 });
 export type BookmarkSlugMapping = z.infer<typeof bookmarkSlugMappingSchema>;
+
+export const pageNumberSchema = z
+  .string()
+  .regex(/^[1-9]\d*$/)
+  .pipe(z.coerce.number<string>().int().max(Number.MAX_SAFE_INTEGER));

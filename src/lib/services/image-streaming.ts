@@ -24,7 +24,6 @@ class StreamMonitor extends Transform {
 
   // Note: _transform is a Node.js Transform stream method that must keep the underscore prefix
   // This is required by the Node.js stream API and cannot be renamed
-  // eslint-disable-next-line no-underscore-dangle
   _transform(chunk: Buffer, _encoding: string, callback: (error?: Error) => void): void {
     this.bytesStreamed += chunk.length;
 
@@ -44,7 +43,6 @@ class StreamMonitor extends Transform {
 
   // Note: _flush is a Node.js Transform stream method that must keep the underscore prefix
   // This is required by the Node.js stream API and cannot be renamed
-  // eslint-disable-next-line no-underscore-dangle
   _flush(callback: (error?: Error) => void): void {
     // Ensure cleanup on stream end
     callback();
