@@ -53,6 +53,7 @@ jobs:
           method: oidc
           identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
           domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-slug: williamcallahan-com-zo0a
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
 
@@ -62,6 +63,7 @@ jobs:
           method: oidc
           identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
           domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-id: ${{ secrets.DOKPLOY_ACCESS_PROJECT_ID }}
           env-slug: prod
           include-imports: false
@@ -215,6 +217,7 @@ jobs:
           method: oidc
           identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
           domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-slug: williamcallahan-com-zo0a
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
           secret-name: IMAGE_REGISTRY
