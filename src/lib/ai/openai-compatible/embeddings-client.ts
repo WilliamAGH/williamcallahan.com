@@ -12,6 +12,8 @@ import type {
 } from "@/types/schemas/ai-openai-compatible";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+const HTTP_RATE_LIMITED = 429;
+const HTTP_SERVER_ERROR_MIN = 500;
 /**
  * Service time on the batch tier scales with total input size, so a fixed
  * timeout silently caps how much text a request may carry. Measured against
@@ -83,7 +85,7 @@ export function resolveEndpointCompatibleEmbeddingTimeoutMs(
 
 function isRetryableEmbeddingRequestError(error: unknown): boolean {
   if (error instanceof EndpointCompatibleEmbeddingRequestError) {
-    return error.status === 429 || error.status >= 500;
+    return error.status === HTTP_RATE_LIMITED || error.status >= HTTP_SERVER_ERROR_MIN;
   }
   if (error instanceof DOMException) {
     return error.name === "TimeoutError";
@@ -264,7 +266,7 @@ export async function embedTextsWithEndpointCompatibleModel(args: {
       // typed 429 so batch callers can checkpoint its full Retry-After instead.
       if (
         error instanceof EndpointCompatibleEmbeddingRequestError &&
-        error.status === 429 &&
+        error.status === HTTP_RATE_LIMITED &&
         error.retryAfterMs !== undefined &&
         error.retryAfterMs > retry.maxDelayMs
       ) {

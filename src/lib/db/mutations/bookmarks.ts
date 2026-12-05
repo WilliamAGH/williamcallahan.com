@@ -20,7 +20,7 @@ import {
 } from "@/lib/db/schema/bookmark-taxonomy";
 import { bookmarks } from "@/lib/db/schema/bookmarks";
 import { tagToSlug } from "@/lib/utils/tag-utils";
-import type { BookmarkInsert } from "@/types/db/bookmarks";
+import type { BookmarkInsert, BookmarkWriteExecutor } from "@/types/db/bookmarks";
 import type { UnifiedBookmark } from "@/types/schemas/bookmark";
 
 const GLOBAL_BOOKMARK_INDEX_STATE_ID = "global";
@@ -32,8 +32,6 @@ const unreferencedTag = sql`not exists (
 )`;
 const UPSERT_MAX_RETRIES = 3;
 const UPSERT_RETRY_DELAY_MS = 500;
-
-type BookmarkWriteExecutor = Pick<typeof db, "delete" | "insert">;
 
 /** The locked write transaction hydrates healthy fields before building this update. */
 export const buildBookmarkConflictUpdate = ({

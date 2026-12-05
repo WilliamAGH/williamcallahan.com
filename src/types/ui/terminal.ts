@@ -5,7 +5,9 @@
  */
 
 // Import discriminated union types from domain
-import type { TerminalCommand } from "../terminal";
+import type { RefObject } from "react";
+import type { SelectionEntry, TerminalCommand } from "../terminal";
+import type { WindowStateValue } from "./window";
 
 // Terminal Component Types
 export interface TerminalProps {
@@ -88,8 +90,6 @@ export interface HistoryProps {
    */
   mode?: "default" | "chat";
 }
-
-import type { WindowStateValue } from "./window";
 
 export interface TerminalWindowStateContextType {
   windowState: WindowStateValue;
@@ -190,4 +190,23 @@ export interface AiChatQueueResult {
   queueLimit: number;
   queueNotice: string | null;
   aiQueueMessage: string | null;
+}
+
+export interface TerminalWindowBehaviorParams {
+  scrollContainerRef: RefObject<HTMLDivElement | null>;
+  inputRef: RefObject<HTMLInputElement | null>;
+  windowState: WindowStateValue;
+  isMaximized: boolean;
+  maximizeWindow: () => void;
+  restoreWindow: () => void;
+  focusInput: () => void;
+}
+
+export interface TerminalInteractionGuardsParams {
+  scrollContainerRef: RefObject<HTMLDivElement | null>;
+  selection: SelectionEntry[] | null;
+  activeApp: "ai-chat" | null;
+  cancelSelection: () => void;
+  clearAndExitChat: () => void;
+  focusInput: () => void;
 }

@@ -4,17 +4,13 @@
 import { formatDate as utilFormatDate } from "@/lib/utils";
 import { getProperty } from "@/lib/utils/error-utils";
 import type { ErrorPageProps } from "@/types/api";
+import type { ChunkReloadAttempts } from "@/types/bookmark";
 import { useEffect, useState } from "react";
 
 const RELOAD_KEY = "chunk-error-reload-attempts";
 const MAX_RELOAD_ATTEMPTS = 3;
 const RELOAD_WINDOW_MS = 60000; // 1 minute window
 const RELOAD_DELAY_MS = 3000;
-
-interface ChunkReloadAttempts {
-  attempts: number[];
-  lastReset: number;
-}
 
 /** Reads reload attempts from session storage, resetting them outside the time window. Throws when storage is unavailable. */
 function readChunkReloadAttempts(): ChunkReloadAttempts {

@@ -162,3 +162,15 @@ export type GitHubSummaryInput = Pick<
 > & {
   allTimeData: GitHubActivitySegment;
 };
+
+export type GitHubActivityRefreshSummary = import("./lib").DataFetchOperationSummary &
+  (
+    | {
+        degraded: true;
+        reason:
+          | import("@/lib/data-access/github-refresh-outcome").GitHubActivityRefreshPreservedError["reason"]
+          | import("@/lib/data-access/github-refresh-outcome").GitHubUpstreamUnavailableError["reason"]
+          | import("@/lib/data-access/github-refresh-budget").GitHubRefreshDeadlineError["reason"];
+      }
+    | { degraded?: false; reason?: never }
+  );

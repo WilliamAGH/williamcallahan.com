@@ -18,6 +18,9 @@ import type {
 } from "@/types/schemas/ai-chat-message-log";
 import { aiFeatureIdentifierSchema } from "@/types/schemas/ai-feature";
 
+/** nginx convention for a client that closed the connection before the response. */
+const HTTP_CLIENT_CLOSED_REQUEST = 499;
+
 /**
  * Categorizes the feature string into a known source type
  */
@@ -124,7 +127,7 @@ export function logChatMessage(params: LogChatMessageParams): AiChatMessageLog {
 
   // Structured log output
   const logLine = formatLogLine(logEntry);
-  if (params.metrics.statusCode === 499) {
+  if (params.metrics.statusCode === HTTP_CLIENT_CLOSED_REQUEST) {
     // A user cancelling is not an application failure; retain the terminal facts without paging.
     logger.info(`[INFO] ${logLine}`);
   } else if (params.success) {

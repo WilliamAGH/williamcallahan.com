@@ -13,7 +13,7 @@ export const graduatedBookmarkCandidateRowSchema = z.object({
   summary: z.string().nullable(),
   description: z.string().nullable(),
 });
-export type GraduatedBookmarkCandidateRow = z.infer<typeof graduatedBookmarkCandidateRowSchema>;
+export type GraduatedBookmarkCandidate = z.infer<typeof graduatedBookmarkCandidateRowSchema>;
 
 export const graduatedTagHubSitemapEntrySchema = z.object({
   tagSlug: z.string().min(1),

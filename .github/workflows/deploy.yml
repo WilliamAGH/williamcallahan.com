@@ -89,7 +89,7 @@ jobs:
         id: build_config
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
-          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_RELEASE_API_KEY }}
           DEPLOY_IMAGE_KIND: ${{ matrix.image }}
           DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
           DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
@@ -275,7 +275,7 @@ jobs:
       - name: Deploy the digest to Dokploy
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
-          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_RELEASE_API_KEY }}
           DEPLOY_IMAGE_KIND: ${{ matrix.image }}
           DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
           DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}

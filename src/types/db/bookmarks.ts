@@ -59,3 +59,8 @@ export type BookmarkEmbeddingBackfillResult = {
   usedModel: string;
   dryRun: boolean;
 };
+
+export type BookmarkWriteExecutor = Pick<
+  typeof import("@/lib/db/connection").db,
+  "delete" | "insert"
+>;

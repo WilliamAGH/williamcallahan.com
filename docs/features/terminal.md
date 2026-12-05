@@ -19,6 +19,8 @@ The "terminal" functionality encompasses components and utilities that manage th
 - **src/components/ui/terminal/history.tsx**: Displays command history with proper formatting and styling.
 - **src/components/ui/terminal/selection-view.client.tsx**: Interactive list for search results with keyboard navigation (arrow keys, enter, escape). Handles visual selection feedback.
 - **src/components/ui/terminal/use-terminal.client.tsx**: Custom hook orchestrating terminal functionality - input state, command submission, selection handling, and navigation integration.
+- **src/components/ui/terminal/use-terminal-window-behavior.client.ts**: Window-level behavior hook: scroll-to-bottom while maximized, outside-click and Escape dismissal, and the global Cmd/Ctrl+K focus shortcut.
+- **src/components/ui/terminal/use-terminal-interaction-guards.client.ts**: Interaction hook: global clear shortcuts, outside-tap dismissal of search results, page-scroll guards, and key forwarding to the selection view.
 - **src/components/ui/terminal/use-ai-chat-queue.client.tsx**: Dedicated AI chat queue hook that serializes chat requests and caps queued messages for the terminal TUI.
 
 ### Supporting Components

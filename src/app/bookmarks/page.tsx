@@ -13,7 +13,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { z } from "zod/v4";
+import type { BookmarksPageProps } from "@/types/bookmark";
+import { pageNumberSchema } from "@/types/schemas/bookmark";
 import { BookmarksServer } from "@/components/features/bookmarks/bookmarks.server";
 import {
   DiscoverFeedWrapper,
@@ -29,13 +30,6 @@ import { getBookmarksIndex } from "@/lib/bookmarks/service.server";
 import { getNotFoundMetadata } from "@/lib/seo/not-found-metadata";
 
 const INITIAL_DISCOVER_SECTIONS_PER_PAGE = 2;
-type BookmarksPageProps = Readonly<{
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}>;
-const pageNumberSchema = z
-  .string()
-  .regex(/^[1-9]\d*$/)
-  .pipe(z.coerce.number<string>().int().max(Number.MAX_SAFE_INTEGER));
 
 async function resolveBookmarksPage(searchParams: BookmarksPageProps["searchParams"]) {
   const params = await searchParams;

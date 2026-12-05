@@ -1,4 +1,8 @@
-import { z } from "zod/v4";
+import {
+  baseUrlSchema,
+  modelSchema,
+  maxParallelSchema,
+} from "@/types/schemas/ai-openai-compatible";
 import type { OpenAiCompatibleFeatureConfig } from "@/types/ai-openai-compatible";
 import type {
   AiUpstreamApiMode,
@@ -17,10 +21,6 @@ function normalizeFeatureEnvKey(feature: string): string {
     .replace(/[^A-Z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
 }
-
-const baseUrlSchema = z.url();
-const modelSchema = z.string().min(1);
-const maxParallelSchema = z.number().int().min(1).max(20);
 
 function readOptionalTrimmedEnv(key: string): string | undefined {
   const value = process.env[key];

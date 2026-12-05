@@ -15,6 +15,12 @@ The "blog-article" functionality encompasses components and utilities that manag
 - **components/features/blog/blog-article/\***: Blog article components are imported directly from concrete files (barrel removed).
 - **components/features/blog/blog-article/mdx-content.tsx**: Server/client handoff for serialized blog MDX.
 - **components/features/blog/blog-article/mdx-content.client.tsx**: Cached manual evaluator for the serialized source. It intentionally avoids importing `next-mdx-remote`'s `MDXRemote` client component, so its idle-callback polyfill cannot patch browser globals.
+- **components/features/blog/blog-article/mdx-runtime.client.tsx**: Compiles serialized MDX into a cached component with the dev or production JSX runtime.
+- **components/features/blog/blog-article/mdx-pre-renderer.client.tsx**: Routes MDX `<pre>` blocks to the syntax-highlighted code block, aware of the macOS tab frame context.
+- **components/features/blog/blog-article/mdx-media-renderers.client.tsx**: `MdxImage` (CDN resolution, captions, sizing) and `ArticleGallery`.
+- **components/features/blog/blog-article/mdx-block-renderers.client.tsx**: Module-scope renderers for custom MDX components (metrics, background info, dropdowns, tabs, windows, tweet embeds).
+- **components/features/blog/blog-article/mdx-element-renderers.client.tsx**: Renderers for HTML elements (code, anchors, headings, lists, blockquote, tables).
+- **components/features/blog/blog-article/mdx-keyed-children.ts**: Child-keying helpers shared by the renderers.
 - **components/features/blog/blog-article/software-schema.tsx**: Inserts SoftwareApplication schema.org metadata for SEO in blog articles.
 - **components/features/blog/blog-article/mdx-table.server.tsx**: Server-side component for styled table rendering in MDX content.
 - **components/ui/simple-tabs.client.tsx**: A client-side component that enhances tab functionality for MDX content in blog articles, adding interactivity to switch between tabs dynamically.

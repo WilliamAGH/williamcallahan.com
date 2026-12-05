@@ -125,3 +125,9 @@ export type CachedOpenGraphInput = {
   getOgTimestamp: () => number;
   refreshOpenGraphData: RefreshOpenGraph;
 };
+
+/** The box an image renders into with object-fit cover. */
+export interface OgImageBox {
+  width: number;
+  height: number;
+}

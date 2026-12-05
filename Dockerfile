@@ -1,15 +1,15 @@
 ##
 ## Multi-stage build for the Next.js application (pnpm on Node)
 ## Note: Requires BuildKit (DOCKER_BUILDKIT=1) for secret mount support
-## BASE_REGISTRY is required: --build-arg BASE_REGISTRY=<registry>. CI and Dokploy
-## read it from the Infisical key BASE_REGISTRY (docs/ops/deployment.md).
+## BASE_REGISTRY defaults to Docker Hub; CI and Dokploy override it using the
+## Infisical key BASE_REGISTRY (docs/ops/deployment.md).
 ## The value must include any publisher/namespace prefix so that
 ## ${BASE_REGISTRY}/debian:bookworm-slim resolves to a valid image.
 ## Examples:
 ##   - public.ecr.aws/debian  (ECR Public — publisher namespace required)
 ##   - your.mirror.example     (Docker Hub mirror — flat namespace)
 ##
-ARG BASE_REGISTRY
+ARG BASE_REGISTRY=docker.io/library
 
 # Using Debian instead of Alpine because @chroma-core/default-embed uses ONNX runtime
 # which requires glibc (Alpine uses musl libc which is incompatible).

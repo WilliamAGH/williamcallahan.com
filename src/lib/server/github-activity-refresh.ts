@@ -9,7 +9,7 @@ import {
   GitHubRefreshDeadlineError,
   retryGitHubOperation,
 } from "@/lib/data-access/github-refresh-budget";
-import type { DataFetchOperationSummary } from "@/types/lib";
+import type { GitHubActivityRefreshSummary } from "@/types/github";
 import {
   GITHUB_ACTIVITY_PRESERVED_DATA_RETRY,
   GitHubActivityRefreshPreservedError,
@@ -17,18 +17,6 @@ import {
 } from "@/lib/data-access/github-refresh-outcome";
 
 const OPERATION = "github-activity";
-
-type GitHubActivityRefreshSummary = DataFetchOperationSummary &
-  (
-    | {
-        degraded: true;
-        reason:
-          | GitHubActivityRefreshPreservedError["reason"]
-          | GitHubUpstreamUnavailableError["reason"]
-          | GitHubRefreshDeadlineError["reason"];
-      }
-    | { degraded?: false; reason?: never }
-  );
 
 export async function runGitHubActivityRefresh(): Promise<GitHubActivityRefreshSummary> {
   const startTime = getMonotonicTime();

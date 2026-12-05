@@ -40,7 +40,7 @@
     "lint": "pnpm run format && pnpm run lint:checks",
     "lint:checks": "pnpm run lint:ox && pnpm run lint:es && pnpm run check:duplicate-types",
     "lint:es": "eslint . --config config/eslint.config.ts --format stylish",
-    "lint:es:ci": "eslint . --config config/eslint.config.ts --format stylish || (echo 'ESLint found issues but build continues (non-blocking)' && exit 0)",
+    "lint:es:ci": "eslint . --config config/eslint.config.ts --format stylish",
     "lint:errors": "eslint . --config config/eslint.config.ts --quiet --format stylish",
     "lint:progress": "tsx scripts/lint-progress.ts",
     "lint:css": "stylelint --config config/stylelint.config.js --fix 'app/**/*.css' 'styles/**/*.css'",

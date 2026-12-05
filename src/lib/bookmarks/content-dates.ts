@@ -1,10 +1,5 @@
-import type { BookmarkSelect } from "@/types/db/bookmarks";
-import type { UnifiedBookmark } from "@/types/schemas/bookmark";
+import type { BookmarkContentDates } from "@/types/bookmark";
 import { getSafeDate, getLatestDate } from "@/lib/utils/date-format";
-
-type BookmarkContentDates =
-  | Pick<UnifiedBookmark, "modifiedAt" | "dateCreated" | "dateBookmarked">
-  | Pick<BookmarkSelect, "modifiedAt" | "dateCreated" | "dateBookmarked">;
 
 /** sourceUpdatedAt and index fetch/attempt timestamps are operational, not content dates. */
 export const resolveBookmarkLastModified = (bookmark: BookmarkContentDates): Date | undefined =>

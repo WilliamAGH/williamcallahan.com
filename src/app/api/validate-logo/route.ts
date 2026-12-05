@@ -221,22 +221,17 @@ function getBufferSha(buffer: Buffer): string {
 async function loadReferenceIcon(): Promise<void> {
   if (GLOBE_ICON_BUFFER) return;
 
-  const possiblePaths = [
-    path.join(process.cwd(), "public/images/reference-globe-icon.png"),
-    path.join(process.cwd(), "/public/images/reference-globe-icon.png"),
-    path.join(process.cwd(), "../public/images/reference-globe-icon.png"),
-    "/app/public/images/reference-globe-icon.png", // Direct Docker container path
-  ];
+  // A fixed literal path keeps Turbopack tracing to this one file; the Docker image
+  // runs with cwd /app and copies public/ beside the server.
+  const iconPath = path.join(process.cwd(), "public/images/reference-globe-icon.png");
 
-  for (const p of possiblePaths) {
-    try {
-      GLOBE_ICON_BUFFER = await fs.readFile(p);
-      console.info(`Successfully loaded reference globe icon from: ${p}`);
-      return;
-    } catch {
-      // Try next path
-    }
+  try {
+    GLOBE_ICON_BUFFER = await fs.readFile(iconPath);
+    console.info(`Successfully loaded reference globe icon from: ${iconPath}`);
+    return;
+  } catch {
+    // Fall through to the warning below.
   }
 
-  console.warn("Failed to load reference globe icon from any known path");
+  console.warn("Failed to load reference globe icon from public/images");
 }

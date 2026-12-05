@@ -13,9 +13,8 @@ import { getCompanyPlaceholder } from "@/lib/data-access/placeholder-images";
 import type { Experience } from "@/types/schemas/experience";
 import { ExperienceCardClient } from "./experience-card.client";
 
-import type { ComponentProps, JSX } from "react";
-
-type ExperienceLogoData = ComponentProps<typeof ExperienceCardClient>["logoData"];
+import type { JSX } from "react";
+import type { Logo } from "@/types/logo";
 
 /** Resolves the experience logo: explicit logo, then manifest, then direct CDN, then placeholder. */
 async function resolveExperienceLogo({
@@ -23,7 +22,7 @@ async function resolveExperienceLogo({
   company,
   logo,
   isDarkTheme,
-}: Experience & { isDarkTheme?: boolean }): Promise<ExperienceLogoData> {
+}: Experience & { isDarkTheme?: boolean }): Promise<Logo> {
   if (logo) {
     return { url: logo, source: null };
   }
@@ -61,7 +60,7 @@ async function resolveExperienceLogo({
 export async function ExperienceCard(
   props: Experience & { isDarkTheme?: boolean },
 ): Promise<JSX.Element> {
-  let logoData: ExperienceLogoData;
+  let logoData: Logo;
   try {
     logoData = await resolveExperienceLogo(props);
   } catch (error) {

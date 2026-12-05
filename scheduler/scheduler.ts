@@ -141,7 +141,11 @@ const bookmarkTagsRetrofitCron = process.env.S3_BOOKMARK_TAGS_RETROFIT_CRON || "
 const booksCron = process.env.S3_BOOKS_CRON || "0 6 * * *"; // daily at 6 AM PT (1x/day)
 const githubCron = process.env.S3_GITHUB_CRON || "0 0 * * *"; // daily at midnight (1x/day)
 const logosCron = process.env.S3_LOGOS_CRON || "0 1 * * 0"; // weekly Sunday at 1 AM (1x/week)
-const REVALIDATE_BOOTSTRAP_CACHES_FLAG = "--revalidate-bootstrap-caches";
+const searchIndexesCron = process.env.S3_SEARCH_INDEXES_CRON || "30 6 * * *"; // daily at 6:30 AM PT, after books
+const BOOTSTRAP_FLAG = "--bootstrap";
+const BOOTSTRAP_JOB = "Bootstrap";
+// A bootstrap child that outlives this is hung: it is stopped so cron resumes.
+const BOOTSTRAP_CHILD_TIMEOUT_MS = 30 * 60 * 1000;
 
 const CACHE_REVALIDATION_TARGETS = {
   Bookmarks: {
@@ -200,7 +204,7 @@ async function invalidateWebCache(
   }
 }
 
-async function revalidateBootstrapCaches(): Promise<void> {
+async function revalidateBootstrapCaches(): Promise<boolean> {
   const results = await Promise.all(
     Object.entries(CACHE_REVALIDATION_TARGETS).map(([name, target]) =>
       invalidateWebCache(name, target),
@@ -209,11 +213,143 @@ async function revalidateBootstrapCaches(): Promise<void> {
 
   if (results.some((result) => !result.success)) {
     logger.error("[Scheduler] Bootstrap cache revalidation failed");
-    process.exit(1);
+    return false;
   }
 
   console.log("[Scheduler] Bootstrap caches revalidated");
-  process.exit(0);
+  return true;
+}
+
+/**
+ * Run one `node` child (an update-data or submit-sitemap script) with shutdown tracking.
+ * Resolves with the exit code, or null when the child could not start. A failed spawn emits
+ * both "error" and "close" in no guaranteed order, so the first one settles and the other is
+ * ignored.
+ */
+const runTrackedChild = (
+  name: string,
+  nodeArgs: readonly string[],
+  timeoutMs?: number,
+): Promise<number | null> =>
+  new Promise((resolve) => {
+    runningJobs.add(name);
+    console.log(
+      `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Spawning: node ${nodeArgs.join(" ")}`,
+    );
+    let child: ChildProcess;
+    try {
+      child = spawn("node", [...nodeArgs], {
+        env: process.env,
+        stdio: "inherit",
+        detached: false,
+        timeout: timeoutMs,
+      });
+    } catch (err) {
+      // spawn throws synchronously for argument and environment failures (for example E2BIG).
+      logger.error(`[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Failed to spawn:`, err);
+      runningJobs.delete(name);
+      resolve(null);
+      return;
+    }
+    activeUpdateProcesses.add(child);
+
+    let settled = false;
+    const settle = (code: number | null): void => {
+      if (settled) return;
+      settled = true;
+      activeUpdateProcesses.delete(child);
+      runningJobs.delete(name);
+      if (shuttingDown) {
+        console.log(
+          `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Finished during shutdown (code ${code}); skipping follow-ups`,
+        );
+        exitWhenDrained();
+      }
+      resolve(code);
+    };
+
+    child.on("error", (err) => {
+      logger.error(
+        `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Failed to start process:`,
+        err,
+      );
+      settle(null);
+    });
+    child.on("close", settle);
+  });
+
+const SITEMAP_SUBMISSIONS = [
+  {
+    name: "Google",
+    flag: "--google-only",
+    configured: () =>
+      Boolean(
+        process.env.GOOGLE_SEARCH_INDEXING_SA_PRIVATE_KEY &&
+        process.env.GOOGLE_SEARCH_INDEXING_SA_EMAIL &&
+        process.env.GOOGLE_SEARCH_CONSOLE_PROPERTY,
+      ),
+  },
+  {
+    name: "IndexNow",
+    flag: "--indexnow-only",
+    configured: () => Boolean(process.env.INDEXNOW_KEY),
+  },
+] as const;
+
+/**
+ * First job after startup: the full data update, web-cache revalidation, then sitemap
+ * submission. It runs beside the heartbeat so a long or failing bootstrap never stops the
+ * container from reporting liveness. A failed source is logged as an error and retried by its
+ * own cron schedule; sources that succeeded are already persisted.
+ */
+async function runInitialBootstrap(): Promise<void> {
+  // Held for the whole sequence so cron jobs never overlap a later bootstrap phase.
+  runningJobs.add(BOOTSTRAP_JOB);
+  try {
+    await runBootstrapPhases();
+  } finally {
+    runningJobs.delete(BOOTSTRAP_JOB);
+  }
+}
+
+async function runBootstrapPhases(): Promise<void> {
+  console.log(`[Scheduler] [${BOOTSTRAP_JOB}] Starting initial data update`);
+  const updateCode = await runTrackedChild(
+    `${BOOTSTRAP_JOB}:update-data`,
+    ["--run", "update-data"],
+    BOOTSTRAP_CHILD_TIMEOUT_MS,
+  );
+  if (shuttingDown) return;
+  if (updateCode === 0) {
+    console.log(`[Scheduler] [${BOOTSTRAP_JOB}] Initial data update completed`);
+  } else {
+    logger.error(
+      `[Scheduler] [${BOOTSTRAP_JOB}] Initial data update failed (code ${updateCode}); keeping previously stored data for failed sources`,
+    );
+  }
+
+  await revalidateBootstrapCaches();
+
+  for (const submission of SITEMAP_SUBMISSIONS) {
+    if (shuttingDown) return;
+    if (!submission.configured()) {
+      console.warn(
+        `[Scheduler] [${BOOTSTRAP_JOB}] ${submission.name} sitemap not configured; skipping`,
+      );
+      continue;
+    }
+    const code = await runTrackedChild(
+      `${BOOTSTRAP_JOB}:sitemap-${submission.name}`,
+      ["--run", "submit-sitemap", "--", submission.flag],
+      BOOTSTRAP_CHILD_TIMEOUT_MS,
+    );
+    if (code !== 0) {
+      logger.error(
+        `[Scheduler] [${BOOTSTRAP_JOB}] ${submission.name} sitemap submission failed (code ${code})`,
+      );
+    }
+  }
+  if (!shuttingDown) console.log(`[Scheduler] [${BOOTSTRAP_JOB}] Complete`);
 }
 
 /**
@@ -240,44 +376,14 @@ const scheduleCronJob = (
         console.log(`[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Shutting down, skipping`);
         return;
       }
-      if (runningJobs.has(name)) {
+      if (runningJobs.has(name) || runningJobs.has(BOOTSTRAP_JOB)) {
         console.warn(`[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Already running, skipping`);
         return;
       }
-      runningJobs.add(name);
 
-      console.log(
-        `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Spawning: node --run update-data -- ${flag}`,
-      );
-
-      const updateProcess = spawn("node", ["--run", "update-data", "--", flag], {
-        env: process.env,
-        stdio: "inherit",
-        detached: false,
-      });
-      activeUpdateProcesses.add(updateProcess);
-
-      updateProcess.on("error", (err) => {
-        activeUpdateProcesses.delete(updateProcess);
-        logger.error(
-          `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Failed to start process:`,
-          err,
-        );
-        if (shuttingDown) exitWhenDrained();
-      });
-
-      updateProcess.on("close", (code) => {
-        activeUpdateProcesses.delete(updateProcess);
-        runningJobs.delete(name);
-
-        if (shuttingDown) {
-          console.log(
-            `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Finished during shutdown (code ${code}); skipping follow-ups`,
-          );
-          exitWhenDrained();
-          return;
-        }
-
+      const finishRun = async (): Promise<void> => {
+        const code = await runTrackedChild(name, ["--run", "update-data", "--", flag]);
+        if (shuttingDown) return;
         if (code !== 0) {
           logger.error(
             `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Script failed (code ${code})`,
@@ -287,22 +393,16 @@ const scheduleCronJob = (
 
         console.log(`[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Script completed`);
 
-        if (name === "Logos") {
-          return; // Logos don't need explicit revalidation (handled by manifest reload)
+        // Logos need no explicit revalidation (handled by manifest reload).
+        if (name !== "Logos" && revalidationTarget) {
+          await invalidateWebCache(name, revalidationTarget);
         }
-
-        if (revalidationTarget) {
-          void invalidateWebCache(name, revalidationTarget);
-        }
-      });
+      };
+      void finishRun();
     }, jitter);
     pendingJitterTimers.add(jitterTimer);
   });
 };
-
-if (process.argv.includes(REVALIDATE_BOOTSTRAP_CACHES_FLAG)) {
-  await revalidateBootstrapCaches();
-}
 
 // Register Jobs
 scheduleCronJob(
@@ -333,13 +433,15 @@ scheduleCronJob("GitHub", githubCron, DATA_UPDATER_FLAGS.GITHUB, CACHE_REVALIDAT
 
 scheduleCronJob("Logos", logosCron, DATA_UPDATER_FLAGS.LOGOS);
 
+scheduleCronJob("SearchIndexes", searchIndexesCron, DATA_UPDATER_FLAGS.SEARCH_INDEXES);
+
 // The scheduler process remains alive indefinitely, waiting for cron events.
 // DO NOT EXIT this process - it must stay running for scheduled updates to occur.
 console.log(
   "[Scheduler] Setup complete. Scheduler is running and waiting for scheduled trigger times...",
 );
 console.log(
-  "[Scheduler] Production frequencies: Bookmarks (12x/day), BookmarkTags (6x/day), BookmarkTagsRetrofit (1x/day), Books (1x/day), GitHub (1x/day), Logos (1x/week)",
+  "[Scheduler] Production frequencies: Bookmarks (12x/day), BookmarkTags (6x/day), BookmarkTagsRetrofit (1x/day), Books (1x/day), GitHub (1x/day), SearchIndexes (1x/day), Logos (1x/week)",
 );
 
 const heartbeatFile = process.env.SCHEDULER_HEARTBEAT_FILE ?? "/tmp/scheduler-heartbeat";
@@ -361,3 +463,7 @@ setInterval(
 
 // Log immediate heartbeat
 console.log(`[Scheduler] Initial heartbeat: Process ${SCHEDULER_INSTANCE_ID} is running`);
+
+if (process.argv.includes(BOOTSTRAP_FLAG)) {
+  void runInitialBootstrap();
+}

@@ -9,6 +9,7 @@
  * @module lib/bookmarks/slug-manager
  */
 
+import type { PersistedBookmarkSlug } from "@/types/bookmark";
 import { generateUniqueSlug } from "@/lib/utils/domain-utils";
 import {
   getBookmarkBySlugFromDatabase,
@@ -39,8 +40,6 @@ const logSlugEnvironmentOnce = (context: string): void => {
     `[SlugManager] Environment snapshot (${context}): ${formatSlugEnvironmentSnapshot()}`,
   );
 };
-
-export type PersistedBookmarkSlug = Pick<UnifiedBookmark, "id" | "slug">;
 
 function reservePersistedSlugs(persistedSlugs: readonly PersistedBookmarkSlug[]): {
   persistedById: Map<string, string>;
