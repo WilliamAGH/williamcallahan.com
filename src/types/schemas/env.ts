@@ -32,7 +32,7 @@ export const envSchema = z.object({
 // Export a reusable inferred type for validated env
 export type Env = z.infer<typeof envSchema>;
 
-export const schedulerSmokeModeSchema = z.enum(["DRY", "NORMAL", "FULL"]);
+export const schedulerSmokeModeSchema = z.enum(["DRY", "NORMAL"]);
 
 export const bookmarkApiEnvSchema = z.object({
   BOOKMARKS_API_URL: z

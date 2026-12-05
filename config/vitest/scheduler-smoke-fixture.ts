@@ -1,0 +1,420 @@
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import { z } from "zod/v4";
+import { IMAGE_S3_PATHS } from "../../src/lib/constants";
+import type { bookmarkApiEnvSchema } from "../../src/types/schemas/env";
+import { s3EndpointSchema } from "../../src/types/schemas/s3-config";
+import { smokeBookmarks } from "./scheduler-smoke-samples";
+
+type BookmarkSource = z.infer<typeof bookmarkApiEnvSchema>;
+
+const postgresImage = "docker.io/pgvector/pgvector:0.8.2-pg17-bookworm";
+const garageImage = "docker.io/dxflrs/garage:v2.6.0";
+const database = "scheduler_smoke";
+const dockerSocket = "unix:///var/run/docker.sock";
+const containerIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const loopbackPortSchema = z.string().regex(/^127\.0\.0\.1:\d+$/);
+const fixtureBookmarkRows = z.array(z.object({ id: z.string(), url: z.string() }));
+const fixtureTagLinks = z.array(z.object({ bookmark_id: z.string(), tag_slug: z.string() }));
+const fixtureTagIndex = z.array(z.object({ tag_slug: z.string(), count: z.number() }));
+const listedObjects = z.array(z.object({ Key: z.string() }));
+
+const garageConfig = `replication_factor = 1
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+rpc_bind_addr = "127.0.0.1:3901"
+rpc_public_addr = "127.0.0.1:3901"
+[s3_api]
+api_bind_addr = "0.0.0.0:3900"
+s3_region = "garage"
+`;
+
+async function awaitReady(
+  component: string,
+  isReady: () => boolean | Promise<boolean>,
+): Promise<void> {
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) {
+    if (await isReady()) return;
+    await delay(250);
+  }
+  throw new Error(`Disposable scheduler smoke ${component} was not ready within 25 seconds.`);
+}
+
+export async function withSchedulerSmokeFixture<Proof>(
+  checkout: string,
+  externalBookmarkSource: BookmarkSource | undefined,
+  exerciseUpdater: (fixture: {
+    env: Partial<NodeJS.ProcessEnv>;
+    redact: (text: string) => string;
+    listLogos: () => Promise<string[]>;
+    readLogo: (key: string) => Promise<Buffer>;
+    readBookmarks: () => {
+      bookmarks: z.infer<typeof fixtureBookmarkRows>;
+      tagLinks: z.infer<typeof fixtureTagLinks>;
+      tagIndex: z.infer<typeof fixtureTagIndex>;
+    };
+  }) => Promise<Proof>,
+): Promise<Proof> {
+  const runId = `scheduler-smoke-${randomBytes(8).toString("hex")}`;
+  const scratch = mkdtempSync(join(tmpdir(), `${runId}-`));
+  const password = randomBytes(24).toString("hex");
+  const accessKeyId = `GK${randomBytes(16).toString("hex")}`;
+  const secretAccessKey = randomBytes(32).toString("hex");
+  const rpcSecret = randomBytes(32).toString("hex");
+  const bookmarkToken = randomBytes(24).toString("hex");
+  const redact = (text: string) =>
+    [
+      password,
+      accessKeyId,
+      secretAccessKey,
+      rpcSecret,
+      bookmarkToken,
+      ...(externalBookmarkSource ? [externalBookmarkSource.BOOKMARK_BEARER_TOKEN] : []),
+    ].reduce((scrubbed, secret) => scrubbed.replaceAll(secret, "[redacted]"), text);
+
+  // Neither the inherited Docker context/config nor the parent app environment may select a target.
+  const localEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH, NODE_ENV: "test" };
+  const invoke = (executable: string, args: string[], env: NodeJS.ProcessEnv, input?: string) =>
+    spawnSync(executable, args, {
+      cwd: checkout,
+      env,
+      input,
+      encoding: "utf8",
+      timeout: 10_000,
+      killSignal: "SIGKILL",
+      maxBuffer: 2 * 1024 * 1024,
+    });
+  const docker = (args: string[], env: Partial<NodeJS.ProcessEnv> = {}, input?: string) =>
+    invoke(
+      "docker",
+      ["--host", dockerSocket, "--config", scratch, ...args],
+      { ...localEnv, ...env },
+      input,
+    );
+  const checked = (stage: string, result: ReturnType<typeof docker>): string => {
+    if (result.error || result.status !== 0 || result.stderr.trim()) {
+      throw new Error(
+        `Disposable scheduler smoke ${stage} failed.\n${redact(result.stderr || result.error?.message || result.stdout?.slice(0, 1_000) || "No producer output.")}`,
+      );
+    }
+    return result.stdout.trim();
+  };
+  const containers: string[] = [];
+  const create = (args: string[], env: Partial<NodeJS.ProcessEnv>) => {
+    const container = containerIdSchema.parse(checked("container creation", docker(args, env)));
+    containers.push(container);
+    return container;
+  };
+  const publishedPort = (container: string, port: number) =>
+    loopbackPortSchema.parse(checked("port mapping", docker(["port", container, `${port}/tcp`])));
+
+  let s3: S3Client | undefined;
+  let safeFailure: string;
+  try {
+    const pgKey = join(scratch, "smoke.key");
+    const pgCertificate = join(scratch, "smoke.crt");
+    const certificate = invoke(
+      "openssl",
+      [
+        "req",
+        "-batch",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-noenc",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=localhost",
+        "-keyout",
+        pgKey,
+        "-out",
+        pgCertificate,
+      ],
+      localEnv,
+    );
+    checked("PostgreSQL TLS fixture", {
+      ...certificate,
+      stderr:
+        certificate.stderr
+          ?.split("\n")
+          .filter((line) => !/^[.+*-]+$/.test(line))
+          .join("\n") ?? "",
+    });
+    const pg = create(
+      [
+        "create",
+        "--pull=never",
+        "--name",
+        `${runId}-db`,
+        "--publish",
+        "127.0.0.1::5432",
+        "--tmpfs",
+        "/var/lib/postgresql/data",
+        "--env",
+        "POSTGRES_DB",
+        "--env",
+        "POSTGRES_PASSWORD",
+        postgresImage,
+        "bash",
+        "-ec",
+        `chmod 600 /tmp/smoke.key
+       chown postgres:postgres /tmp/smoke.key /tmp/smoke.crt
+       exec docker-entrypoint.sh postgres -c ssl=on -c ssl_key_file=/tmp/smoke.key -c ssl_cert_file=/tmp/smoke.crt`,
+      ],
+      { POSTGRES_DB: database, POSTGRES_PASSWORD: password },
+    );
+    checked("PostgreSQL TLS key staging", docker(["cp", pgKey, `${pg}:/tmp/smoke.key`]));
+    checked(
+      "PostgreSQL TLS certificate staging",
+      docker(["cp", pgCertificate, `${pg}:/tmp/smoke.crt`]),
+    );
+    const bucket = runId;
+    const garage = create(
+      [
+        "create",
+        "--pull=never",
+        "--name",
+        `${runId}-s3`,
+        "--publish",
+        "127.0.0.1::3900",
+        "--tmpfs",
+        "/var/lib/garage",
+        "--env",
+        "GARAGE_RPC_SECRET",
+        "--env",
+        "GARAGE_DEFAULT_ACCESS_KEY",
+        "--env",
+        "GARAGE_DEFAULT_SECRET_KEY",
+        "--env",
+        "GARAGE_DEFAULT_BUCKET",
+        garageImage,
+        "/garage",
+        "-c",
+        "/smoke.toml",
+        "server",
+        "--single-node",
+        "--default-bucket",
+      ],
+      {
+        GARAGE_RPC_SECRET: rpcSecret,
+        GARAGE_DEFAULT_ACCESS_KEY: accessKeyId,
+        GARAGE_DEFAULT_SECRET_KEY: secretAccessKey,
+        GARAGE_DEFAULT_BUCKET: bucket,
+      },
+    );
+    const garageConfigPath = join(scratch, "smoke.toml");
+    writeFileSync(garageConfigPath, garageConfig);
+    checked("Garage configuration", docker(["cp", garageConfigPath, `${garage}:/smoke.toml`]));
+    checked("container start", docker(["start", pg, garage]));
+
+    const pgAddress = publishedPort(pg, 5432);
+    const endpoint = s3EndpointSchema.nonoptional().parse(`http://${publishedPort(garage, 3900)}`);
+    const databaseUrl = `postgresql://postgres:${password}@${pgAddress}/${database}`;
+    const sql = (statement: string) =>
+      checked(
+        "PostgreSQL fixture SQL",
+        docker(
+          [
+            "exec",
+            "-i",
+            "--env",
+            "PGPASSWORD",
+            "--env",
+            "PGSSLMODE",
+            pg,
+            "psql",
+            "-XqAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-h",
+            "127.0.0.1",
+            "-U",
+            "postgres",
+            "-d",
+            database,
+          ],
+          { PGPASSWORD: password, PGSSLMODE: "require" },
+          statement,
+        ),
+      );
+
+    const region = "garage";
+    const store = new S3Client({
+      endpoint,
+      region,
+      credentials: { accessKeyId, secretAccessKey },
+      forcePathStyle: true,
+      maxAttempts: 1,
+    });
+    s3 = store;
+    const listLogos = async () => {
+      const response = await store.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: `${IMAGE_S3_PATHS.LOGOS_DIR}/`,
+          MaxKeys: 100,
+        }),
+        { abortSignal: AbortSignal.timeout(2_000) },
+      );
+      if (response.IsTruncated) throw new Error("Scheduler smoke wrote more than 100 logos.");
+      return listedObjects
+        .parse(response.Contents ?? [])
+        .map(({ Key }) => Key)
+        .toSorted();
+    };
+
+    // The PG image's initialization server never listens on TCP; this waits for the final server.
+    await awaitReady(
+      "PostgreSQL",
+      () =>
+        docker(["exec", pg, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", database])
+          .status === 0,
+    );
+    await awaitReady("Garage bucket", async () => {
+      try {
+        await listLogos();
+        return true;
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          ["AbortError", "TimeoutError", "NoSuchBucket"].includes(error.name)
+        ) {
+          return false;
+        }
+        if (error instanceof Error && "code" in error && error.code === "ECONNREFUSED")
+          return false;
+        throw error;
+      }
+    });
+
+    // Export the canonical current schema from empty instead of cloning production rows
+    // or inferring migration order from filenames.
+    const drizzleKit = "node_modules/drizzle-kit";
+    const kitDependencies = dirname(realpathSync(join(checkout, drizzleKit)));
+    const schema = checked(
+      "Drizzle schema export",
+      invoke(
+        process.execPath,
+        [
+          // pnpm's shared store keeps Kit's dependencies away from the checkout's ORM.
+          "--preserve-symlinks-main",
+          "--import",
+          "tsx",
+          `${drizzleKit}/bin.cjs`,
+          "export",
+          "--config=config/drizzle.config.ts",
+        ],
+        {
+          ...localEnv,
+          NODE_PATH: kitDependencies,
+          DATABASE_URL: "postgresql://127.0.0.1:1/scheduler_schema_export",
+          DOTENV_CONFIG_PATH: "/dev/null",
+        },
+      ),
+    );
+    if (!schema.includes('CREATE TABLE "bookmarks"')) {
+      throw new Error("Drizzle did not export the bookmarks schema for the disposable database.");
+    }
+    sql(`CREATE EXTENSION vector;\nCREATE EXTENSION pg_trgm;\n${schema}`);
+
+    const serve = async (bookmarkSource: BookmarkSource) =>
+      exerciseUpdater({
+        env: {
+          DATABASE_URL: databaseUrl,
+          DEPLOYMENT_ENV: "production",
+          S3_SERVER_URL: endpoint,
+          S3_BUCKET: bucket,
+          S3_REGION: region,
+          S3_ACCESS_KEY_ID: accessKeyId,
+          S3_SECRET_ACCESS_KEY: secretAccessKey,
+          NEXT_PUBLIC_S3_CDN_URL: `${endpoint}/${bucket}`,
+          ...bookmarkSource,
+        },
+        redact,
+        listLogos,
+        async readLogo(key) {
+          const response = await store.send(new GetObjectCommand({ Bucket: bucket, Key: key }), {
+            abortSignal: AbortSignal.timeout(2_000),
+          });
+          if (!response.Body) throw new Error("The scheduler logo has no object body.");
+          return Buffer.from(await response.Body.transformToByteArray());
+        },
+        readBookmarks() {
+          const [rows, links, indexes] = sql(`
+          SELECT coalesce(json_agg(row_to_json(rows) ORDER BY id), '[]')
+          FROM (SELECT id, url FROM bookmarks) AS rows;
+          SELECT coalesce(json_agg(row_to_json(links) ORDER BY bookmark_id, tag_slug), '[]')
+          FROM (SELECT bookmark_id, tag_slug FROM bookmark_tag_links) AS links;
+          SELECT coalesce(json_agg(row_to_json(indexes) ORDER BY tag_slug), '[]')
+          FROM (SELECT tag_slug, count FROM bookmark_tag_index_state) AS indexes;
+        `).split("\n");
+          if (!rows || !links || !indexes)
+            throw new Error("PostgreSQL omitted scheduler bookmark readback.");
+          return {
+            bookmarks: fixtureBookmarkRows.parse(JSON.parse(rows)),
+            tagLinks: fixtureTagLinks.parse(JSON.parse(links)),
+            tagIndex: fixtureTagIndex.parse(JSON.parse(indexes)),
+          };
+        },
+      });
+    if (externalBookmarkSource) return await serve(externalBookmarkSource);
+
+    const listId = "scheduler-smoke";
+    const source = createServer((request, response) => {
+      if (
+        request.method !== "GET" ||
+        request.url !== `/api/v1/lists/${listId}/bookmarks?includeContent=true`
+      ) {
+        response.writeHead(404).end();
+      } else if (request.headers.authorization !== `Bearer ${bookmarkToken}`) {
+        response.writeHead(401).end();
+      } else {
+        response
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify(smokeBookmarks));
+      }
+    });
+    try {
+      source.listen(0, "127.0.0.1");
+      await once(source, "listening");
+      const address = source.address();
+      if (!address || typeof address === "string") throw new Error("No bookmark fixture TCP port.");
+      return await serve({
+        BOOKMARKS_API_URL: `http://127.0.0.1:${address.port}/api/v1`,
+        BOOKMARKS_LIST_ID: listId,
+        BOOKMARK_BEARER_TOKEN: bookmarkToken,
+      });
+    } finally {
+      if (source.listening)
+        await new Promise<void>((resolve, reject) =>
+          source.close((error) => (error ? reject(error) : resolve())),
+        );
+    }
+  } catch (error) {
+    safeFailure = redact(
+      error instanceof Error ? error.message : "Disposable scheduler smoke failed.",
+    );
+  } finally {
+    s3?.destroy();
+    try {
+      if (containers.length > 0)
+        checked(
+          `container removal (${runId})`,
+          docker(["rm", "--force", "--volumes", ...containers]),
+        );
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+  // Only the sanitized message crosses the fixture boundary.
+  throw new Error(safeFailure);
+}

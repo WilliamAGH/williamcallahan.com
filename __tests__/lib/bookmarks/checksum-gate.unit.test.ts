@@ -266,7 +266,6 @@ describe("Bookmark refresh in the test updater", () => {
 
   it.each([
     { mode: "NORMAL", label: "valid inputs", token: "fixture-token", expectedIds: ["a"] },
-    { mode: "FULL", label: "valid inputs", token: "fixture-token", expectedIds: ["a"] },
     { mode: "DRY", label: "valid inputs", token: "fixture-token", expectedIds: ["a", "history"] },
   ])("returns $expectedIds in $mode with $label", async ({ mode, token, expectedIds }) => {
     vi.stubEnv("IS_DATA_UPDATER", "true");

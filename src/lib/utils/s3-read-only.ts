@@ -31,23 +31,17 @@ export function isS3ReadOnly(): boolean {
   if (readOnlyFlag === "false") return false;
   if (readOnlyFlag === "true") return true;
 
-  // 0.5 Integration test override: when running live S3 integration tests we
-  //     set S3_TEST_MODE to a non-DRY value (e.g., "NORMAL" or "FULL").
-  //     This signals that the developer provided disposable credentials and
-  //     explicitly wants write paths exercised, so we allow writes.
-  const testMode = getRuntimeEnvValue("S3_TEST_MODE")?.toUpperCase();
-  if (testMode && testMode !== "DRY") {
-    return false;
-  }
-
-  // ✅ 1. By default, treat automated tests as read-only to avoid mutating remote state.
-  //    This guard runs *after* the explicit override so that intentionally
-  //    enabled integration tests (with S3_READ_ONLY=false) can perform writes.
   const nodeEnv = getRuntimeEnvValue("NODE_ENV");
   const vitestFlag = getRuntimeEnvValue("VITEST");
   const testFlag = getRuntimeEnvValue("TEST");
+  const isDataUpdater = getRuntimeEnvValue("IS_DATA_UPDATER");
   if (nodeEnv === "test" || vitestFlag === "true" || testFlag === "true") {
-    return true;
+    // Only the isolated NORMAL updater child opts into scheduler smoke writes.
+    return !(
+      nodeEnv === "test" &&
+      isDataUpdater === "true" &&
+      getRuntimeEnvValue("S3_TEST_MODE") === "NORMAL"
+    );
   }
 
   // 🚫 2. Build phase (image assembly) must never write to S3, even if
@@ -58,7 +52,6 @@ export function isS3ReadOnly(): boolean {
   // Allow writes during data-updater runs that happen **outside** the image build
   // (e.g. runtime scheduler, manual CLI).  When we are inside the build the
   // previous guard has already returned.
-  const isDataUpdater = getRuntimeEnvValue("IS_DATA_UPDATER");
   if (isDataUpdater === "true") return false;
 
   // In all other cases, WRITE-ENABLED (false) to allow runtime self-healing

@@ -147,15 +147,39 @@ Some tests exercise real external services and are gated by environment variable
 `describe.runIf(...)`. These tests must remain opt-in and should be run explicitly in
 controlled environments.
 
-The data updater smoke defaults to `DRY`, which exits before running any updates.
-For a live run, use an isolated environment with dedicated service credentials and
-an explicitly authorized writable database, inject the settings accepted by
-[`scheduler-smoke.ts`](../../config/vitest/scheduler-smoke.ts), and run
-`S3_TEST_MODE=NORMAL pnpm run test __tests__/smoke/update-data.smoke.test.ts`.
-`NORMAL` supplies a limit where the updater supports one; `FULL` omits the limit.
-Neither mode reads dotenv files or gets credentials from the synthetic test setup.
-Missing live inputs fail the smoke test without starting the updater. Both live modes
-require an explicit `S3_SERVER_URL` so the SDK cannot choose an unintended default.
+The scheduler smoke defaults to `DRY`, including in CI. It starts the real updater under
+`NODE_ENV=test` with no service credentials and exits before doing any updates.
+It does not read the checkout's dotenv files or establish connectivity.
+
+For a write check, run `NORMAL` from the website checkout on a local Docker host
+with OpenSSL 3 available.
+Cache these fixture images before running; the test itself never pulls images or
+uses an inherited Docker context:
+
+```bash
+docker --host unix:///var/run/docker.sock pull docker.io/pgvector/pgvector:0.8.2-pg17-bookworm
+docker --host unix:///var/run/docker.sock pull docker.io/dxflrs/garage:v2.6.0
+S3_TEST_MODE=NORMAL pnpm run test __tests__/smoke/update-data.smoke.test.ts
+```
+
+Each case creates its own loopback-only PostgreSQL instance and Garage bucket, exports
+and applies the current Drizzle schema to the empty database, and removes its containers
+and storage afterward. No parent database, S3, GitHub, or audiobook settings enter
+the child. By default a loopback HTTP server holds its own bearer token and serves
+only the authorized synthetic bookmark-list request. The fixture always supplies favicon
+bytes without contacting external providers. Both the one-logo
+run and the two-logo control exercise `--bookmarks --logos --testLimit=N`, check both
+bookmarks and their tags in PostgreSQL, and read the newly stored logo bytes from S3.
+If fixture setup fails, the updater is not started.
+
+To use a real dedicated list instead of the loopback bookmark server, inject
+`BOOKMARKS_API_URL` (HTTPS), `BOOKMARKS_LIST_ID`, and `BOOKMARK_BEARER_TOKEN` into
+that same `NORMAL` invocation. The list must contain only `https://harbor.example/`
+tagged `harbor` and `https://orchard.example/` tagged `orchard`. The updater may
+only make GET requests to that list; storage remains disposable. For a separate
+read-only service check without a storage fixture, use
+`pnpm run test __tests__/smoke/bookmarks-api.smoke.test.ts` with authorized settings.
+`FULL` is rejected; use the operational scheduler updater for an intentional full refresh.
 
 ## Mocking Patterns (Vitest)
 

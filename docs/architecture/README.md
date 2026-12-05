@@ -26,6 +26,7 @@ This document serves as the master index for all architectural documentation in 
 **Start here** to understand the structure and responsibilities of different parts of the application.
 
 [Testing configuration](../standards/testing.md#blog-render-gate) owns how Next route types are generated during verification without checkout dotenv files.
+The [scheduler smoke](../standards/testing.md#live-integration-tests-opt-in) checks the updater against disposable PostgreSQL and S3 storage without using deployment credentials.
 
 ## CRITICAL: TypeScript, Next.js & React Guidance
 

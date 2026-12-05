@@ -302,6 +302,35 @@ describe("Scraped content pipeline", () => {
     }
   });
 
+  it.each([true, false])(
+    "keeps body-read diagnostics safe after headers (timeout: %s)",
+    async (timesOut) => {
+      const marker = "synthetic-private-response-stream";
+      const deadline = new AbortController();
+      vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (timesOut) deadline.abort(new DOMException(marker, "TimeoutError"));
+            controller.error(new TypeError(marker));
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(stream));
+
+      const error = await fetchAllPagesFromApi(createBookmarksApiContext()).catch(
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(Error);
+      if (!(error instanceof Error)) throw new Error("Expected terminal page error");
+      expect(error.message).toContain("phase=response-body");
+      expect(error.message).toContain(timesOut ? "request timed out" : "body read failed");
+      expect(error.stack).not.toContain(marker);
+      expect(error.cause).toBeUndefined();
+    },
+  );
+
   it.each([
     { status: 401, phase: "http", visible: "failed with status 401" },
     { status: 200, phase: "response-json", visible: "invalid JSON" },

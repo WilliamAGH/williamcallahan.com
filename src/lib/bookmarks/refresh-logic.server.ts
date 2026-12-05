@@ -266,10 +266,8 @@ export function refreshAndPersistBookmarks(force = false): Promise<UnifiedBookma
     }
   })();
 
-  inFlightRefreshPromise = promise;
-  void promise.finally(() => {
+  inFlightRefreshPromise = promise.finally(() => {
     inFlightRefreshPromise = null;
   });
-
-  return promise;
+  return inFlightRefreshPromise;
 }

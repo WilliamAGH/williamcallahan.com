@@ -1,12 +1,10 @@
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
 import {
-  isolateSchedulerSmokeInputs,
-  schedulerSmokeCommand,
+  runDrySchedulerSmoke,
+  runNormalSchedulerSmoke,
+  schedulerSmokeMode,
 } from "../../config/vitest/scheduler-smoke";
+import { smokeLogoPng } from "../../config/vitest/scheduler-smoke-samples";
 import type { GraphQLRepoNode } from "@/types/github";
-import { parseTestLimit } from "@/lib/constants/cli-flags";
-import { unifiedBookmarkSchema } from "@/types/schemas/bookmark";
 import type {
   fetchContributedRepositories,
   fetchContributorStats as realFetchContributorStats,
@@ -27,78 +25,57 @@ const buildRepoNode = (owner: string, name: string): GraphQLRepoNode => ({
   isPrivate: false,
 });
 
-describe("Data updater CLI smoke", () => {
-  const { mode, args, env, timeout } = schedulerSmokeCommand();
+async function assertDryRun() {
+  const { stdout, stderr } = await runDrySchedulerSmoke();
+  expect(stdout).toContain("[DataFetchManager] CLI execution started. Args:");
+  expect(stdout).toContain("DRY RUN mode - skipping all update processes");
+  return stderr;
+}
 
-  it(
-    `runs the data updater in ${mode} mode`,
-    () => {
-      const stdout = execFileSync(process.execPath, args, {
-        env,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "inherit"],
-        timeout,
-      });
-
-      expect(stdout).toContain("[DataFetchManager] CLI execution started. Args:");
-      if (mode === "DRY") {
-        expect(stdout).toContain("DRY RUN mode - skipping all update processes");
-        return;
-      }
-      expect(stdout).toContain("[DataUpdaterCLI] All tasks complete.");
-      expect(stdout).not.toContain("│ (index) │ Operation");
-    },
-    timeout,
-  );
-});
-
-it("limits the number of logo domains processed by the updater", async () => {
-  const bookmarkRows = ["first.example", "second.example"].map((domain) =>
-    unifiedBookmarkSchema.parse({
-      id: domain,
-      url: `https://${domain}/`,
-      domain,
-      title: domain,
-      description: "",
-      slug: domain,
-      tags: [],
-      dateBookmarked: "2026-06-10T00:00:00Z",
-      sourceUpdatedAt: "2026-06-10T00:00:00Z",
-    }),
-  );
-  using bookmarkReads = vi.doMock(import("@/lib/db/queries/bookmarks"), () => ({
-    getAllBookmarks: () => Promise.resolve(bookmarkRows),
-  }));
-  using manifestWrites = vi.doMock(import("@/lib/db/mutations/image-manifests"), () => ({
-    writeAllImageManifests: () => Promise.resolve(),
-  }));
-  using storageObjects = vi.doMock(import("@/lib/s3/objects"), () => ({
-    checkIfS3ObjectExists: () => Promise.resolve(true),
-    listS3Objects: () => Promise.resolve([]),
-  }));
-  using blockedFetch = vi
-    .spyOn(globalThis, "fetch")
-    .mockRejectedValue(new Error("Unexpected HTTP request"));
-  vi.stubEnv("IS_DATA_UPDATER", "true");
-
-  try {
-    const { DataFetchManager } = await import("@/lib/server/data-fetch-manager");
-    const manager = new DataFetchManager();
-
-    const limited = await manager.fetchData({ logos: true, testLimit: 1 });
-    expect(limited.find(({ operation }) => operation === "logos")).toMatchObject({
-      success: true,
-      itemsProcessed: 1,
-    });
-
-    const two = await manager.fetchData({ logos: true, testLimit: 2 });
-    expect(two.find(({ operation }) => operation === "logos")).toMatchObject({
-      success: true,
-      itemsProcessed: 2,
-    });
-  } finally {
-    vi.unstubAllEnvs();
+async function assertNormalRun(testLimit: 1 | 2) {
+  const proof = await runNormalSchedulerSmoke(testLimit);
+  expect(proof.stdout).toContain("bookmarks: Success (2 items,");
+  expect(proof.stdout).toContain(`logos: Success (${testLimit} items,`);
+  const byUrl = new Map(proof.bookmarks.map(({ id, url }) => [url, id]));
+  expect([...byUrl.keys()].toSorted()).toEqual([
+    "https://harbor.example/",
+    "https://orchard.example/",
+  ]);
+  if (!proof.usesExternalBookmarks) {
+    expect(proof.bookmarks.map(({ id }) => id)).toEqual(["smoke-harbor", "smoke-orchard"]);
   }
+  expect(proof.tagLinks).toEqual(
+    [
+      { bookmark_id: byUrl.get("https://harbor.example/"), tag_slug: "harbor" },
+      { bookmark_id: byUrl.get("https://orchard.example/"), tag_slug: "orchard" },
+    ].toSorted((left, right) => (left.bookmark_id ?? "").localeCompare(right.bookmark_id ?? "")),
+  );
+  expect(proof.tagIndex).toEqual([
+    { tag_slug: "harbor", count: 1 },
+    { tag_slug: "orchard", count: 1 },
+  ]);
+  expect(proof.logosBefore).toEqual([]);
+  expect(proof.logosAfter).toHaveLength(testLimit);
+  expect(proof.logoBytes).toEqual(Array.from({ length: testLimit }, () => smokeLogoPng));
+  return proof.stderr;
+}
+
+const smokeCases =
+  schedulerSmokeMode() === "DRY"
+    ? [{ name: "starts without live settings and exits before any updates", check: assertDryRun }]
+    : ([1, 2] as const).map((limit) => ({
+        name: `persists the authenticated bookmark list and writes ${limit} ${limit === 1 ? "logo" : "logos"} through the CLI`,
+        check: () => assertNormalRun(limit),
+      }));
+
+describe("Data updater CLI smoke", () => {
+  it.each(smokeCases)(
+    "$name",
+    async ({ check }) => {
+      expect(await check()).toBe("");
+    },
+    210_000,
+  );
 });
 
 describe("GitHub stats updater log severity", () => {
@@ -219,96 +196,4 @@ describe("GitHub stats updater log severity", () => {
       }
     },
   );
-});
-
-describe("Data updater child environment", () => {
-  const bookmarkInputs = {
-    BOOKMARKS_API_URL: "https://bookmarks.example.test/api/v1/",
-    BOOKMARKS_LIST_ID: "smoke-list",
-    BOOKMARK_BEARER_TOKEN: "fixture-token",
-  };
-  const parentEnv = process.env;
-
-  beforeEach(() => {
-    process.env = {
-      NODE_ENV: "test",
-      ...bookmarkInputs,
-      DATABASE_URL: "postgresql://127.0.0.1:1/scheduler_fixture",
-      DEPLOYMENT_ENV: "production",
-      S3_SERVER_URL: "http://127.0.0.1:1",
-      S3_BUCKET: "fixture-bucket",
-      S3_ACCESS_KEY_ID: "fixture-key",
-      S3_SECRET_ACCESS_KEY: "fixture-secret",
-      S3_REGION: "us-east-1",
-      NEXT_PUBLIC_S3_CDN_URL: "https://cdn.example.test",
-      AUDIOBOOKSHELF_URL: "https://audiobooks.example.test",
-      AUDIOBOOKSHELF_API_KEY: "fixture-audiobooks-key",
-      AUDIOBOOKSHELF_LIBRARY_ID: "fixture-library",
-      GITHUB_TOKEN: "fixture-github-token",
-      S3_READ_ONLY: "false",
-    };
-  });
-
-  afterEach(() => {
-    isolateSchedulerSmokeInputs(undefined);
-    process.env = parentEnv;
-  });
-
-  it.each(["NORMAL", "FULL"])("passes the bookmark settings only to the %s child", (mode) => {
-    process.env.S3_TEST_MODE = mode;
-    isolateSchedulerSmokeInputs(expect.getState().testPath);
-
-    const { args, env } = schedulerSmokeCommand();
-    expect(parseTestLimit(args)).toBe(mode === "NORMAL" ? 1 : undefined);
-    expect(env).toMatchObject({ ...bookmarkInputs, S3_TEST_MODE: mode, NODE_ENV: "test" });
-    expect(env.S3_READ_ONLY).toBeUndefined();
-    for (const key of [...Object.keys(bookmarkInputs), "S3_TEST_MODE"]) {
-      expect(process.env[key]).toBeUndefined();
-    }
-  });
-
-  it("gives the default child no injected settings", () => {
-    isolateSchedulerSmokeInputs(expect.getState().testPath);
-
-    expect(schedulerSmokeCommand().env).toEqual({
-      NODE_ENV: "test",
-      VERBOSE: "true",
-      DRY_RUN: "true",
-    });
-  });
-
-  it.each([
-    { mode: "DRY", expectedToken: bookmarkInputs.BOOKMARK_BEARER_TOKEN },
-    { mode: "FULL", expectedToken: undefined },
-  ])("keeps the separate bookmark API smoke isolated in $mode", ({ mode, expectedToken }) => {
-    process.env.S3_TEST_MODE = mode;
-    isolateSchedulerSmokeInputs(resolve(import.meta.dirname, "bookmarks-api.smoke.test.ts"));
-
-    expect(process.env.BOOKMARK_BEARER_TOKEN).toBe(expectedToken);
-    expect(process.env.S3_TEST_MODE).toBeUndefined();
-    expect(schedulerSmokeCommand).toThrow(
-      "Scheduler smoke must run with the website Vitest setup.",
-    );
-  });
-
-  it.each([
-    { key: "BOOKMARKS_API_URL", invalidInput: "ftp://bookmarks.example.test" },
-    { key: "BOOKMARKS_LIST_ID", invalidInput: "other/list" },
-    { key: "BOOKMARK_BEARER_TOKEN", invalidInput: " " },
-  ])("refuses to launch when $key is invalid", ({ key, invalidInput }) => {
-    process.env.S3_TEST_MODE = "NORMAL";
-    process.env[key] = invalidInput;
-    isolateSchedulerSmokeInputs(expect.getState().testPath);
-
-    expect(schedulerSmokeCommand).toThrow(
-      `NORMAL scheduler smoke requires valid injected settings: ${key}.`,
-    );
-  });
-
-  it("refuses an unknown mode", () => {
-    process.env.S3_TEST_MODE = "LIVE";
-    isolateSchedulerSmokeInputs(expect.getState().testPath);
-
-    expect(schedulerSmokeCommand).toThrow("S3_TEST_MODE must be DRY, NORMAL, or FULL.");
-  });
 });

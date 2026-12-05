@@ -1,113 +1,149 @@
+import { execFile } from "node:child_process";
 import { resolve } from "node:path";
-import { z } from "zod/v4";
+import { promisify } from "node:util";
+import type { z } from "zod/v4";
 import { DATA_UPDATER_FLAGS } from "../../src/lib/constants/cli-flags";
-import {
-  bookmarkApiEnvSchema,
-  envSchema,
-  schedulerSmokeModeSchema,
-} from "../../src/types/schemas/env";
-import { s3EndpointSchema } from "../../src/types/schemas/s3-config";
+import { bookmarkApiEnvSchema, schedulerSmokeModeSchema } from "../../src/types/schemas/env";
 
-const schedulerSmokeFile = resolve(
-  import.meta.dirname,
-  "../../__tests__/smoke/update-data.smoke.test.ts",
-);
-const bookmarksApiSmokeFile = resolve(
-  import.meta.dirname,
-  "../../__tests__/smoke/bookmarks-api.smoke.test.ts",
-);
-type SchedulerSmokeMode = z.infer<typeof schedulerSmokeModeSchema>;
-
-const liveSchedulerEnv = envSchema
-  .pick({
-    S3_BUCKET: true,
-    S3_ACCESS_KEY_ID: true,
-    S3_SECRET_ACCESS_KEY: true,
-    S3_REGION: true,
-    NEXT_PUBLIC_S3_CDN_URL: true,
-  })
-  .extend({
-    S3_SERVER_URL: s3EndpointSchema.nonoptional(),
-    DATABASE_URL: z.url({ protocol: /^postgres(?:ql)?$/ }),
-    DEPLOYMENT_ENV: z
-      .string()
-      .refine((name) => ["production", "prod"].includes(name.trim().toLowerCase())),
-    AUDIOBOOKSHELF_URL: z.url({ protocol: /^https?$/ }),
-    AUDIOBOOKSHELF_API_KEY: z.string().min(1),
-    AUDIOBOOKSHELF_LIBRARY_ID: z.string().min(1),
-    GITHUB_REPO_OWNER: z.string().optional(),
-    ...bookmarkApiEnvSchema.shape,
-  });
-const githubTokenKeys = [
+const checkout = resolve(import.meta.dirname, "../..");
+const schedulerSmokeFile = resolve(checkout, "__tests__/smoke/update-data.smoke.test.ts");
+const bookmarksApiSmokeFile = resolve(checkout, "__tests__/smoke/bookmarks-api.smoke.test.ts");
+const strippedKeys = [
+  ...Object.keys(bookmarkApiEnvSchema.shape),
+  "DATABASE_URL",
+  "DEPLOYMENT_ENV",
+  "S3_BUCKET",
+  "S3_ACCESS_KEY_ID",
+  "S3_SECRET_ACCESS_KEY",
+  "S3_REGION",
+  "S3_SERVER_URL",
+  "NEXT_PUBLIC_S3_CDN_URL",
+  "AUDIOBOOKSHELF_URL",
+  "AUDIOBOOKSHELF_API_KEY",
+  "AUDIOBOOKSHELF_LIBRARY_ID",
+  "GITHUB_REPO_OWNER",
   "GITHUB_ACCESS_TOKEN_COMMIT_GRAPH",
   "GITHUB_API_TOKEN",
   "GITHUB_TOKEN",
-] as const;
-const liveSchedulerKeys = [...Object.keys(liveSchedulerEnv.shape), ...githubTokenKeys];
+];
 
-let schedulerSmokeInputs:
-  | { mode: SchedulerSmokeMode | undefined; injectedEnv: Partial<NodeJS.ProcessEnv> }
+type BookmarkSource = z.infer<typeof bookmarkApiEnvSchema>;
+let schedulerSmokeSelection:
+  | { requestedMode: string; bookmarkSource?: BookmarkSource; invalidBookmarkSource: boolean }
   | undefined;
 
 export function isolateSchedulerSmokeInputs(testPath: string | undefined): void {
-  const isSchedulerSmoke = testPath === schedulerSmokeFile;
-  const { data: mode } = schedulerSmokeModeSchema.safeParse(process.env.S3_TEST_MODE || "DRY");
+  const requestedMode = process.env.S3_TEST_MODE ?? "DRY";
   delete process.env.S3_TEST_MODE;
-  const wantsLiveInputs = isSchedulerSmoke && mode !== undefined && mode !== "DRY";
-  const isStandaloneBookmarksSmoke = testPath === bookmarksApiSmokeFile && mode === "DRY";
-  const injectedEnv: Partial<NodeJS.ProcessEnv> = {};
-  for (const key of liveSchedulerKeys) {
-    if (isStandaloneBookmarksSmoke && Object.hasOwn(bookmarkApiEnvSchema.shape, key)) continue;
-    if (wantsLiveInputs) {
-      const injected = process.env[key];
-      if (injected?.trim()) injectedEnv[key] = injected;
-    }
+  const isSchedulerSmoke = testPath === schedulerSmokeFile;
+  const standaloneBookmarkRead = testPath === bookmarksApiSmokeFile && requestedMode === "DRY";
+  const hasExternalBookmarkSource =
+    isSchedulerSmoke &&
+    requestedMode === "NORMAL" &&
+    Object.keys(bookmarkApiEnvSchema.shape).some((key) => process.env[key] !== undefined);
+  const externalBookmarkSource = hasExternalBookmarkSource
+    ? bookmarkApiEnvSchema.safeParse(process.env)
+    : undefined;
+  const validatedSource =
+    externalBookmarkSource?.success &&
+    new URL(externalBookmarkSource.data.BOOKMARKS_API_URL).protocol === "https:"
+      ? externalBookmarkSource.data
+      : undefined;
+  for (const key of strippedKeys) {
+    if (standaloneBookmarkRead && Object.hasOwn(bookmarkApiEnvSchema.shape, key)) continue;
     delete process.env[key];
   }
-  schedulerSmokeInputs = isSchedulerSmoke ? { mode, injectedEnv } : undefined;
+  schedulerSmokeSelection = isSchedulerSmoke
+    ? {
+        requestedMode,
+        ...(validatedSource ? { bookmarkSource: validatedSource } : {}),
+        invalidBookmarkSource: hasExternalBookmarkSource && !validatedSource,
+      }
+    : undefined;
 }
 
-export function schedulerSmokeCommand(): {
-  mode: SchedulerSmokeMode;
-  args: string[];
-  env: NodeJS.ProcessEnv;
-  timeout: number;
-} {
-  if (!schedulerSmokeInputs) {
+export function schedulerSmokeMode() {
+  if (!schedulerSmokeSelection) {
     throw new Error("Scheduler smoke must run with the website Vitest setup.");
   }
-  const { mode, injectedEnv } = schedulerSmokeInputs;
-  if (mode === undefined) throw new Error("S3_TEST_MODE must be DRY, NORMAL, or FULL.");
-  const args = ["--import", "tsx", "scheduler/data-updater.ts"];
-  const testEnv: NodeJS.ProcessEnv = { NODE_ENV: "test", VERBOSE: "true" };
-  if (mode === "DRY") {
-    return { mode, args, env: { ...testEnv, DRY_RUN: "true" }, timeout: 30_000 };
+  const { requestedMode } = schedulerSmokeSelection;
+  const parsed = schedulerSmokeModeSchema.safeParse(requestedMode);
+  if (!parsed.success) {
+    if (requestedMode === "FULL") {
+      throw new Error(
+        "FULL is no longer a scheduler smoke mode; use the operational updater for a full refresh.",
+      );
+    }
+    throw new Error("S3_TEST_MODE must be DRY or NORMAL.");
   }
-
-  const validated = liveSchedulerEnv.safeParse(injectedEnv);
-  if (!validated.success) {
-    const invalidKeys = [...new Set(validated.error.issues.map((issue) => issue.path.join(".")))];
+  if (schedulerSmokeSelection.invalidBookmarkSource) {
     throw new Error(
-      `${mode} scheduler smoke requires valid injected settings: ${invalidKeys.join(", ")}.`,
+      "A real scheduler smoke source requires an HTTPS bookmark URL, list ID, and bearer token.",
     );
   }
-  const githubTokenKey = githubTokenKeys.find((key) => injectedEnv[key] !== undefined);
-  if (!githubTokenKey) {
-    throw new Error(
-      `${mode} scheduler smoke requires an injected GitHub token (${githubTokenKeys.join(", ")}).`,
-    );
-  }
+  return parsed.data;
+}
 
-  const env = {
-    ...testEnv,
-    ...validated.data,
-    S3_TEST_MODE: mode,
-    [githubTokenKey]: injectedEnv[githubTokenKey],
-  };
-  if (mode === "NORMAL") {
-    // Bookmarks read the environment limit; the updater passes its CLI limit to other operations.
-    args.push(`${DATA_UPDATER_FLAGS.TEST_LIMIT_PREFIX}1`);
-    return { mode, args, env: { ...env, S3_TEST_LIMIT: "1" }, timeout: 30_000 };
+const runFile = promisify(execFile);
+const updater = "scheduler/data-updater.ts";
+const testEnv: NodeJS.ProcessEnv = { NODE_ENV: "test", VERBOSE: "true" };
+
+async function runChild(args: string[], env: NodeJS.ProcessEnv, redact: (text: string) => string) {
+  let safeFailure: string;
+  try {
+    const { stdout, stderr } = await runFile(process.execPath, args, {
+      cwd: checkout,
+      env,
+      encoding: "utf8",
+      timeout: 45_000,
+      killSignal: "SIGKILL",
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    return { stdout: redact(stdout), stderr: redact(stderr) };
+  } catch (error) {
+    // execFile's error carries complete stdout and stderr. Do not attach it as a cause.
+    const stdout = error && typeof error === "object" && "stdout" in error ? error.stdout : "";
+    const stderr = error && typeof error === "object" && "stderr" in error ? error.stderr : "";
+    const status = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    const summary = [stdout, stderr].filter((part): part is string => typeof part === "string");
+    safeFailure = `Scheduler child did not exit successfully (${typeof status === "number" ? status : "no exit code"}).\n${redact(summary.join("\n"))}`;
   }
-  return { mode, args, env, timeout: 180_000 };
+  throw new Error(safeFailure);
+}
+
+export async function runDrySchedulerSmoke() {
+  return runChild(["--import", "tsx", updater], { ...testEnv, DRY_RUN: "true" }, (text) => text);
+}
+
+export async function runNormalSchedulerSmoke(testLimit: 1 | 2) {
+  if (schedulerSmokeMode() !== "NORMAL")
+    throw new Error("Select NORMAL for a scheduler write smoke.");
+  const { withSchedulerSmokeFixture } = await import("./scheduler-smoke-fixture");
+  const externalSource = schedulerSmokeSelection?.bookmarkSource;
+  return withSchedulerSmokeFixture(checkout, externalSource, async (fixture) => {
+    const logosBefore = await fixture.listLogos();
+    const child = await runChild(
+      [
+        "--import",
+        "tsx",
+        "--import",
+        "./config/vitest/scheduler-smoke-upstreams.ts",
+        updater,
+        DATA_UPDATER_FLAGS.BOOKMARKS,
+        DATA_UPDATER_FLAGS.LOGOS,
+        `${DATA_UPDATER_FLAGS.TEST_LIMIT_PREFIX}${testLimit}`,
+      ],
+      { ...testEnv, ...fixture.env, S3_TEST_MODE: "NORMAL", S3_TEST_LIMIT: String(testLimit) },
+      fixture.redact,
+    );
+    const logosAfter = await fixture.listLogos();
+    return {
+      ...child,
+      ...fixture.readBookmarks(),
+      usesExternalBookmarks: externalSource !== undefined,
+      logosBefore,
+      logosAfter,
+      logoBytes: await Promise.all(logosAfter.map((key) => fixture.readLogo(key))),
+    };
+  });
 }

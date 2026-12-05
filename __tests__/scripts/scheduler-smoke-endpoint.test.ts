@@ -2,39 +2,85 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   isolateSchedulerSmokeInputs,
-  schedulerSmokeCommand,
+  runNormalSchedulerSmoke,
+  schedulerSmokeMode,
 } from "../../config/vitest/scheduler-smoke";
+import { isS3ReadOnly } from "@/lib/utils/s3-read-only";
 
 const schedulerSmokePath = resolve(import.meta.dirname, "../smoke/update-data.smoke.test.ts");
-const injected = {
-  DATABASE_URL: "postgresql://fixture:fixture@db.example.test/smoke",
-  DEPLOYMENT_ENV: "production",
-  S3_BUCKET: "fixture-bucket",
-  S3_ACCESS_KEY_ID: "fixture-access-key",
-  S3_SECRET_ACCESS_KEY: "fixture-secret-key",
-  S3_REGION: "fixture-region",
-  NEXT_PUBLIC_S3_CDN_URL: "https://cdn.example.test",
-  AUDIOBOOKSHELF_URL: "https://books.example.test",
-  AUDIOBOOKSHELF_API_KEY: "fixture-books-token",
-  AUDIOBOOKSHELF_LIBRARY_ID: "fixture-books-list",
-  GITHUB_API_TOKEN: "fixture-github-token",
-  BOOKMARKS_API_URL: "https://bookmarks.example.test",
-  BOOKMARKS_LIST_ID: "fixture-bookmark-list",
-  BOOKMARK_BEARER_TOKEN: "fixture-bookmarks-token",
-};
+const bookmarksSmokePath = resolve(import.meta.dirname, "../smoke/bookmarks-api.smoke.test.ts");
+
+function selectMode(mode: string | undefined, file = schedulerSmokePath) {
+  vi.stubEnv("S3_TEST_MODE", mode);
+  isolateSchedulerSmokeInputs(file);
+}
 
 afterEach(() => vi.unstubAllEnvs());
 
-it.each(["NORMAL", "FULL"])("requires an explicitly injected S3 endpoint in %s", (mode) => {
-  const command = (endpoint: string | undefined) => {
-    Object.entries(injected).forEach(([key, value]) => vi.stubEnv(key, value));
-    vi.stubEnv("S3_TEST_MODE", mode);
-    vi.stubEnv("S3_SERVER_URL", endpoint);
-    isolateSchedulerSmokeInputs(schedulerSmokePath);
-    return schedulerSmokeCommand();
+it("discards inherited write targets and upstream credentials even in NORMAL", () => {
+  const inherited = {
+    DATABASE_URL: "postgresql://db.example.test/shared",
+    S3_SERVER_URL: "https://storage.example.test",
+    S3_BUCKET: "shared-bucket",
+    S3_ACCESS_KEY_ID: "parent-access-key",
+    S3_SECRET_ACCESS_KEY: "parent-secret-key",
+    BOOKMARKS_API_URL: "https://bookmarks.example.test/api/v1",
+    BOOKMARKS_LIST_ID: "parent-list",
+    BOOKMARK_BEARER_TOKEN: "parent-bookmark-token",
+    GITHUB_TOKEN: "parent-github-token",
+    AUDIOBOOKSHELF_API_KEY: "parent-audiobook-token",
   };
+  for (const [key, setting] of Object.entries(inherited)) vi.stubEnv(key, setting);
+  selectMode("NORMAL");
 
-  expect(() => command(undefined)).toThrow(/S3_SERVER_URL/);
-  expect(() => command("  ")).toThrow(/S3_SERVER_URL/);
-  expect(command("https://s3.example.test/").env.S3_SERVER_URL).toBe("https://s3.example.test");
+  expect(schedulerSmokeMode()).toBe("NORMAL");
+  for (const key of Object.keys(inherited)) expect(process.env[key]).toBeUndefined();
 });
+
+it("refuses an incomplete dedicated bookmark source before launching", () => {
+  vi.stubEnv("BOOKMARKS_API_URL", "https://bookmarks.example.test/api/v1");
+  selectMode("NORMAL");
+  expect(schedulerSmokeMode).toThrow("requires an HTTPS bookmark URL, list ID, and bearer token");
+});
+
+it("refuses to launch the updater when a storage fixture prerequisite is unavailable", async () => {
+  vi.stubEnv("PATH", "/dev/null");
+  selectMode("NORMAL");
+  await expect(runNormalSchedulerSmoke(1)).rejects.toThrow(
+    "Disposable scheduler smoke PostgreSQL TLS fixture failed",
+  );
+});
+
+it("rejects FULL instead of running a different smoke mode", () => {
+  selectMode("FULL");
+  expect(schedulerSmokeMode).toThrow("FULL is no longer a scheduler smoke mode");
+});
+
+it.each(["", "LIVE"])("rejects an invalid selector (%j)", (mode) => {
+  selectMode(mode);
+  expect(schedulerSmokeMode).toThrow("S3_TEST_MODE must be DRY or NORMAL.");
+});
+
+it("keeps the standalone read-only bookmark smoke available", () => {
+  vi.stubEnv("BOOKMARK_BEARER_TOKEN", "dedicated-list-token");
+  selectMode(undefined, bookmarksSmokePath);
+  expect(process.env.BOOKMARK_BEARER_TOKEN).toBe("dedicated-list-token");
+  expect(schedulerSmokeMode).toThrow("Scheduler smoke must run with the website Vitest setup.");
+});
+
+it.each([
+  { mode: "NORMAL", updater: "true", readOnly: false },
+  { mode: "NORMAL", updater: undefined, readOnly: true },
+  { mode: "DRY", updater: "true", readOnly: true },
+  { mode: "FULL", updater: "true", readOnly: true },
+  { mode: "LIVE", updater: "true", readOnly: true },
+])(
+  "sets S3 read-only to $readOnly for mode $mode and updater $updater",
+  ({ mode, updater, readOnly }) => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("S3_READ_ONLY", undefined);
+    vi.stubEnv("S3_TEST_MODE", mode);
+    vi.stubEnv("IS_DATA_UPDATER", updater);
+    expect(isS3ReadOnly()).toBe(readOnly);
+  },
+);

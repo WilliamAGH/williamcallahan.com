@@ -146,6 +146,27 @@ describe("bounded bookmark refresh", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reports an upstream refusal once and releases the in-flight refresh", async () => {
+    vi.stubEnv("SELECTIVE_OG_REFRESH", undefined);
+    const refusal = new Error("Bookmark list rejected the request with status 401");
+    const nextRefusal = new Error("Bookmark list rejected the request with status 403");
+    const refresh = vi
+      .fn<() => Promise<UnifiedBookmark[]>>()
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce(nextRefusal);
+    using loggedFailure = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { refreshAndPersistBookmarks, setRefreshBookmarksCallback } =
+      await import("@/lib/bookmarks/refresh-logic.server");
+    setRefreshBookmarksCallback(refresh);
+
+    await expect(refreshAndPersistBookmarks()).rejects.toBe(refusal);
+    await expect(refreshAndPersistBookmarks()).rejects.toBe(nextRefusal);
+    expect(loggedFailure.mock.calls.map(([, error]) => error)).toEqual([
+      String(refusal),
+      String(nextRefusal),
+    ]);
+  });
+
   it.each([
     { path: "forced full", force: true, testLimit: "1", metadataLimit: undefined },
     { path: "forced metadata-only", force: true, testLimit: "1", metadataLimit: "2" },

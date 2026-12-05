@@ -132,19 +132,20 @@ export async function fetchAllPagesFromApi(ctx: BookmarksApiContext): Promise<Ra
     const pageFailure = (phase: string, detail: string) =>
       new Error(`[refreshBookmarksData] Page request failed (${pageContext(phase)}): ${detail}`);
 
-    let pageResponse: Response;
+    let page: { response: Response; signal: AbortSignal };
     try {
-      pageResponse = await retryWithThrow(
+      page = await retryWithThrow(
         async () => {
           attempt += 1;
           const signal = AbortSignal.timeout(deadlineMs);
           try {
-            return await fetch(pageUrl, {
+            const response = await fetch(pageUrl, {
               method: "GET",
               headers: ctx.requestHeaders,
               signal,
               redirect: "follow",
             });
+            return { response, signal };
           } catch (error) {
             timedOut =
               signal.aborted ||
@@ -167,6 +168,7 @@ export async function fetchAllPagesFromApi(ctx: BookmarksApiContext): Promise<Ra
       throw pageFailure("fetch", timedOut ? "request timed out" : "transport error");
     }
 
+    const { response: pageResponse, signal } = page;
     if (!pageResponse.ok) {
       // Release the response without reading untrusted diagnostics into an exception.
       void pageResponse.body?.cancel().catch(() => {
@@ -180,8 +182,12 @@ export async function fetchAllPagesFromApi(ctx: BookmarksApiContext): Promise<Ra
     let raw: unknown;
     try {
       raw = await pageResponse.json();
-    } catch {
-      throw pageFailure("response-json", `invalid JSON (status=${pageResponse.status})`);
+    } catch (error) {
+      const status = `status=${pageResponse.status}`;
+      if (signal.aborted) throw pageFailure("response-body", `request timed out (${status})`);
+      if (error instanceof SyntaxError)
+        throw pageFailure("response-json", `invalid JSON (${status})`);
+      throw pageFailure("response-body", `body read failed (${status})`);
     }
     const parsed = bookmarksApiResponseSchema.safeParse(raw);
     if (!parsed.success) {
