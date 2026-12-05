@@ -1,13 +1,59 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
-import { dirname, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
+const rootDir = realpathSync(dirname(dirname(fileURLToPath(import.meta.url))));
+if (realpathSync(process.cwd()) !== rootDir) {
+  throw new Error("Run website tests from the same checkout as config/vitest.config.ts.");
+}
+if (process.env.NODE_ENV !== "test") {
+  throw new Error("Website tests require NODE_ENV=test.");
+}
 
 export default defineConfig({
-  plugins: [tsconfigPaths(), react()],
+  root: rootDir,
+  envDir: false,
+  plugins: [
+    tsconfigPaths(),
+    react(),
+    {
+      name: "website-vitest-checkout",
+      enforce: "post",
+      // Vitest's root overrides are merged by now; configResolved runs after dotenv discovery.
+      config: {
+        order: "post",
+        handler(config) {
+          if (
+            realpathSync(resolve(config.root || process.cwd())) !== rootDir ||
+            (config.test?.root && realpathSync(resolve(config.test.root)) !== rootDir)
+          ) {
+            throw new Error(
+              "Website tests require both Vite and Vitest roots to match this checkout.",
+            );
+          }
+          if (config.test?.setupFiles) {
+            const setupFiles = [config.test.setupFiles].flat();
+            config.test.setupFiles = setupFiles.map((setupFile) => {
+              const setupPath = realpathSync(resolve(rootDir, setupFile));
+              const checkoutPath = relative(rootDir, setupPath);
+              if (
+                checkoutPath === ".." ||
+                checkoutPath.startsWith(`..${sep}`) ||
+                isAbsolute(checkoutPath)
+              ) {
+                throw new Error("Website test setup files must be inside this checkout.");
+              }
+              return setupPath;
+            });
+          }
+          return { root: rootDir, envDir: false };
+        },
+      },
+    },
+  ],
   resolve: {
     alias: {
       // Next.js internal mocks (manual replacement for next/jest)

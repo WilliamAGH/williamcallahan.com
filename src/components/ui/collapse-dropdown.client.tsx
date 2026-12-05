@@ -30,10 +30,21 @@ export function CollapseDropdown({
   const registerDropdown = context?.registerDropdown;
   const unregisterDropdown = context?.unregisterDropdown;
 
-  // Warn about missing ID in development mode
-  // This is a warning, not an error, since we have fallback logic to generate IDs
-  if (process.env.NODE_ENV === "development" && !providedId) {
-    console.warn("CollapseDropdown: id prop is recommended for proper anchor scroll functionality");
+  // Use provided ID or generate one from summary (for backward compatibility)
+  const elementId =
+    providedId ||
+    (typeof summary === "string"
+      ? summary
+          .toLowerCase()
+          .replace(/^\d+\.\d+:\s+/, "")
+          .replace(/\s+/g, "-")
+          .replace(/[^a-z0-9-_]/g, "")
+      : undefined);
+
+  // Warn in development only when no id was provided and none can be derived from the summary,
+  // since a string summary yields a stable fallback id for the <details> element.
+  if (process.env.NODE_ENV === "development" && !elementId) {
+    console.warn("CollapseDropdown: id prop is required when summary is not a string");
   }
 
   // Effect handles registration/unregistration with context if available
@@ -48,17 +59,6 @@ export function CollapseDropdown({
       unregisterDropdown(providedId);
     };
   }, [providedId, registerDropdown, unregisterDropdown]);
-
-  // Use provided ID or generate one from summary (for backward compatibility)
-  const elementId =
-    providedId ||
-    (typeof summary === "string"
-      ? summary
-          .toLowerCase()
-          .replace(/^\d+\.\d+:\s+/, "")
-          .replace(/\s+/g, "-")
-          .replace(/[^a-z0-9-_]/g, "")
-      : undefined);
 
   return (
     <details

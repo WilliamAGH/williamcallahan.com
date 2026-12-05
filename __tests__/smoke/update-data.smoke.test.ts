@@ -1,6 +1,10 @@
-// __tests__/smoke/update-data.smoke.test.ts
-// Vitest provides describe, it, expect, beforeEach, afterEach, beforeAll, afterAll globally
-import { execSync } from "node:child_process";
+import {
+  runDrySchedulerSmoke,
+  runNormalSchedulerSmoke,
+  schedulerSmokeMode,
+} from "../../config/vitest/scheduler-smoke";
+import { smokeLogoPng } from "../../config/vitest/scheduler-smoke-samples";
+import { schedulerSmokeTimeoutMs } from "../../config/vitest/scheduler-smoke-fixture";
 import type { GraphQLRepoNode } from "@/types/github";
 import type {
   fetchContributedRepositories,
@@ -13,13 +17,6 @@ import type {
 import type { readRepoCsvChecksum } from "@/lib/db/queries/github-activity";
 import type { writeRepoCsvChecksumToDb } from "@/lib/db/mutations/github-activity";
 
-const UPDATE_DATA_COMMAND = "node --run update-data";
-// S3 Bucket name from environment for log verification
-const S3_BUCKET = process.env.S3_BUCKET;
-const IS_S3_CONFIGURED = Boolean(
-  S3_BUCKET && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY,
-);
-
 const buildRepoNode = (owner: string, name: string): GraphQLRepoNode => ({
   id: `${owner}/${name}`,
   name,
@@ -29,81 +26,59 @@ const buildRepoNode = (owner: string, name: string): GraphQLRepoNode => ({
   isPrivate: false,
 });
 
-describe("scheduler/data-updater.ts Smoke Test", () => {
-  // Support three test modes:
-  // - FULL: Run all operations without limits (slow, ~130+ seconds)
-  // - DRY: Mock all operations (fast, no real calls)
-  // - NORMAL: Test 1 real operation of each type (GitHub hangs due to lack of test limiting)
-  const testMode = process.env.S3_TEST_MODE || "DRY";
+async function assertDryRun() {
+  const { stdout, stderr } = await runDrySchedulerSmoke();
+  expect(stdout).toContain("[DataFetchManager] CLI execution started. Args:");
+  expect(stdout).toContain("DRY RUN mode - skipping all update processes");
+  return stderr;
+}
 
-  const displayMode = !IS_S3_CONFIGURED && testMode !== "DRY" ? "DRY RUN (no S3 config)" : testMode;
+async function assertNormalRun(testLimit: 1 | 2) {
+  const proof = await runNormalSchedulerSmoke(testLimit);
+  expect(proof.stdout).toContain("bookmarks: Success (2 items,");
+  expect(proof.stdout).toContain(`logos: Success (${testLimit} items,`);
+  const byUrl = new Map(proof.bookmarks.map(({ id, url }) => [url, id]));
+  expect([...byUrl.keys()].toSorted()).toEqual([
+    "https://harbor.example/",
+    "https://orchard.example/",
+  ]);
+  expect(proof.bookmarks.map(({ id }) => id)).toEqual(["smoke-harbor", "smoke-orchard"]);
+  // Both samples are eligible, so the limit alone decides how many rows gain new enrichment.
+  const enriched = proof.bookmarks.filter(({ og_title }) => og_title !== null);
+  expect(enriched).toHaveLength(testLimit);
+  for (const { id, og_title } of enriched) expect(og_title).toBe(`OpenGraph ${id}`);
+  expect(proof.tagLinks).toEqual(
+    [
+      { bookmark_id: byUrl.get("https://harbor.example/"), tag_slug: "harbor" },
+      { bookmark_id: byUrl.get("https://orchard.example/"), tag_slug: "orchard" },
+    ].toSorted((left, right) => (left.bookmark_id ?? "").localeCompare(right.bookmark_id ?? "")),
+  );
+  expect(proof.tagIndex).toEqual([
+    { tag_slug: "harbor", count: 1 },
+    { tag_slug: "orchard", count: 1 },
+  ]);
+  expect(proof.logosBefore).toEqual([]);
+  expect(proof.logosAfter).toHaveLength(testLimit);
+  expect(proof.logoBytes).toEqual(Array.from({ length: testLimit }, () => smokeLogoPng));
+  return proof.stderr;
+}
 
-  it(
-    `should execute successfully in ${displayMode} mode`,
-    () => {
-      console.log(`[Smoke Test] Executing script in ${displayMode} mode: ${UPDATE_DATA_COMMAND}`);
-      console.log(`[Smoke Test] S3_TEST_MODE: ${testMode}`);
+const smokeCases =
+  schedulerSmokeMode() === "DRY"
+    ? [{ name: "starts without live settings and exits before any updates", check: assertDryRun }]
+    : ([1, 2] as const).map((limit) => ({
+        name: `persists the authenticated bookmark list and writes ${limit} ${limit === 1 ? "logo" : "logos"} through the CLI`,
+        check: () => assertNormalRun(limit),
+      }));
 
-      let stdout = "";
-      let stderr = "";
-      let exitCode = 0;
-
-      // Prepare environment
-      const envVars: NodeJS.ProcessEnv = {
-        ...process.env,
-        VERBOSE: "true",
-        S3_TEST_MODE: testMode,
-      };
-
-      // Configure based on test mode
-      if (testMode === "DRY" || !IS_S3_CONFIGURED) {
-        envVars.DRY_RUN = "true";
-        envVars.S3_BUCKET = envVars.S3_BUCKET || "test-bucket";
-      } else if (testMode === "NORMAL") {
-        // Tell the script to run in limited test mode
-        envVars.S3_TEST_LIMIT = "1";
-      }
-      // FULL mode runs without restrictions
-
-      try {
-        stdout = execSync(UPDATE_DATA_COMMAND, {
-          env: envVars,
-          encoding: "utf8",
-          stdio: ["inherit", "pipe", "pipe"],
-        });
-      } catch (error: any) {
-        exitCode = error.status || 1;
-        stdout = error.stdout || "";
-        stderr = error.stderr || "";
-      }
-
-      console.log("[Smoke Test] Script stdout:\n", stdout);
-      if (stderr) {
-        console.error("[Smoke Test] Script stderr:\n", stderr);
-      }
-
-      expect(exitCode).toBe(0);
-
-      // Basic expectations for all modes
-      expect(stdout).toContain("[DataFetchManager] CLI execution started. Args:");
-
-      // Mode-specific expectations
-      if (testMode === "DRY" || !IS_S3_CONFIGURED) {
-        const dryRunPattern = /DRY RUN mode - skipping all update processes/;
-        expect(dryRunPattern.test(stdout)).toBe(true);
-        // In DRY mode, script exits before completion message
-      } else {
-        expect(stdout).toContain("[DataFetchManager] All operations complete.");
-        expect(stdout).not.toContain("│ (index) │ Operation");
-        if (testMode === "NORMAL") {
-          // Should see limited processing messages
-          expect(stdout).toMatch(/Test mode: limiting .* to 1/);
-        }
-      }
-      // FULL mode has no special expectations beyond successful completion
+describe("Data updater CLI smoke", () => {
+  it.each(smokeCases)(
+    "$name",
+    async ({ check }) => {
+      expect(await check()).toBe("");
     },
-    testMode === "FULL" ? 180000 : 30000,
-  ); // Longer timeout for FULL mode
+    schedulerSmokeTimeoutMs,
+  );
 });
 
 describe("GitHub stats updater log severity", () => {

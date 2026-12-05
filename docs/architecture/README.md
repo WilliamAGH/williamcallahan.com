@@ -25,6 +25,9 @@ This document serves as the master index for all architectural documentation in 
 
 **Start here** to understand the structure and responsibilities of different parts of the application.
 
+[Testing configuration](../standards/testing.md#blog-render-gate) owns how Next route types are generated during verification without checkout dotenv files.
+The [scheduler smoke](../standards/testing.md#live-integration-tests-opt-in) checks the updater against disposable PostgreSQL and S3 storage without using deployment credentials.
+
 ## CRITICAL: TypeScript, Next.js & React Guidance
 
 This project enforces **100% strict TypeScript type safety** and adherence to modern Next.js and React best practices. All code must pass `pnpm run validate` before any commit. This is non-negotiable.
@@ -191,7 +194,7 @@ TerminalProvider is localized to the terminal subtree in `app/layout.tsx` for re
 | `state-theme-window-providers` | Provide centralized provider composition for application-wide state, including theme, terminal, and window management.                                     | [state-management.md](state-management.md)              | [Diagram](state-management.mmd)              |
 | `string-manipulation`          | Contain generic utilities for formatting and converting strings (e.g., `kebabCase`).                                                                       | [utils.md](utils.md)                                    |                                              |
 | `terminal`                     | Encompass components and utilities that manage the display, interaction, and state of the application's terminal interface.                                | [terminal.md](../features/terminal.md)                  | [Diagram](../features/terminal.mmd)          |
-| `testing-config`               | Configure Vitest mocks, jsdom, and type definitions plus the version-matched Playwright CI environment.                                                    | [testing.md](../standards/testing.md)                   | [Diagram](../standards/testing.mmd)          |
+| `testing-config`               | Configure Vitest checkout and environment isolation, opt-in live smoke checks, and version-matched Playwright CI.                                          | [testing.md](../standards/testing.md)                   | [Diagram](../standards/testing.mmd)          |
 
 ### Provider Localization Note
 

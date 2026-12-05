@@ -103,10 +103,11 @@ starts Next dev with the dependency-supported `--webpack` option and
 from making the gate unreliable. Installed-source evidence:
 `node_modules/next/dist/bin/next:114` defines the dev `--webpack` option and
 `node_modules/watchpack/lib/DirectoryWatcher.js:31-36` reads the polling environment
-variable. `test:e2e:blog` traps `next typegen` on every exit because Next dev rewrites
-tracked `next-env.d.ts` to its isolated development-types path; the exit handler
-regenerates the tracked declaration so a passing or failing browser run leaves the
-worktree hygienic.
+variable. `test:e2e:blog` runs `scripts/verify-next-types.mjs` on exit because Next dev
+rewrites tracked `next-env.d.ts` to its development-types path. The same script runs
+before `type-check`. It gives Next the project's config, routes, and dependencies
+in a temporary root without the checkout's dotenv files. Next still writes
+`.next/types` and `next-env.d.ts` to the checkout.
 
 Run the complete local browser-free gate with:
 
@@ -137,7 +138,7 @@ dependency boundary.
 
 - `config/vitest.config.ts` defines plugins, jsdom environment, and aliasing for Next.js internals.
 - `config/vitest/setup.ts` registers `@testing-library/jest-dom/vitest`, core DOM mocks, and console suppression.
-- `config/vitest/env-setup.ts` provides targeted environment mocks only when required by tests.
+- `config/vitest/env-setup.ts` installs synthetic database and S3 settings for tests.
 - `config/vitest/global-mocks.ts` provides global cache API stubs.
 
 ## Live Integration Tests (Opt-In)
@@ -145,6 +146,39 @@ dependency boundary.
 Some tests exercise real external services and are gated by environment variables with
 `describe.runIf(...)`. These tests must remain opt-in and should be run explicitly in
 controlled environments.
+
+The scheduler smoke defaults to `DRY`, including in CI. It starts the real updater under
+`NODE_ENV=test` with no service credentials and exits before doing any updates.
+It does not read the checkout's dotenv files or establish connectivity.
+
+For a write check, run `NORMAL` from the website checkout on a local Docker host
+with OpenSSL 3 available.
+Cache these fixture images before running; the test itself never pulls images or
+uses an inherited Docker context:
+
+```bash
+docker --host unix:///var/run/docker.sock pull docker.io/pgvector/pgvector:0.8.2-pg17-bookworm
+docker --host unix:///var/run/docker.sock pull docker.io/dxflrs/garage:v2.6.0
+S3_TEST_MODE=NORMAL pnpm run test __tests__/smoke/update-data.smoke.test.ts
+```
+
+Each case creates its own loopback-only PostgreSQL instance and Garage bucket, exports
+and applies the current Drizzle schema to the empty database, and removes its containers
+and storage afterward. Each container carries an expiry label, and every fixture start
+removes expired containers that an interrupted run left behind. Setup and the updater
+share a 180-second budget, so a case ends within its 210-second Vitest timeout. No parent database, S3, GitHub, or audiobook settings enter
+the child, and neither do inherited bookmark settings: the production updater uses the
+same names, so the child only ever reads a loopback HTTP server that holds its own bearer
+token and serves only the authorized synthetic bookmark-list request. The fixture always supplies favicon
+bytes without contacting external providers. Both the one-logo
+run and the two-logo control exercise `--bookmarks --logos --testLimit=N`, check both
+bookmarks and their tags in PostgreSQL, check that exactly N bookmarks gained OpenGraph
+enrichment from the fixture's offline pages, and read the newly stored logo bytes from S3.
+If fixture setup fails, the updater is not started.
+
+The read-only check against the real bookmark service is
+`pnpm run test __tests__/smoke/bookmarks-api.smoke.test.ts` with authorized settings.
+`FULL` is rejected; use the operational scheduler updater for an intentional full refresh.
 
 ## Mocking Patterns (Vitest)
 

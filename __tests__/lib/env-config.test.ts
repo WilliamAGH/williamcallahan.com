@@ -139,7 +139,10 @@ describe("Environment Variable Configuration", () => {
   });
 
   describe("Environment Loader", () => {
-    it("trims whitespace around keys when loading .env", async () => {
+    it.each([
+      { nodeEnv: "test", expected: undefined },
+      { nodeEnv: "development", expected: "trimmed-value" },
+    ])("loads local settings only outside tests ($nodeEnv)", async ({ nodeEnv, expected }) => {
       const fs = await import("node:fs");
       const path = await import("node:path");
       const { loadEnvironmentWithMultilineSupport } = await import("@/lib/utils/env-loader");
@@ -153,8 +156,9 @@ describe("Environment Variable Configuration", () => {
 
       try {
         process.chdir(tempDir);
+        vi.stubEnv("NODE_ENV", nodeEnv);
         loadEnvironmentWithMultilineSupport();
-        expect(process.env.TRIMMED_KEY).toBe("trimmed-value");
+        expect(process.env.TRIMMED_KEY).toBe(expected);
       } finally {
         process.chdir(originalCwd);
         fs.rmSync(tempDir, { recursive: true, force: true });

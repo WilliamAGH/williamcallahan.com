@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOOKMARKS_API_CONFIG } from "@/lib/constants";
 import {
@@ -8,6 +9,8 @@ import {
 import { normalizeBookmark, normalizeBookmarks } from "@/lib/bookmarks/normalize";
 import { normalizeBookmarkTag } from "@/lib/bookmarks/utils";
 import type { RawApiBookmark } from "@/types/schemas/bookmark";
+
+vi.mock("cheerio", () => createRequire(import.meta.url)("cheerio"));
 
 function makeRawBookmark(id: string, htmlContent: string | null): RawApiBookmark {
   return {
@@ -225,6 +228,7 @@ describe("Scraped content pipeline", () => {
     ["network", new TypeError("fetch failed")],
   ])("retries a transient %s fetch failure once", async (_kind, failure) => {
     vi.useFakeTimers();
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockRejectedValueOnce(failure)
@@ -243,6 +247,9 @@ describe("Scraped content pipeline", () => {
         makeRawBookmark("bookmark-retried", "<p>recovered</p>"),
       ]);
       expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        "[refreshBookmarksData] Retrying page (page=1 phase=fetch deadlineMs=10000 attempt=1)",
+      );
     } finally {
       vi.useRealTimers();
       fetchSpy.mockRestore();
@@ -269,10 +276,11 @@ describe("Scraped content pipeline", () => {
     },
   );
 
-  it("retains terminal page timeout context and cause without URL credentials or query", async () => {
+  it("reports retry and timeout context without retaining the transport error", async () => {
     vi.useFakeTimers();
     vi.stubEnv("BOOKMARKS_API_REQUEST_TIMEOUT_MS", "10000");
-    const failure = new DOMException("The operation timed out", "TimeoutError");
+    const marker = "synthetic-bookmark-transport-marker";
+    const failure = new DOMException(`The operation timed out: ${marker}`, "TimeoutError");
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(failure);
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
     const info = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -283,15 +291,75 @@ describe("Scraped content pipeline", () => {
     const error = await outcome;
     expect(error).toBeInstanceOf(Error);
     if (!(error instanceof Error)) throw new Error("Expected terminal page error");
-    // The shared retry boundary normalizes cross-realm DOMExceptions to Error.
-    expect(error.cause).toMatchObject({ message: failure.message });
-    expect(error.message).toContain("upstream=https://example.com/api/v1/bookmarks");
     expect(error.message).toContain("page=1 phase=fetch deadlineMs=10000 attempt=2");
-    expect(error.message).toContain("The operation timed out");
+    expect(error.message).toContain("request timed out");
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(warning.mock.calls[0]?.[0]).toContain("attempt=1");
-    for (const output of [error.message, ...info.mock.calls.flat(), ...warning.mock.calls.flat()]) {
-      if (typeof output === "string") expect(output).not.toMatch(/password|token=private|Bearer/);
+    expect(error.cause).toBeUndefined();
+    for (const output of [error.stack, ...info.mock.calls.flat(), ...warning.mock.calls.flat()]) {
+      expect(String(output)).not.toMatch(/password|token=private|Bearer|example\.com|api\/v1/);
+      expect(String(output)).not.toContain(marker);
+    }
+  });
+
+  it.each([true, false])(
+    "keeps body-read diagnostics safe after headers (timeout: %s)",
+    async (timesOut) => {
+      const marker = "synthetic-private-response-stream";
+      const deadline = new AbortController();
+      vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (timesOut) deadline.abort(new DOMException(marker, "TimeoutError"));
+            controller.error(new TypeError(marker));
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(stream));
+
+      const error = await fetchAllPagesFromApi(createBookmarksApiContext()).catch(
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(Error);
+      if (!(error instanceof Error)) throw new Error("Expected terminal page error");
+      expect(error.message).toContain("phase=response-body");
+      expect(error.message).toContain(timesOut ? "request timed out" : "body read failed");
+      expect(error.stack).not.toContain(marker);
+      expect(error.cause).toBeUndefined();
+    },
+  );
+
+  it.each([
+    { status: 401, phase: "http", visible: "failed with status 401" },
+    { status: 200, phase: "response-json", visible: "invalid JSON" },
+  ])("reports $phase without exposing upstream diagnostics", async ({ status, phase, visible }) => {
+    const marker = "synthetic-bookmark-bearer-marker";
+    const context = createBookmarksApiContext();
+    context.requestHeaders.Authorization = `Bearer ${marker}`;
+    const body = status === 401 ? `Authorization: Bearer ${marker}` : `{"bookmark":"${marker}"`;
+    const response = new Response(body, { status, statusText: marker });
+    const readText = vi.spyOn(response, "text");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response);
+    const info = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const error: unknown = await fetchAllPagesFromApi(context).catch((reason: unknown) => reason);
+    if (!(error instanceof Error)) throw new Error("Expected terminal page error");
+    expect(error.message).toContain(`page=1 phase=${phase}`);
+    expect(error.message).toContain(visible);
+    expect(error.cause).toBeUndefined();
+    expect(readText).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    for (const output of [
+      error.stack,
+      ...info.mock.calls.flat(),
+      ...warning.mock.calls.flat(),
+      ...stderr.mock.calls.flat(),
+    ]) {
+      expect(String(output)).not.toContain(marker);
     }
   });
 
