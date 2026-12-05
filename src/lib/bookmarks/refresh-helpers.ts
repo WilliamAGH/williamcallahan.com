@@ -114,10 +114,8 @@ export async function handleTestEnvironment(): Promise<UnifiedBookmark[] | null>
 
 /** Fetches all pages from the bookmarks API with pagination. */
 export async function fetchAllPagesFromApi(ctx: BookmarksApiContext): Promise<RawApiBookmark[]> {
-  const apiUrl = new URL(ctx.apiUrl);
-  const upstream = `${apiUrl.origin}${apiUrl.pathname}`;
   const deadlineMs = BOOKMARKS_API_CONFIG.REQUEST_TIMEOUT_MS;
-  console.log(`[refreshBookmarksData] Fetching all bookmarks from API: ${upstream}`);
+  console.log("[refreshBookmarksData] Fetching all bookmarks from API");
   const allRawBookmarks: RawApiBookmark[] = [];
   let cursor: string | null = null;
   let pageCount = 0;
@@ -127,66 +125,78 @@ export async function fetchAllPagesFromApi(ctx: BookmarksApiContext): Promise<Ra
     const pageUrl = cursor
       ? `${ctx.apiUrl}?cursor=${encodeURIComponent(cursor)}&includeContent=true`
       : `${ctx.apiUrl}?includeContent=true`;
-    console.log(`[refreshBookmarksData] Fetching page ${pageCount}: ${upstream}`);
     let attempt = 0;
-    let phase = "fetch";
-    const pageContext = () =>
-      `upstream=${upstream} page=${pageCount} phase=${phase} deadlineMs=${deadlineMs} attempt=${attempt}`;
+    let timedOut = false;
+    const pageContext = (phase: string) =>
+      `page=${pageCount} phase=${phase} deadlineMs=${deadlineMs} attempt=${attempt}`;
+    const pageFailure = (phase: string, detail: string) =>
+      new Error(`[refreshBookmarksData] Page request failed (${pageContext(phase)}): ${detail}`);
 
+    let pageResponse: Response;
     try {
-      const pageResponse = await retryWithThrow(
-        () => {
+      pageResponse = await retryWithThrow(
+        async () => {
           attempt += 1;
-          return fetch(pageUrl, {
-            method: "GET",
-            headers: ctx.requestHeaders,
-            signal: AbortSignal.timeout(deadlineMs),
-            redirect: "follow",
-          });
+          const signal = AbortSignal.timeout(deadlineMs);
+          try {
+            return await fetch(pageUrl, {
+              method: "GET",
+              headers: ctx.requestHeaders,
+              signal,
+              redirect: "follow",
+            });
+          } catch (error) {
+            timedOut =
+              signal.aborted ||
+              (typeof error === "object" &&
+                error !== null &&
+                Reflect.get(error, "name") === "TimeoutError");
+            throw error;
+          }
         },
         {
           maxRetries: 1,
           baseDelay: 1_000,
           maxBackoff: 1_000,
           isRetryable: isTransientPageFetchFailure,
-          onRetry: (error) =>
-            console.warn(`[refreshBookmarksData] Retrying page (${pageContext()})`, error),
+          onRetry: () =>
+            console.warn(`[refreshBookmarksData] Retrying page (${pageContext("fetch")})`),
         },
       );
-
-      phase = "response-body";
-      if (!pageResponse.ok) {
-        const responseText = await pageResponse.text();
-        throw new Error(
-          `API request to ${upstream} failed with status ${pageResponse.status}: ${responseText}`,
-        );
-      }
-
-      const raw: unknown = await pageResponse.json();
-      phase = "response-validation";
-      const parsed = bookmarksApiResponseSchema.safeParse(raw);
-      if (!parsed.success) {
-        console.error(
-          "[refreshBookmarksData] Invalid API response shape:",
-          parsed.error.issues
-            .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-            .join("; "),
-        );
-        throw new Error("Invalid bookmarks API response shape");
-      }
-
-      const apiResponse: ApiResponse = parsed.data;
-      console.log(
-        `[refreshBookmarksData] Retrieved ${apiResponse.bookmarks.length} bookmarks from page ${pageCount}.`,
-      );
-      allRawBookmarks.push(...apiResponse.bookmarks);
-      cursor = apiResponse.nextCursor;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`[refreshBookmarksData] Page request failed (${pageContext()}): ${message}`, {
-        cause: error,
-      });
+    } catch {
+      throw pageFailure("fetch", timedOut ? "request timed out" : "transport error");
     }
+
+    if (!pageResponse.ok) {
+      // Release the response without reading untrusted diagnostics into an exception.
+      void pageResponse.body?.cancel().catch(() => {
+        console.warn(
+          `[refreshBookmarksData] Could not discard response (${pageContext("http")}, status=${pageResponse.status})`,
+        );
+      });
+      throw pageFailure("http", `failed with status ${pageResponse.status}`);
+    }
+
+    let raw: unknown;
+    try {
+      raw = await pageResponse.json();
+    } catch {
+      throw pageFailure("response-json", `invalid JSON (status=${pageResponse.status})`);
+    }
+    const parsed = bookmarksApiResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw pageFailure(
+        "response-validation",
+        `Invalid bookmarks API response shape (status=${pageResponse.status})`,
+      );
+    }
+
+    const apiResponse: ApiResponse = parsed.data;
+    console.log(
+      `[refreshBookmarksData] Retrieved ${apiResponse.bookmarks.length} bookmarks from page ${pageCount}.`,
+    );
+    allRawBookmarks.push(...apiResponse.bookmarks);
+    cursor = apiResponse.nextCursor;
   } while (cursor);
 
   console.log(
