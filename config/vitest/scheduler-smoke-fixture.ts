@@ -107,17 +107,37 @@ export async function withSchedulerSmokeFixture<Proof>(
     }
     return result.stdout.trim();
   };
-  const containers: string[] = [];
-  const create = (args: string[], env: Partial<NodeJS.ProcessEnv>) => {
-    const container = containerIdSchema.parse(checked("container creation", docker(args, env)));
-    containers.push(container);
-    return container;
+  // Cleanup selects this label, not the printed ID, so a create whose ID was lost is still removed.
+  const runLabel = `williamcallahan.scheduler-smoke=${runId}`;
+  const create = (args: string[], env: Partial<NodeJS.ProcessEnv>) =>
+    containerIdSchema.parse(
+      checked("container creation", docker(["create", "--label", runLabel, ...args], env)),
+    );
+  const removeContainers = (): string | undefined => {
+    try {
+      const listed = checked(
+        `container listing (${runId})`,
+        docker(["ps", "--all", "--quiet", "--no-trunc", "--filter", `label=${runLabel}`]),
+      );
+      const containers = listed.split("\n").filter(Boolean);
+      if (containers.length > 0) {
+        checked(
+          `container removal (${runId})`,
+          docker(["rm", "--force", "--volumes", ...containers]),
+        );
+      }
+      return undefined;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : `Disposable scheduler smoke cleanup failed (${runId}).`;
+    }
   };
   const publishedPort = (container: string, port: number) =>
     loopbackPortSchema.parse(checked("port mapping", docker(["port", container, `${port}/tcp`])));
 
   let s3: S3Client | undefined;
-  let safeFailure: string;
+  let outcome: { proof: Proof } | { failure: string } | undefined;
   try {
     const pgKey = join(scratch, "smoke.key");
     const pgCertificate = join(scratch, "smoke.crt");
@@ -151,7 +171,6 @@ export async function withSchedulerSmokeFixture<Proof>(
     });
     const pg = create(
       [
-        "create",
         "--pull=never",
         "--name",
         `${runId}-db`,
@@ -180,7 +199,6 @@ export async function withSchedulerSmokeFixture<Proof>(
     const bucket = runId;
     const garage = create(
       [
-        "create",
         "--pull=never",
         "--name",
         `${runId}-s3`,
@@ -290,7 +308,12 @@ export async function withSchedulerSmokeFixture<Proof>(
         ) {
           return false;
         }
-        if (error instanceof Error && "code" in error && error.code === "ECONNREFUSED")
+        // Docker's loopback proxy can accept and then reset a connection before Garage listens.
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          ["ECONNREFUSED", "ECONNRESET"].includes(String(error.code))
+        )
           return false;
         throw error;
       }
@@ -366,55 +389,58 @@ export async function withSchedulerSmokeFixture<Proof>(
           };
         },
       });
-    if (externalBookmarkSource) return await serve(externalBookmarkSource);
-
-    const listId = "scheduler-smoke";
-    const source = createServer((request, response) => {
-      if (
-        request.method !== "GET" ||
-        request.url !== `/api/v1/lists/${listId}/bookmarks?includeContent=true`
-      ) {
-        response.writeHead(404).end();
-      } else if (request.headers.authorization !== `Bearer ${bookmarkToken}`) {
-        response.writeHead(401).end();
-      } else {
-        response
-          .writeHead(200, { "Content-Type": "application/json" })
-          .end(JSON.stringify(smokeBookmarks));
-      }
-    });
-    try {
-      source.listen(0, "127.0.0.1");
-      await once(source, "listening");
-      const address = source.address();
-      if (!address || typeof address === "string") throw new Error("No bookmark fixture TCP port.");
-      return await serve({
-        BOOKMARKS_API_URL: `http://127.0.0.1:${address.port}/api/v1`,
-        BOOKMARKS_LIST_ID: listId,
-        BOOKMARK_BEARER_TOKEN: bookmarkToken,
+    if (externalBookmarkSource) {
+      outcome = { proof: await serve(externalBookmarkSource) };
+    } else {
+      const listId = "scheduler-smoke";
+      const source = createServer((request, response) => {
+        if (
+          request.method !== "GET" ||
+          request.url !== `/api/v1/lists/${listId}/bookmarks?includeContent=true`
+        ) {
+          response.writeHead(404).end();
+        } else if (request.headers.authorization !== `Bearer ${bookmarkToken}`) {
+          response.writeHead(401).end();
+        } else {
+          response
+            .writeHead(200, { "Content-Type": "application/json" })
+            .end(JSON.stringify(smokeBookmarks));
+        }
       });
-    } finally {
-      if (source.listening)
-        await new Promise<void>((resolve, reject) =>
-          source.close((error) => (error ? reject(error) : resolve())),
-        );
+      try {
+        source.listen(0, "127.0.0.1");
+        await once(source, "listening");
+        const address = source.address();
+        if (!address || typeof address === "string")
+          throw new Error("No bookmark fixture TCP port.");
+        outcome = {
+          proof: await serve({
+            BOOKMARKS_API_URL: `http://127.0.0.1:${address.port}/api/v1`,
+            BOOKMARKS_LIST_ID: listId,
+            BOOKMARK_BEARER_TOKEN: bookmarkToken,
+          }),
+        };
+      } finally {
+        if (source.listening)
+          await new Promise<void>((resolve, reject) =>
+            source.close((error) => (error ? reject(error) : resolve())),
+          );
+      }
     }
   } catch (error) {
-    safeFailure = redact(
-      error instanceof Error ? error.message : "Disposable scheduler smoke failed.",
-    );
-  } finally {
-    s3?.destroy();
-    try {
-      if (containers.length > 0)
-        checked(
-          `container removal (${runId})`,
-          docker(["rm", "--force", "--volumes", ...containers]),
-        );
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
+    outcome = {
+      failure: redact(
+        error instanceof Error ? error.message : "Disposable scheduler smoke failed.",
+      ),
+    };
   }
-  // Only the sanitized message crosses the fixture boundary.
-  throw new Error(safeFailure);
+  s3?.destroy();
+  const cleanupFailure = removeContainers();
+  rmSync(scratch, { recursive: true, force: true });
+  if (outcome && "proof" in outcome && !cleanupFailure) return outcome.proof;
+  // Only sanitized messages cross the fixture boundary; cleanup never hides the setup failure.
+  const failures = [outcome && "failure" in outcome ? outcome.failure : undefined, cleanupFailure];
+  throw new Error(
+    redact(failures.filter(Boolean).join("\n")) || "Disposable scheduler smoke failed.",
+  );
 }
