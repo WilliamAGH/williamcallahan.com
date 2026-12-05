@@ -41,9 +41,7 @@ async function assertNormalRun(testLimit: 1 | 2) {
     "https://harbor.example/",
     "https://orchard.example/",
   ]);
-  if (!proof.usesExternalBookmarks) {
-    expect(proof.bookmarks.map(({ id }) => id)).toEqual(["smoke-harbor", "smoke-orchard"]);
-  }
+  expect(proof.bookmarks.map(({ id }) => id)).toEqual(["smoke-harbor", "smoke-orchard"]);
   expect(proof.tagLinks).toEqual(
     [
       { bookmark_id: byUrl.get("https://harbor.example/"), tag_slug: "harbor" },

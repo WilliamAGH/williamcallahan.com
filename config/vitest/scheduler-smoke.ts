@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import type { z } from "zod/v4";
 import { DATA_UPDATER_FLAGS } from "../../src/lib/constants/cli-flags";
 import { bookmarkApiEnvSchema, schedulerSmokeModeSchema } from "../../src/types/schemas/env";
 
@@ -27,39 +26,20 @@ const strippedKeys = [
   "GITHUB_TOKEN",
 ];
 
-type BookmarkSource = z.infer<typeof bookmarkApiEnvSchema>;
-let schedulerSmokeSelection:
-  | { requestedMode: string; bookmarkSource?: BookmarkSource; invalidBookmarkSource: boolean }
-  | undefined;
+// The production updater reads the same bookmark settings, so NORMAL never takes them from
+// the caller: the fixture's loopback list is the only source the child can authenticate to.
+let schedulerSmokeSelection: { requestedMode: string } | undefined;
 
 export function isolateSchedulerSmokeInputs(testPath: string | undefined): void {
   const requestedMode = process.env.S3_TEST_MODE ?? "DRY";
   delete process.env.S3_TEST_MODE;
   const isSchedulerSmoke = testPath === schedulerSmokeFile;
   const standaloneBookmarkRead = testPath === bookmarksApiSmokeFile && requestedMode === "DRY";
-  const hasExternalBookmarkSource =
-    isSchedulerSmoke &&
-    requestedMode === "NORMAL" &&
-    Object.keys(bookmarkApiEnvSchema.shape).some((key) => process.env[key] !== undefined);
-  const externalBookmarkSource = hasExternalBookmarkSource
-    ? bookmarkApiEnvSchema.safeParse(process.env)
-    : undefined;
-  const validatedSource =
-    externalBookmarkSource?.success &&
-    new URL(externalBookmarkSource.data.BOOKMARKS_API_URL).protocol === "https:"
-      ? externalBookmarkSource.data
-      : undefined;
   for (const key of strippedKeys) {
     if (standaloneBookmarkRead && Object.hasOwn(bookmarkApiEnvSchema.shape, key)) continue;
     delete process.env[key];
   }
-  schedulerSmokeSelection = isSchedulerSmoke
-    ? {
-        requestedMode,
-        ...(validatedSource ? { bookmarkSource: validatedSource } : {}),
-        invalidBookmarkSource: hasExternalBookmarkSource && !validatedSource,
-      }
-    : undefined;
+  schedulerSmokeSelection = isSchedulerSmoke ? { requestedMode } : undefined;
 }
 
 export function schedulerSmokeMode() {
@@ -75,11 +55,6 @@ export function schedulerSmokeMode() {
       );
     }
     throw new Error("S3_TEST_MODE must be DRY or NORMAL.");
-  }
-  if (schedulerSmokeSelection.invalidBookmarkSource) {
-    throw new Error(
-      "A real scheduler smoke source requires an HTTPS bookmark URL, list ID, and bearer token.",
-    );
   }
   return parsed.data;
 }
@@ -119,8 +94,7 @@ export async function runNormalSchedulerSmoke(testLimit: 1 | 2) {
   if (schedulerSmokeMode() !== "NORMAL")
     throw new Error("Select NORMAL for a scheduler write smoke.");
   const { withSchedulerSmokeFixture } = await import("./scheduler-smoke-fixture");
-  const externalSource = schedulerSmokeSelection?.bookmarkSource;
-  return withSchedulerSmokeFixture(checkout, externalSource, async (fixture) => {
+  return withSchedulerSmokeFixture(checkout, async (fixture) => {
     const logosBefore = await fixture.listLogos();
     const child = await runChild(
       [
@@ -140,7 +114,6 @@ export async function runNormalSchedulerSmoke(testLimit: 1 | 2) {
     return {
       ...child,
       ...fixture.readBookmarks(),
-      usesExternalBookmarks: externalSource !== undefined,
       logosBefore,
       logosAfter,
       logoBytes: await Promise.all(logosAfter.map((key) => fixture.readLogo(key))),

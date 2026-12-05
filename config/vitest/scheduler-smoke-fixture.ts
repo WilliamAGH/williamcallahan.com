@@ -50,7 +50,6 @@ async function awaitReady(
 
 export async function withSchedulerSmokeFixture<Proof>(
   checkout: string,
-  externalBookmarkSource: BookmarkSource | undefined,
   exerciseUpdater: (fixture: {
     env: Partial<NodeJS.ProcessEnv>;
     redact: (text: string) => string;
@@ -71,14 +70,10 @@ export async function withSchedulerSmokeFixture<Proof>(
   const rpcSecret = randomBytes(32).toString("hex");
   const bookmarkToken = randomBytes(24).toString("hex");
   const redact = (text: string) =>
-    [
-      password,
-      accessKeyId,
-      secretAccessKey,
-      rpcSecret,
-      bookmarkToken,
-      ...(externalBookmarkSource ? [externalBookmarkSource.BOOKMARK_BEARER_TOKEN] : []),
-    ].reduce((scrubbed, secret) => scrubbed.replaceAll(secret, "[redacted]"), text);
+    [password, accessKeyId, secretAccessKey, rpcSecret, bookmarkToken].reduce(
+      (scrubbed, secret) => scrubbed.replaceAll(secret, "[redacted]"),
+      text,
+    );
 
   // Neither the inherited Docker context/config nor the parent app environment may select a target.
   const localEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH, NODE_ENV: "test" };
@@ -389,43 +384,38 @@ export async function withSchedulerSmokeFixture<Proof>(
           };
         },
       });
-    if (externalBookmarkSource) {
-      outcome = { proof: await serve(externalBookmarkSource) };
-    } else {
-      const listId = "scheduler-smoke";
-      const source = createServer((request, response) => {
-        if (
-          request.method !== "GET" ||
-          request.url !== `/api/v1/lists/${listId}/bookmarks?includeContent=true`
-        ) {
-          response.writeHead(404).end();
-        } else if (request.headers.authorization !== `Bearer ${bookmarkToken}`) {
-          response.writeHead(401).end();
-        } else {
-          response
-            .writeHead(200, { "Content-Type": "application/json" })
-            .end(JSON.stringify(smokeBookmarks));
-        }
-      });
-      try {
-        source.listen(0, "127.0.0.1");
-        await once(source, "listening");
-        const address = source.address();
-        if (!address || typeof address === "string")
-          throw new Error("No bookmark fixture TCP port.");
-        outcome = {
-          proof: await serve({
-            BOOKMARKS_API_URL: `http://127.0.0.1:${address.port}/api/v1`,
-            BOOKMARKS_LIST_ID: listId,
-            BOOKMARK_BEARER_TOKEN: bookmarkToken,
-          }),
-        };
-      } finally {
-        if (source.listening)
-          await new Promise<void>((resolve, reject) =>
-            source.close((error) => (error ? reject(error) : resolve())),
-          );
+    const listId = "scheduler-smoke";
+    const source = createServer((request, response) => {
+      if (
+        request.method !== "GET" ||
+        request.url !== `/api/v1/lists/${listId}/bookmarks?includeContent=true`
+      ) {
+        response.writeHead(404).end();
+      } else if (request.headers.authorization !== `Bearer ${bookmarkToken}`) {
+        response.writeHead(401).end();
+      } else {
+        response
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify(smokeBookmarks));
       }
+    });
+    try {
+      source.listen(0, "127.0.0.1");
+      await once(source, "listening");
+      const address = source.address();
+      if (!address || typeof address === "string") throw new Error("No bookmark fixture TCP port.");
+      outcome = {
+        proof: await serve({
+          BOOKMARKS_API_URL: `http://127.0.0.1:${address.port}/api/v1`,
+          BOOKMARKS_LIST_ID: listId,
+          BOOKMARK_BEARER_TOKEN: bookmarkToken,
+        }),
+      };
+    } finally {
+      if (source.listening)
+        await new Promise<void>((resolve, reject) =>
+          source.close((error) => (error ? reject(error) : resolve())),
+        );
     }
   } catch (error) {
     outcome = {

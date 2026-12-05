@@ -37,10 +37,31 @@ it("discards inherited write targets and upstream credentials even in NORMAL", (
   for (const key of Object.keys(inherited)) expect(process.env[key]).toBeUndefined();
 });
 
-it("refuses an incomplete dedicated bookmark source before launching", () => {
-  vi.stubEnv("BOOKMARKS_API_URL", "https://bookmarks.example.test/api/v1");
-  selectMode("NORMAL");
-  expect(schedulerSmokeMode).toThrow("requires an HTTPS bookmark URL, list ID, and bearer token");
+it("never hands inherited bookmark settings to the NORMAL fixture or child", async () => {
+  const inherited = {
+    BOOKMARKS_API_URL: "https://bookmarks.example.test/api/v1",
+    BOOKMARKS_LIST_ID: "inherited-list",
+    BOOKMARK_BEARER_TOKEN: "inherited-bookmark-token",
+  };
+  for (const [key, setting] of Object.entries(inherited)) vi.stubEnv(key, setting);
+  const handedToFixture = vi.fn<(...args: unknown[]) => never>(() => {
+    throw new Error("stop before Docker");
+  });
+  vi.resetModules();
+  vi.doMock("../../config/vitest/scheduler-smoke-fixture", () => ({
+    withSchedulerSmokeFixture: handedToFixture,
+  }));
+  try {
+    const launcher = await import("../../config/vitest/scheduler-smoke");
+    vi.stubEnv("S3_TEST_MODE", "NORMAL");
+    launcher.isolateSchedulerSmokeInputs(schedulerSmokePath);
+    await expect(launcher.runNormalSchedulerSmoke(1)).rejects.toThrow("stop before Docker");
+  } finally {
+    vi.doUnmock("../../config/vitest/scheduler-smoke-fixture");
+  }
+
+  const handoff = JSON.stringify(handedToFixture.mock.calls);
+  for (const setting of Object.values(inherited)) expect(handoff).not.toContain(setting);
 });
 
 it("refuses to launch the updater when a storage fixture prerequisite is unavailable", async () => {

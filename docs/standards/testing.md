@@ -165,19 +165,15 @@ S3_TEST_MODE=NORMAL pnpm run test __tests__/smoke/update-data.smoke.test.ts
 Each case creates its own loopback-only PostgreSQL instance and Garage bucket, exports
 and applies the current Drizzle schema to the empty database, and removes its containers
 and storage afterward. No parent database, S3, GitHub, or audiobook settings enter
-the child. By default a loopback HTTP server holds its own bearer token and serves
-only the authorized synthetic bookmark-list request. The fixture always supplies favicon
+the child, and neither do inherited bookmark settings: the production updater uses the
+same names, so the child only ever reads a loopback HTTP server that holds its own bearer
+token and serves only the authorized synthetic bookmark-list request. The fixture always supplies favicon
 bytes without contacting external providers. Both the one-logo
 run and the two-logo control exercise `--bookmarks --logos --testLimit=N`, check both
 bookmarks and their tags in PostgreSQL, and read the newly stored logo bytes from S3.
 If fixture setup fails, the updater is not started.
 
-To use a real dedicated list instead of the loopback bookmark server, inject
-`BOOKMARKS_API_URL` (HTTPS), `BOOKMARKS_LIST_ID`, and `BOOKMARK_BEARER_TOKEN` into
-that same `NORMAL` invocation. The list must contain only `https://harbor.example/`
-tagged `harbor` and `https://orchard.example/` tagged `orchard`. The updater may
-only make GET requests to that list; storage remains disposable. For a separate
-read-only service check without a storage fixture, use
+The read-only check against the real bookmark service is
 `pnpm run test __tests__/smoke/bookmarks-api.smoke.test.ts` with authorized settings.
 `FULL` is rejected; use the operational scheduler updater for an intentional full refresh.
 
