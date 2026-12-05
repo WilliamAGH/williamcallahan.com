@@ -75,12 +75,10 @@ async function launchOnStubFixture(remainingMs: number) {
   vi.resetModules();
   vi.doMock("../../config/vitest/scheduler-smoke-fixture", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../../config/vitest/scheduler-smoke-fixture")>()),
-    withSchedulerSmokeFixture: async (
-      checkout: string,
-      exerciseUpdater: (fixture: SmokeFixture) => Promise<unknown>,
-    ) => {
-      handedToFixture.push(checkout);
-      return exerciseUpdater(stub);
+    // Every argument is recorded, so any value the launcher hands the fixture is checked.
+    withSchedulerSmokeFixture: async (...args: Parameters<typeof withSchedulerSmokeFixture>) => {
+      handedToFixture.push(args);
+      return args[1](stub);
     },
   }));
   const { execPath } = process;
