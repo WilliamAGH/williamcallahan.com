@@ -10,6 +10,7 @@ import { fetchWithTimeout } from "@/lib/utils/http-client";
 import { createMonitoredStream } from "@/lib/utils/stream-utils";
 
 const LOGO_FETCH_TIMEOUT_MS = 15_000;
+const HTTP_OK = 200;
 
 /** Both local logo routes must return bytes: Next's internal optimizer does not follow redirects. */
 export async function createLogoImageResponse(url: string, domain: string): Promise<NextResponse> {
@@ -25,7 +26,7 @@ export async function createLogoImageResponse(url: string, domain: string): Prom
       followRedirects: false,
     });
     const contentType = upstream.headers.get("content-type");
-    if (upstream.status !== 200 || !upstream.body || !contentType?.startsWith("image/")) {
+    if (upstream.status !== HTTP_OK || !upstream.body || !contentType?.startsWith("image/")) {
       await upstream.body?.cancel();
       logger.warn(`[Logo API] Invalid CDN image response for ${domain}: ${upstream.status}`);
       return new NextResponse(null, { status: 502, headers: NO_STORE_HEADERS });

@@ -12,11 +12,13 @@ import { transformSearchResultToTerminalResult } from "@/lib/utils/search-helper
 import { aiChat } from "@/lib/ai/openai-compatible/browser-client";
 import { isSectionKey, sections, terminalNavigationHelp } from "./sections";
 
+const HTTP_RATE_LIMITED = 429;
+
 async function fetchSearchResults(path: string, signal?: AbortSignal): Promise<SelectionEntry[]> {
   const response = await fetch(path, { signal });
   if (!response.ok) {
     throw new Error(
-      response.status === 429
+      response.status === HTTP_RATE_LIMITED
         ? "Too many searches in the last minute. Wait a moment and try again."
         : `Search API returned ${response.status}`,
     );

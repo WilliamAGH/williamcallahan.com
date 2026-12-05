@@ -11,6 +11,12 @@
 const HTTP_ACCEPTED = 202;
 const HTTP_NO_CONTENT = 204;
 const HTTP_FORBIDDEN = 403;
+/** Upper bound on discovery requests so contributor lookups cannot exhaust the upstream quota. */
+const MAX_DISCOVERY_REQUESTS = 64;
+/** A contribution window listing this many repositories may be truncated, so it is split in half. */
+const MAX_REPOSITORIES_PER_WINDOW = 100;
+/** Repository histories this large are not counted by the commit-count query. */
+const COMMIT_COUNT_UNAVAILABLE_AT = 10_000;
 
 import { createGitHubGraphQLClient, GraphQLError } from "@/lib/utils/graphql-client";
 import { fetchWithTimeout } from "@/lib/utils/http-client";
@@ -224,7 +230,7 @@ export async function fetchContributedRepositories(
   while (windows.length > 0) {
     signal?.throwIfAborted();
     // Bound discovery's share of the upstream quota. Exhaustion is incomplete, never empty.
-    if (requests >= 64) {
+    if (requests >= MAX_DISCOVERY_REQUESTS) {
       dataComplete = false;
       break;
     }
@@ -264,7 +270,7 @@ export async function fetchContributedRepositories(
       if (collection.hasAnyRestrictedContributions) dataComplete = false;
       if (identities.size !== collection.totalRepositoriesWithContributedCommits) {
         const days = (window.until - window.from) / dayMs;
-        if (identities.size >= 100 && days > 1) {
+        if (identities.size >= MAX_REPOSITORIES_PER_WINDOW && days > 1) {
           const middle = window.from + Math.floor(days / 2) * dayMs;
           windows.push({ from: window.from, until: middle }, { from: middle, until: window.until });
         } else {
@@ -434,7 +440,8 @@ export async function fetchContributorStats(
       if (commitCount === undefined) {
         throw new Error("LOC statistics unavailable: repository history is inaccessible.");
       }
-      if (commitCount >= 10000) throw new GitHubContributorStatsUnavailableError();
+      if (commitCount >= COMMIT_COUNT_UNAVAILABLE_AT)
+        throw new GitHubContributorStatsUnavailableError();
     }
     return result.data;
   }

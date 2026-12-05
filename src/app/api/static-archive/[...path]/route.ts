@@ -18,6 +18,8 @@ import logger from "@/lib/utils/logger";
 
 // A stylesheet holds the page's first paint, so the archive gets one short total deadline.
 const ARCHIVE_FETCH_TIMEOUT_MS = 10_000;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
 // The same header Next sends on a missing `/_next/static` file.
 const NO_STORE_CACHE_CONTROL = "private, no-cache, no-store, max-age=0, must-revalidate";
 // Next serves `/_next/static` with this header; an archived asset keeps its hashed name.
@@ -59,7 +61,7 @@ export async function GET(
   }
 
   // The bucket answers 403 or 404 for an absent key.
-  if (upstream.status === 403 || upstream.status === 404) {
+  if (upstream.status === HTTP_FORBIDDEN || upstream.status === HTTP_NOT_FOUND) {
     await upstream.body?.cancel();
     return uncacheableResponse(404, "Not Found");
   }
