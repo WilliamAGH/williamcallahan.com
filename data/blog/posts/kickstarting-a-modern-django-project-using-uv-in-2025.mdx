@@ -32,16 +32,13 @@ coverImage: "/images/posts/django-cover-image.png"
       <strong>Modern Template</strong>: Using pre-built templates for a responsive UI/UX.
     </li>
     <li>
-      <strong>Core Admin Functionality</strong>: Implementing user authentication, admin panel, and
-      core product models.
+      <strong>Core Admin Functionality</strong>: Implementing user authentication, admin panel, and core product models.
     </li>
     <li>
-      <strong>SQL Database Integration (PostgreSQL/MySQL)</strong>: Connecting Django to a
-      relational database.
+      <strong>SQL Database Integration (PostgreSQL/MySQL)</strong>: Connecting Django to a relational database.
     </li>
     <li>
-      <strong>IDE Tooling (VSCode/IntelliJ IDEA)</strong>: Optimizing development with extensions
-      and configurations.
+      <strong>IDE Tooling (VSCode/IntelliJ IDEA)</strong>: Optimizing development with extensions and configurations.
     </li>
     <li>
       <strong>Fast-Start Resources</strong>: Libraries and communities to accelerate development.
@@ -495,12 +492,8 @@ def hello_world(request):
 
 ```
 
-<div>
-  <strong>2. Create App URLs:</strong>
-</div>
-<div>
-  Create <code>my_first_app/urls.py</code>:
-</div>
+<div><strong>2. Create App URLs:</strong></div>
+<div>Create <code>my_first_app/urls.py</code>:</div>
 
 ```python
 from django.urls import path
@@ -532,124 +525,60 @@ urlpatterns = [
 <div className="py-[6px]">Now visit <code>http://127.0.0.1:8000/app/hello/</code> to see your view in action.</div>
 </CollapseDropdown>
 
-<CollapseDropdown summary="Key Django concepts">
-  <ul>
-    <li>
-      <div>
-        <strong>Apps for Features:</strong> Organize functionality into reusable, modular apps
-      </div>
-    </li>
-    <li>
-      <div>
-        <strong>MVT (Model-View-Template):</strong> Django's architecture pattern
-      </div>
-      <ul>
-        <li>
-          <div>Models - Define data structure and interact with database</div>
-        </li>
-        <li>
-          <div>Views - Handle logic and request/response flow</div>
-        </li>
-        <li>
-          <div>Templates - Present information to users (HTML)</div>
-        </li>
-      </ul>
-    </li>
-    <li>
-      <div>
-        <strong>URL Routing:</strong> Map web addresses to view functions
-      </div>
-    </li>
-    <li>
-      <div>
-        <strong>Admin Interface:</strong> Built-in data management UI
-      </div>
-    </li>
-    <li>
-      <div>
-        <strong>ORM:</strong> Object-Relational Mapper for database operations using Python
-      </div>
-    </li>
-  </ul>
+<CollapseDropdown summary='Key Django concepts'>
+<ul>
+  <li><div><strong>Apps for Features:</strong> Organize functionality into reusable, modular apps</div></li>
+  <li>
+    <div><strong>MVT (Model-View-Template):</strong> Django's architecture pattern</div>
+    <ul>
+      <li><div>Models - Define data structure and interact with database</div></li>
+      <li><div>Views - Handle logic and request/response flow</div></li>
+      <li><div>Templates - Present information to users (HTML)</div></li>
+    </ul>
+  </li>
+  <li><div><strong>URL Routing:</strong> Map web addresses to view functions</div></li>
+  <li><div><strong>Admin Interface:</strong> Built-in data management UI</div></li>
+  <li><div><strong>ORM:</strong> Object-Relational Mapper for database operations using Python</div></li>
+</ul>
 </CollapseDropdown>
 
 ## Part 3: Modern Project Templates
 
-<BackgroundInfo title="Benefits of Modern Templates">
-  These templates reduce boilerplate for common functionalities (auth, UI components, deployment
-  setup), so you can focus on your application logic.
+<BackgroundInfo title='Benefits of Modern Templates'>
+These templates reduce boilerplate for common functionalities (auth, UI components, deployment setup), so you can focus on your application logic.
 </BackgroundInfo>
 
-<CollapseDropdown summary="Popular modern template options">
-  <ul>
-    <li>
-      <strong>
-        <ExternalLink href="https://github.com/cookiecutter/cookiecutter-django">
-          Cookiecutter Django
-        </ExternalLink>
-      </strong>
-      :
-      <ul>
-        <li>
-          <strong>Pros:</strong> Highly configurable, production-ready (Docker, Celery), many best
-          practices.
-        </li>
-        <li>
-          <strong>Cons:</strong> Can be complex for beginners.
-        </li>
-      </ul>
-    </li>
-    <li>
-      <strong>
-        <ExternalLink href="https://www.saaspegasus.com/">SaaS Pegasus</ExternalLink>
-      </strong>
-      :
-      <ul>
-        <li>
-          <strong>Pros:</strong> For SaaS apps; includes subscriptions, teams, pre-built UI. Good
-          documentation.
-        </li>
-        <li>
-          <strong>Cons:</strong> Paid.
-        </li>
-      </ul>
-    </li>
-    <li>
-      <strong>
-        <ExternalLink href="https://github.com/wsvincent/lithium">Lithium</ExternalLink> (formerly
-        DjangoX)
-      </strong>
-      :
-      <ul>
-        <li>
-          <strong>Pros:</strong> Simpler starter; Bootstrap styling, user auth.
-        </li>
-        <li>
-          <strong>Cons:</strong> Fewer features.
-        </li>
-      </ul>
-    </li>
-    <li>
-      <strong>
-        <ExternalLink href="https://www.creative-tim.com/templates/django">
-          Creative Tim
-        </ExternalLink>{" "}
-        /{" "}
-        <ExternalLink href="https://djangopackages.org/grids/g/admin-styling/">
-          Django Packages admin themes
-        </ExternalLink>
-      </strong>
-      :
-      <ul>
-        <li>
-          <strong>Pros:</strong> Many themes.
-        </li>
-        <li>
-          <strong>Cons:</strong> Quality and Django integration vary.
-        </li>
-      </ul>
-    </li>
-  </ul>
+<CollapseDropdown summary='Popular modern template options'>
+<ul>
+  <li>
+    <strong><ExternalLink href="https://github.com/cookiecutter/cookiecutter-django">Cookiecutter Django</ExternalLink></strong>:
+    <ul>
+      <li><strong>Pros:</strong> Highly configurable, production-ready (Docker, Celery), many best practices.</li>
+      <li><strong>Cons:</strong> Can be complex for beginners.</li>
+    </ul>
+  </li>
+  <li>
+    <strong><ExternalLink href="https://www.saaspegasus.com/">SaaS Pegasus</ExternalLink></strong>:
+    <ul>
+      <li><strong>Pros:</strong> For SaaS apps; includes subscriptions, teams, pre-built UI. Good documentation.</li>
+      <li><strong>Cons:</strong> Paid.</li>
+    </ul>
+  </li>
+  <li>
+    <strong><ExternalLink href="https://github.com/wsvincent/lithium">Lithium</ExternalLink> (formerly DjangoX)</strong>:
+    <ul>
+        <li><strong>Pros:</strong> Simpler starter; Bootstrap styling, user auth.</li>
+      <li><strong>Cons:</strong> Fewer features.</li>
+    </ul>
+  </li>
+  <li>
+    <strong><ExternalLink href="https://www.creative-tim.com/templates/django">Creative Tim</ExternalLink> / <ExternalLink href="https://djangopackages.org/grids/g/admin-styling/">Django Packages admin themes</ExternalLink></strong>:
+    <ul>
+      <li><strong>Pros:</strong> Many themes.</li>
+      <li><strong>Cons:</strong> Quality and Django integration vary.</li>
+    </ul>
+  </li>
+</ul>
 </CollapseDropdown>
 
 <CollapseDropdown summary="Setting up a modern template">
@@ -958,13 +887,8 @@ class GreetingAdmin(admin.ModelAdmin):
 
 ```
 
-<div>
-  <strong>2. Access Admin Interface:</strong>
-</div>
-<div>
-  After starting the development server, visit <code>http://127.0.0.1:8000/admin/</code> and log in
-  with superuser credentials.
-</div>
+<div><strong>2. Access Admin Interface:</strong></div>
+<div>After starting the development server, visit <code>http://127.0.0.1:8000/admin/</code> and log in with superuser credentials.</div>
 
 <div><strong>Admin Customization Options:</strong></div>
 <ul>
@@ -1177,7 +1101,6 @@ lsof -i :8000
 kill <PID>
 
 ```
-
 </CollapseDropdown>
 
 <CollapseDropdown summary='Migration issues'>
@@ -1299,5 +1222,4 @@ Greeting.objects.all()
 Greeting.objects.create(message="Hello, Django!")
 
 ```
-
 </CollapseDropdown>

@@ -41,13 +41,13 @@ coverImage: "/images/posts/spring-for-java.png"
   <div>This guide covers creating a Spring Boot application. Key aspects include:</div>
   <ul>
     <li>
-      <strong>Build Tool Setup (Maven/Gradle)</strong>: JDK, Maven, and Gradle setup (including{" "}
-      <code>JAVA_HOME</code>/ <code>M2_HOME</code>) are covered in the{" "}
+      <strong>Build Tool Setup (Maven/Gradle)</strong>: JDK, Maven, and Gradle setup (including <code>JAVA_HOME</code>
+      / <code>M2_HOME</code>) are covered in the{" "}
       <ExternalLink href="/blog/project-level-java-maven-gradle-versioning#part-1-os-level-tool-installation-the-foundation">
         Core Java &amp; Build Tools Setup Guide
       </ExternalLink>
-      . While this article primarily demonstrates a Maven-based Spring Boot project, Gradle is a
-      well-supported alternative, and the linked guide provides details for both.
+      . While this article primarily demonstrates a Maven-based Spring Boot project, Gradle is a well-supported
+      alternative, and the linked guide provides details for both.
     </li>
     <li>
       <strong>IntelliJ IDEA Spring Initializr</strong>: For easy project generation.
@@ -59,8 +59,7 @@ coverImage: "/images/posts/spring-for-java.png"
       <strong>Static Web Content</strong>: Serving HTML/CSS/JS.
     </li>
     <li>
-      <strong>Application Configuration</strong>: Using <code>application.properties</code> and
-      environment variables.
+      <strong>Application Configuration</strong>: Using <code>application.properties</code> and environment variables.
     </li>
   </ul>
 </BackgroundInfo>
@@ -211,9 +210,9 @@ return String.format("Hello, %s!", name);
 - **Run** in IntelliJ: click the green play icon next to `main` method
 - **CLI**:
 
-```bash
-./mvnw spring-boot:run
-```
+  ```bash
+  ./mvnw spring-boot:run
+  ```
 
 Visit http://localhost:8080/hello and http://localhost:8080/hello?name=Spring or use:
 
@@ -229,21 +228,18 @@ curl "http://localhost:8080/hello?name=Developer"
 <CollapseDropdown summary="Static index.html">
 1. Create `src/main/resources/static/index.html`:
 
-```html
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <title>Static Page</title>
-  </head>
-  <body>
-    <h1>Welcome to My Static Page!</h1>
-  </body>
-</html>
-```
+   ```html
+   <!DOCTYPE html>
+   <html lang="en">
+   <head><meta charset="UTF-8"><title>Static Page</title></head>
+   <body>
+     <h1>Welcome to My Static Page!</h1>
+   </body>
+   </html>
+   ```
 
 2. Restart app and browse to http://localhost:8080/
-   Spring Boot serves files in `static/` automatically.
+Spring Boot serves files in `static/` automatically.
 
 </CollapseDropdown>
 
@@ -280,9 +276,8 @@ Use `spring-boot:run` for development. For other standard Maven lifecycle comman
 Spring Boot DevTools (`spring-boot-devtools` dependency) enables automatic restart when compiled files on the classpath change. To optimize:
 
 1. For IntelliJ IDEA:
-
-- In Preferences > Build, Execution, Deployment > Compiler, enable "Build project automatically"
-- Enable advanced settings: Registry (Ctrl+Alt+Shift+/) > check "compiler.automake.allow.when.app.running"
+ - In Preferences > Build, Execution, Deployment > Compiler, enable "Build project automatically"
+ - Enable advanced settings: Registry (Ctrl+Alt+Shift+/) > check "compiler.automake.allow.when.app.running"
 
 2. For CLI:
 

@@ -166,12 +166,12 @@ Binding the wire straight to the domain type couples your API shape to your inte
 
 Here's the collapsed model I actually build to now:
 
-| Layer                                        | Owns                                                 | Never touches                 | The one question                                     |
-| -------------------------------------------- | ---------------------------------------------------- | ----------------------------- | ---------------------------------------------------- |
-| **Controller**                               | HTTP ↔ data-class binding, status codes              | business rules, SQL           | "What did the caller send, and what do I hand back?" |
-| **Service** (this _is_ the use case)         | business rules, the transaction boundary             | HTTP, JSON, result sets       | "What does this operation actually do?"              |
-| **Data class** (`Entity` / `EntityMutation`) | its own shape + invariants; it _is_ the API contract | HTTP, persistence, frameworks | "Am I a valid, well-typed value?"                    |
-| **Persistence store**                        | typed queries (jOOQ `Field<T>`)                      | business rules, HTTP          | "How do I read/write this, in typed SQL?"            |
+| Layer                              | Owns                                             | Never touches           | The one question                                    |
+| ---------------------------------- | ------------------------------------------------ | ----------------------- | --------------------------------------------------- |
+| **Controller**                     | HTTP ↔ data-class binding, status codes          | business rules, SQL     | "What did the caller send, and what do I hand back?" |
+| **Service** (this _is_ the use case) | business rules, the transaction boundary         | HTTP, JSON, result sets | "What does this operation actually do?"             |
+| **Data class** (`Entity` / `EntityMutation`) | its own shape + invariants; it _is_ the API contract | HTTP, persistence, frameworks | "Am I a valid, well-typed value?"           |
+| **Persistence store**              | typed queries (jOOQ `Field<T>`)                  | business rules, HTTP    | "How do I read/write this, in typed SQL?"           |
 
 Note what left the table since the first draft: the separate use-case class, the inbound port, the command object, and the DTO. The Service _is_ the use case. The data class _is_ the DTO and the domain model at once. That collapse is the whole point.
 
@@ -350,8 +350,8 @@ src/main/kotlin/vc/aventure/
 ├── application/
 │ └── usecase/ # the @Service layer: business logic + transaction boundaries
 └── adapters/
-├── inbound/web/ # controllers — HTTP ↔ data class, nothing else
-└── outbound/ # persistence *Store classes that own the jOOQ DSLContext
+  ├── inbound/web/ # controllers — HTTP ↔ data class, nothing else
+  └── outbound/ # persistence *Store classes that own the jOOQ DSLContext
 ```
 
 The source is Kotlin all the way through, and the only Java in the tree is generated jOOQ — so I never hand-write the database types.

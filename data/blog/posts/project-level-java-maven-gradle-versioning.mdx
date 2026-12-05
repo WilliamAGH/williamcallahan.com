@@ -179,9 +179,7 @@ For project setups, you'll need a Java Development Kit (JDK) installed on your s
       <InstructionToggleTabs>
         <InstructionTab label="macOS (Homebrew)" isDefault={true}>
           <pre>
-            <code className="language-bash">
-              {["brew install maven", "mvn -v # Verify"].join("\n")}
-            </code>
+            <code className="language-bash">{["brew install maven", "mvn -v # Verify"].join("\n")}</code>
           </pre>
         </InstructionTab>
         <InstructionTab label="Linux (apt)">
@@ -204,7 +202,7 @@ For project setups, you'll need a Java Development Kit (JDK) installed on your s
               {[
                 "# Example for macOS/Linux in ~/.zshrc or ~/.bashrc",
                 "export MAVEN_HOME=/opt/apache-maven-3.9.6",
-                'export PATH="$MAVEN_HOME/bin:$PATH"',
+                "export PATH=\"$MAVEN_HOME/bin:$PATH\"",
               ].join("\n")}
             </code>
           </pre>
@@ -215,17 +213,13 @@ For project setups, you'll need a Java Development Kit (JDK) installed on your s
       <InstructionToggleTabs>
         <InstructionTab label="macOS (Homebrew)" isDefault={true}>
           <pre>
-            <code className="language-bash">
-              {["brew install gradle", "gradle -v # Verify"].join("\n")}
-            </code>
+            <code className="language-bash">{["brew install gradle", "gradle -v # Verify"].join("\n")}</code>
           </pre>
         </InstructionTab>
         <InstructionTab label="Linux (SDKMAN!)">
           <div>SDKMAN! (see Part 2) is excellent for managing global Gradle versions:</div>
           <pre>
-            <code className="language-bash">
-              {["sdk install gradle", "gradle -v # Verify"].join("\n")}
-            </code>
+            <code className="language-bash">{["sdk install gradle", "gradle -v # Verify"].join("\n")}</code>
           </pre>
         </InstructionTab>
         <InstructionTab label="Manual Install (All OS)">
@@ -241,7 +235,7 @@ For project setups, you'll need a Java Development Kit (JDK) installed on your s
               {[
                 "# Example for macOS/Linux in ~/.zshrc or ~/.bashrc",
                 "export GRADLE_HOME=/opt/gradle-8.7",
-                'export PATH="$GRADLE_HOME/bin:$PATH"',
+                "export PATH=\"$GRADLE_HOME/bin:$PATH\"",
               ].join("\n")}
             </code>
           </pre>

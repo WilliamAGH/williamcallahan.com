@@ -69,7 +69,10 @@ This function calls the documented [Sitemaps: submit](https://developers.google.
 ```typescript
 import { GoogleAuth } from "google-auth-library";
 
-export async function submitSitemapToGoogle(propertyId: string, sitemapUrl: string): Promise<void> {
+export async function submitSitemapToGoogle(
+  propertyId: string,
+  sitemapUrl: string,
+): Promise<void> {
   const auth = new GoogleAuth({
     scopes: ["https://www.googleapis.com/auth/webmasters"],
   });
@@ -142,9 +145,7 @@ export async function notifyIndexNow(
   for (const value of urls) {
     const url = new URL(value);
     if (url.origin !== site.origin || url.username || url.password || url.hash) {
-      throw new Error(
-        "Each URL must be on the configured origin, without credentials or a fragment.",
-      );
+      throw new Error("Each URL must be on the configured origin, without credentials or a fragment.");
     }
   }
 
