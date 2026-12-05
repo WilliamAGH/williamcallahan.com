@@ -58,7 +58,7 @@ describe("Container graceful shutdown", () => {
   it.each([
     { scenario: "hung bootstrap", stub: "exec sleep 20", failure: false },
     { scenario: "failed bootstrap", stub: "exit 1", failure: true },
-  ])("keeps heartbeating and running through a $scenario", async ({ stub, failure }) => {
+  ])("writes the heartbeat and keeps running through a $scenario", async ({ stub, failure }) => {
     const workDir = await mkdtemp(join(tmpdir(), "scheduler-bootstrap-"));
     const heartbeatFile = join(workDir, "heartbeat");
     await mkdir(join(workDir, "bin"));

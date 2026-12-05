@@ -24,7 +24,7 @@ books/index success. An unreachable AudioBookShelf fails the books and search-in
 
 Each `CMD` invokes the real long-running program so that `exec "$@"` leaves it as PID 1:
 `node ./node_modules/next/dist/bin/next start` for web, `node --import tsx
-scheduler/scheduler.ts` for the scheduler. Neither may be wrapped in `node --run <script>`
+scheduler/scheduler.ts --bootstrap` for the scheduler. Neither may be wrapped in `node --run <script>`
 or the `tsx` CLI. Both fork the script and register no signal handler of their own, and
 Linux discards a signal sent to a PID 1 whose disposition is still the default — so SIGTERM
 would be dropped and the container would idle until SIGKILL.
