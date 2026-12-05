@@ -6,7 +6,7 @@ import { ProjectAiAnalysis } from "./project-ai-analysis.client";
 /** Keep optional analysis reads and client interactions out of the static project shell. */
 export async function ProjectDetailAnalysis({ project }: ProjectDetailProps) {
   await io();
-  let cachedAnalysis: Awaited<ReturnType<typeof getCachedAnalysis<"projects">>>;
+  let cachedAnalysis: Parameters<typeof ProjectAiAnalysis>[0]["initialAnalysis"];
   try {
     cachedAnalysis = await getCachedAnalysis("projects", project.id);
   } catch (error) {
