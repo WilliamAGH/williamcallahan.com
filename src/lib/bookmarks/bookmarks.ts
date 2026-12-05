@@ -14,6 +14,7 @@
  */
 
 import type { UnifiedBookmark } from "@/types/schemas/bookmark";
+import { liveBookmarkRefreshEnvSchema, schedulerSmokeModeSchema } from "@/types/schemas/env";
 
 import {
   validateApiConfig,
@@ -45,10 +46,23 @@ export async function refreshBookmarksData(force = false): Promise<UnifiedBookma
     `[refreshBookmarksData] Starting refresh cycle from external API... (force: ${force})`,
   );
 
+  const isTestUpdater = process.env.NODE_ENV === "test" && process.env.IS_DATA_UPDATER === "true";
+  const mode = schedulerSmokeModeSchema.safeParse(process.env.S3_TEST_MODE);
+  // An unrecognized mode must not fall through to the cached test path, where a 401 would pass.
+  if (isTestUpdater && process.env.S3_TEST_MODE !== undefined && !mode.success) {
+    throw new Error("S3_TEST_MODE must be DRY or NORMAL for the test updater.");
+  }
+  const isLiveUpdaterSmoke = isTestUpdater && mode.success && mode.data !== "DRY";
+
+  if (isLiveUpdaterSmoke && !liveBookmarkRefreshEnvSchema.safeParse(process.env).success) {
+    throw new Error("Live bookmark smoke requires valid bookmark API settings.");
+  }
+
   try {
-    // Test environment short-circuit
-    const testResult = await handleTestEnvironment();
-    if (testResult !== null) return testResult;
+    if (!isLiveUpdaterSmoke) {
+      const testResult = await handleTestEnvironment();
+      if (testResult !== null) return testResult;
+    }
 
     // Validate configuration
     const ctx = validateApiConfig();
@@ -74,7 +88,8 @@ export async function refreshBookmarksData(force = false): Promise<UnifiedBookma
   } catch (error) {
     const fetchError = error instanceof Error ? error : new Error(String(error));
     console.error(`[refreshBookmarksData] PRIMARY_FETCH_FAILURE: ${fetchError.message}`);
-    if (fetchError instanceof EmptyBookmarksApiResponseError) throw fetchError;
+    if (isLiveUpdaterSmoke || fetchError instanceof EmptyBookmarksApiResponseError)
+      throw fetchError;
 
     // Attempt PostgreSQL fallback
     const fallbackData = await loadDatabaseFallback();

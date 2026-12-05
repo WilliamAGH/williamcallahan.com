@@ -1,8 +1,5 @@
-import { vi } from "vitest";
-import { config as loadDotenv } from "dotenv";
-import { resolve } from "node:path";
-
-loadDotenv({ path: resolve(import.meta.dirname, "../../.env"), quiet: true });
+import { expect, vi } from "vitest";
+import { isolateSchedulerSmokeInputs } from "./scheduler-smoke";
 
 // Storage API mock (not available in JSDOM/Node)
 const createMockFn = () => vi.fn<() => undefined>(() => undefined);
@@ -49,6 +46,8 @@ if (!("markResourceTiming" in globalThis.performance)) {
 
 // Note: Node.js 18+ provides TextEncoder, ReadableStream, fetch, etc. natively.
 // We do not polyfill them here to strictly follow [CC0b] no-polyfill rule.
+
+isolateSchedulerSmokeInputs(expect.getState().testPath);
 
 // Add required environment variables for tests
 process.env.DATABASE_URL = "postgresql://test:test@127.0.0.1:1/williamcallahan_test?backoff=0";

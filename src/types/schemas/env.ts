@@ -32,6 +32,20 @@ export const envSchema = z.object({
 // Export a reusable inferred type for validated env
 export type Env = z.infer<typeof envSchema>;
 
+export const schedulerSmokeModeSchema = z.enum(["DRY", "NORMAL"]);
+
+export const bookmarkApiEnvSchema = z.object({
+  BOOKMARKS_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .regex(/^https?:\/\/[^/?#@\\]+(?:\/[^?#\\]*)?$/i),
+  BOOKMARKS_LIST_ID: z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9._~-]+$/),
+  BOOKMARK_BEARER_TOKEN: z.string().regex(/^[A-Za-z0-9._~+/-]+=*$/),
+});
+
+export const liveBookmarkRefreshEnvSchema = bookmarkApiEnvSchema.extend({
+  S3_TEST_MODE: schedulerSmokeModeSchema.exclude(["DRY"]),
+});
+
 /**
  * Zod schema for AudioBookShelf environment configuration.
  * Validates that required env vars are present and properly formatted.

@@ -170,10 +170,8 @@ export async function buildContentGraph(
       ORDER BY domain, entity_id
     `);
 
-    let entities = embeddingRows.filter(hasRelatedContentDomain);
-    if (typeof config.testLimit === "number" && config.testLimit > 0) {
-      entities = entities.slice(0, config.testLimit);
-    }
+    // Publishing replaces the whole artifact, so a work limit cannot cap its membership.
+    const entities = embeddingRows.filter(hasRelatedContentDomain);
 
     if (entities.length === 0) {
       logger.info("[ContentGraph] No entities with embeddings, skipping graph build");

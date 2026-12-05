@@ -129,16 +129,9 @@ describe("Content Graph Pre-computation", () => {
   });
 
   describe("buildContentGraph", () => {
-    it("should generate related content mappings for all items", async () => {
-      // Mock embedding rows returned by the first db.execute call
+    it("publishes both eligible graph mappings despite a limit of one", async () => {
       const embeddingRows = [
         { domain: "bookmark", entity_id: "b1", title: "Test Bookmark", content_date: "2024-01-01" },
-        {
-          domain: "bookmark",
-          entity_id: "b2",
-          title: "Another Bookmark",
-          content_date: "2024-01-02",
-        },
         { domain: "blog", entity_id: "p1", title: "Test Post", content_date: "2024-01-01" },
         {
           domain: "opengraph",
@@ -185,13 +178,6 @@ describe("Content Graph Pre-computation", () => {
               similarity: 0.82,
               contentDate: "2024-01-01",
             },
-            {
-              domain: "bookmark",
-              entityId: "b2",
-              title: "Another Bookmark",
-              similarity: 0.7,
-              contentDate: "2024-01-02",
-            },
           ]);
         }
         return Promise.resolve([
@@ -229,10 +215,15 @@ describe("Content Graph Pre-computation", () => {
       vi.mocked(refreshBookmarks).mockResolvedValue([createBookmark("b1"), createBookmark("b2")]);
       mockWriteContentGraphArtifacts.mockResolvedValue(undefined);
 
-      // Run the content graph build
-      await manager.fetchData({
+      const summaries = await manager.fetchData({
         bookmarks: true,
         forceRefresh: true,
+        testLimit: 1,
+      });
+
+      expect(summaries.find(({ operation }) => operation === "content-graph")).toMatchObject({
+        success: true,
+        itemsProcessed: 2,
       });
 
       const tagQuery = mockDbExecute.mock.calls[2]?.[0];
@@ -243,38 +234,14 @@ describe("Content Graph Pre-computation", () => {
       expect(tagQueryText).toContain("jsonb_array_elements");
       expect(tagQueryText).not.toContain("tags::text[]");
 
-      // Verify related content was written via DB artifacts
-      expect(mockWriteContentGraphArtifacts).toHaveBeenCalledWith(
-        expect.arrayContaining([expect.objectContaining({ artifactType: "related-content" })]),
-      );
-
-      // Verify the structure of related content
       const artifactsArg = mockWriteContentGraphArtifacts.mock.calls[0]?.[0];
       const relatedArtifact = artifactsArg?.find(
-        (a: { artifactType: string }) => a.artifactType === "related-content",
+        ({ artifactType }) => artifactType === "related-content",
       );
-
-      if (relatedArtifact) {
-        const relatedContent = relatedArtifact.payload as Record<string, unknown[]>;
-
-        // Should have entries for each content item
-        expect(Object.keys(relatedContent)).toContain("bookmark:b1");
-        expect(Object.keys(relatedContent)).toContain("bookmark:b2");
-        expect(Object.keys(relatedContent)).toContain("blog:p1");
-        expect(Object.keys(relatedContent)).not.toContain("opengraph:og1");
-
-        // Each entry should have related items with required fields
-        const b1Related = relatedContent["bookmark:b1"];
-        if (b1Related && b1Related.length > 0) {
-          expect(b1Related).toEqual(
-            expect.not.arrayContaining([expect.objectContaining({ type: "opengraph" })]),
-          );
-          expect(b1Related[0]).toHaveProperty("type");
-          expect(b1Related[0]).toHaveProperty("id");
-          expect(b1Related[0]).toHaveProperty("score");
-          expect(b1Related[0]).toHaveProperty("title");
-        }
-      }
+      expect(relatedArtifact?.payload).toEqual({
+        "bookmark:b1": [{ type: "blog", id: "p1", score: 0.85, title: "Test Post" }],
+        "blog:p1": [{ type: "bookmark", id: "b1", score: 0.8, title: "Test Bookmark" }],
+      });
       expect(mockFindSimilarByEntity).not.toHaveBeenCalledWith(
         expect.objectContaining({ sourceId: "og1" }),
       );

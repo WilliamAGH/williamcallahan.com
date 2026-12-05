@@ -210,3 +210,104 @@ describe("validateChecksumAndGetCached", () => {
     },
   );
 });
+
+describe("Bookmark refresh in the test updater", () => {
+  it.each([true, false])("handles a 401 with cached rows (live smoke: %s)", async (liveSmoke) => {
+    using loggedFailure = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NODE_ENV", liveSmoke ? "test" : "development");
+    vi.stubEnv("IS_DATA_UPDATER", "true");
+    vi.stubEnv("S3_TEST_MODE", "NORMAL");
+    vi.stubEnv("BOOKMARKS_API_URL", "https://bookmarks.example.test");
+    vi.stubEnv("BOOKMARKS_LIST_ID", "smoke-list");
+    vi.stubEnv("BOOKMARK_BEARER_TOKEN", "fixture-token");
+    vi.resetModules();
+    const selected = buildCached("a", { summary: "Persisted enrichment" });
+    mockGetAllBookmarks.mockResolvedValue([selected, buildCached("history")]);
+    mockGetBookmarksIndexFromDatabase.mockResolvedValue(
+      buildIndex(1, calculateBookmarksChecksum([selected])),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 })),
+    );
+    const { refreshBookmarksData } = await import("@/lib/bookmarks/bookmarks");
+
+    if (liveSmoke) {
+      await expect(refreshBookmarksData()).rejects.toThrow(/401/);
+    } else {
+      const bookmarks = await refreshBookmarksData();
+      expect(bookmarks.map(({ id }) => id)).toEqual(["a", "history"]);
+      expect(bookmarks[0]?.summary).toBe("Persisted enrichment");
+    }
+    expect(loggedFailure).toHaveBeenCalledWith(expect.stringContaining("failed with status 401"));
+  });
+
+  it("rejects invalid live configuration instead of returning cached bookmarks", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("IS_DATA_UPDATER", "true");
+    vi.stubEnv("S3_TEST_MODE", "NORMAL");
+    vi.stubEnv("BOOKMARKS_API_URL", "https://bookmarks.example.test");
+    vi.stubEnv("BOOKMARKS_LIST_ID", "smoke-list");
+    vi.stubEnv("BOOKMARK_BEARER_TOKEN", "bad token");
+    vi.resetModules();
+    mockGetAllBookmarks.mockResolvedValue([buildCached("a")]);
+    const fetchSpy = vi.fn<typeof fetch>().mockRejectedValue(new Error("Unexpected fetch"));
+    vi.stubGlobal("fetch", fetchSpy);
+    const { refreshBookmarksData } = await import("@/lib/bookmarks/bookmarks");
+
+    await expect(refreshBookmarksData()).rejects.toThrow("requires valid bookmark API settings");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(["FULL", "normal", "LIVE", ""])(
+    "refuses test updater mode %j instead of returning cached bookmarks",
+    async (mode) => {
+      vi.stubEnv("NODE_ENV", "test");
+      vi.stubEnv("IS_DATA_UPDATER", "true");
+      vi.stubEnv("S3_TEST_MODE", mode);
+      vi.resetModules();
+      mockGetAllBookmarks.mockResolvedValue([buildCached("a")]);
+      const fetchSpy = vi.fn<typeof fetch>().mockRejectedValue(new Error("Unexpected fetch"));
+      vi.stubGlobal("fetch", fetchSpy);
+      const { refreshBookmarksData } = await import("@/lib/bookmarks/bookmarks");
+
+      await expect(refreshBookmarksData()).rejects.toThrow("S3_TEST_MODE must be DRY or NORMAL");
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { mode: "NORMAL", label: "valid inputs", token: "fixture-token", expectedIds: ["a"] },
+    { mode: "DRY", label: "valid inputs", token: "fixture-token", expectedIds: ["a", "history"] },
+  ])("returns $expectedIds in $mode with $label", async ({ mode, token, expectedIds }) => {
+    vi.stubEnv("IS_DATA_UPDATER", "true");
+    vi.stubEnv("S3_TEST_MODE", mode);
+    vi.stubEnv("BOOKMARKS_API_URL", "https://bookmarks.example.test");
+    vi.stubEnv("BOOKMARKS_LIST_ID", "smoke-list");
+    vi.stubEnv("BOOKMARK_BEARER_TOKEN", token);
+    vi.resetModules();
+
+    const selected = buildCached("a", { summary: "Persisted enrichment" });
+    mockGetAllBookmarks.mockResolvedValue([selected, buildCached("history")]);
+    mockGetBookmarksIndexFromDatabase.mockResolvedValue(
+      buildIndex(1, calculateBookmarksChecksum([selected])),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ bookmarks: [buildRaw("a")], nextCursor: null })),
+    );
+
+    const { refreshBookmarksData } = await import("@/lib/bookmarks/bookmarks");
+    const bookmarks = await refreshBookmarksData();
+
+    expect(bookmarks.map(({ id }) => id)).toEqual(expectedIds);
+    expect(bookmarks[0]?.summary).toBe("Persisted enrichment");
+  });
+});

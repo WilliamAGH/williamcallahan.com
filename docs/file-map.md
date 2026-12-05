@@ -545,6 +545,10 @@ File/Path Functionality Description
 - [x] **vitest/** `testing-config` - Vitest test framework configuration files
   - [x] `env-setup.ts` `testing-config` - Targeted environment mocks for tests
   - [x] `global-mocks.ts` `testing-config` - Global cache API stubs
+  - [x] `scheduler-smoke.ts` `testing-config` - Launches the scheduler child with a synthetic or disposable environment
+  - [x] `scheduler-smoke-fixture.ts` `testing-config` - Owns disposable PostgreSQL and S3 provisioning and readback
+  - [x] `scheduler-smoke-upstreams.ts` `testing-config` - Supplies authenticated synthetic bookmark and favicon responses
+  - [x] `scheduler-smoke-samples.ts` `testing-config` - Defines the bookmark rows and logo bytes served by the fixture
   - [x] `setup.ts` `testing-config` - Vitest setup with DOM mocks and matchers
 
 ## Infrastructure Directory
@@ -696,6 +700,7 @@ File/Path Functionality Description
 
 - [x] `check-duplicate-types.ts` `linting-formatting` - Deterministic build-time check for globally unique type/interface/enum names
 - [x] `check-file-naming.ts` `testing-config` - Script to check file naming conventions
+- [x] `verify-next-types.mjs` `testing-config` - Generates Next route types for verification without checkout dotenv files
 - [x] `consolidate-configs.js` `build` - Script to consolidate configuration files
 - [x] `deploy-cf-cache-rules.node.mjs` `caching` - Validates, previews, and deploys declarative Cloudflare Cache Rules
 - [x] `archive-static-assets.ts` `caching` - Web image build step that copies `.next/static/chunks` to the CDN bucket so every replica can relay another release's hashed chunks during a rollout
@@ -791,6 +796,8 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
 - `__tests__/components/seo-window-headings.test.tsx`: real server-rendered contact and reading-list heading boundaries.
 
 - `__tests__/scripts/archive-static-assets.test.ts`: public chunks/media publication, original bytes and private-output exclusion.
+- `__tests__/scripts/verify-next-types.test.ts`: dotenv-free route type generation and preservation of the browser exit status.
+- `__tests__/scripts/scheduler-smoke-endpoint.test.ts`: scheduler selection, parent environment isolation, and the test-only S3 write exception.
 - `__tests__/api/static-archive.test.ts`: archived media/chunk HTTP delivery and truthful uncacheable failures.
 - `__tests__/api/ai/chat-analysis-correlation.test.ts`: stable warning/terminal identity and one truthful cancellation outcome.
 

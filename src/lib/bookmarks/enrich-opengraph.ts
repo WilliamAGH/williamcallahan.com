@@ -93,13 +93,24 @@ export async function processBookmarksInBatches(
   },
 ): Promise<UnifiedBookmark[]> {
   const startTime = getMonotonicTime();
+  const testLimit = Number.parseInt(process.env.S3_TEST_LIMIT ?? "", 10);
+  const configuredLimit = refreshOptions?.maxItems ?? Number.NaN;
+  const workLimit = Math.min(
+    Number.isNaN(configuredLimit) ? Infinity : Math.max(0, Math.ceil(configuredLimit)),
+    process.env.NODE_ENV !== "production" && Number.isFinite(testLimit) && testLimit > 0
+      ? testLimit
+      : Infinity,
+  );
+  // Limit enrichment and its diagnostics, not the snapshot returned for full replacement.
+  const bookmarksToEnrich =
+    workLimit < bookmarks.length ? bookmarks.slice(0, workLimit) : bookmarks;
   console.log(
-    `${LOG_PREFIX} Starting OpenGraph enrichment for ${bookmarks.length} bookmarks${useBatchMode ? " (batch mode)" : ""}`,
+    `${LOG_PREFIX} Starting OpenGraph enrichment for ${bookmarksToEnrich.length} of ${bookmarks.length} bookmarks${useBatchMode ? " (batch mode)" : ""}`,
   );
 
   // Track detailed image statistics
   const imageStats = {
-    totalBookmarks: bookmarks.length,
+    totalBookmarks: bookmarksToEnrich.length,
     // Image source tracking
     bookmarksUsingKarakeepImage: 0,
     bookmarksUsingOpenGraphImage: 0,
@@ -114,27 +125,14 @@ export async function processBookmarksInBatches(
     karakeepFallbackDetails: [] as Array<{ url: string; karakeepImage: string }>,
   };
 
-  const enrichedBookmarks: UnifiedBookmark[] = [];
   const s3CdnUrl = getS3CdnUrl();
 
-  for (let i = 0; i < bookmarks.length; i++) {
-    const bookmark = bookmarks[i];
-    if (!bookmark) continue; // Type guard
-
-    if (!bookmark.url || bookmark.content?.crawlStatus === "blocked") {
-      enrichedBookmarks.push(bookmark);
-      continue;
-    }
+  for (const bookmark of bookmarksToEnrich) {
+    if (!bookmark.url || bookmark.content?.crawlStatus === "blocked") continue;
 
     // Fast path: Metadata-only refresh mode (no image persistence or heavy logo operations)
     if (refreshOptions?.metadataOnly === true) {
       try {
-        // Honor an upper bound to avoid excessive network during periodic jobs
-        if (typeof refreshOptions.maxItems === "number" && i >= refreshOptions.maxItems) {
-          enrichedBookmarks.push(bookmark);
-          continue;
-        }
-
         // Always refetch OpenGraph metadata in this mode when requested, even if an image already exists
         if (refreshOptions.refreshMetadataEvenIfImagePresent === true) {
           const ogData = useBatchMode
@@ -146,17 +144,13 @@ export async function processBookmarksInBatches(
             // Leave images untouched in metadata-only mode
           }
         }
-
-        enrichedBookmarks.push(bookmark);
-        continue;
       } catch (e: unknown) {
         const err = e instanceof Error ? e : new Error(String(e));
         console.warn(
           `${LOG_PREFIX} ⚠️ Metadata-only refresh failed for ${bookmark.url}: ${err.message}`,
         );
-        enrichedBookmarks.push(bookmark);
-        continue;
       }
+      continue;
     }
 
     try {
@@ -164,7 +158,6 @@ export async function processBookmarksInBatches(
       if (s3CdnUrl && bookmark.ogImage?.startsWith(s3CdnUrl)) {
         imageStats.imagesAlreadyInS3++;
         imageStats.bookmarksUsingS3Image++;
-        enrichedBookmarks.push(bookmark);
         continue;
       }
 
@@ -383,8 +376,6 @@ export async function processBookmarksInBatches(
         bookmark.ogImageExternal = undefined;
         imageStats.bookmarksWithoutImages++;
       }
-
-      enrichedBookmarks.push(bookmark);
     } catch (e: unknown) {
       const error = e instanceof Error ? e : new Error(String(e));
       console.error(`${LOG_PREFIX} ❌ Outer error for ${bookmark.url}: ${error.message}`);
@@ -392,13 +383,12 @@ export async function processBookmarksInBatches(
       // On outer error, assign a placeholder
       bookmark.ogImage = undefined;
       bookmark.ogImageExternal = undefined;
-      enrichedBookmarks.push(bookmark);
     }
   }
 
   // Each outcome is one log line: the scheduler error alert counts error lines per 5 minutes,
   // and per-bookmark failures were already logged where they occurred.
-  const totalWithImages = enrichedBookmarks.filter((bookmark) => Boolean(bookmark.ogImage)).length;
+  const totalWithImages = bookmarksToEnrich.filter((bookmark) => Boolean(bookmark.ogImage)).length;
   const withImagesPercent =
     imageStats.totalBookmarks > 0
       ? Math.round((totalWithImages / imageStats.totalBookmarks) * 100)
@@ -436,7 +426,7 @@ export async function processBookmarksInBatches(
     }
   }
 
-  return enrichedBookmarks;
+  return bookmarks;
 }
 
 /** Fetches a Karakeep image asset with one retry and a deadline per complete download. */
