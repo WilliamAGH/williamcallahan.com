@@ -18,7 +18,7 @@ const liveSchedulerEnv = envSchema
     NEXT_PUBLIC_S3_CDN_URL: true,
   })
   .extend({
-    S3_SERVER_URL: s3EndpointSchema,
+    S3_SERVER_URL: s3EndpointSchema.nonoptional(),
     DATABASE_URL: z.url({ protocol: /^postgres(?:ql)?$/ }),
     DEPLOYMENT_ENV: z
       .string()

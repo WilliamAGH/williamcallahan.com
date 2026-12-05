@@ -154,7 +154,8 @@ an explicitly authorized writable database, inject the settings accepted by
 `S3_TEST_MODE=NORMAL pnpm run test __tests__/smoke/update-data.smoke.test.ts`.
 `NORMAL` supplies a limit where the updater supports one; `FULL` omits the limit.
 Neither mode reads dotenv files or gets credentials from the synthetic test setup.
-Missing live inputs fail the smoke test without starting the updater.
+Missing live inputs fail the smoke test without starting the updater. Both live modes
+require an explicit `S3_SERVER_URL` so the SDK cannot choose an unintended default.
 
 ## Mocking Patterns (Vitest)
 

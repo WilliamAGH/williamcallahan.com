@@ -793,6 +793,7 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
 
 - `__tests__/scripts/archive-static-assets.test.ts`: public chunks/media publication, original bytes and private-output exclusion.
 - `__tests__/scripts/verify-next-types.test.ts`: dotenv-free route type generation and preservation of the browser exit status.
+- `__tests__/scripts/scheduler-smoke-endpoint.test.ts`: required, explicit storage destination in both live scheduler smoke modes.
 - `__tests__/api/static-archive.test.ts`: archived media/chunk HTTP delivery and truthful uncacheable failures.
 - `__tests__/api/ai/chat-analysis-correlation.test.ts`: stable warning/terminal identity and one truthful cancellation outcome.
 
