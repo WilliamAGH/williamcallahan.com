@@ -46,12 +46,13 @@ export async function refreshBookmarksData(force = false): Promise<UnifiedBookma
     `[refreshBookmarksData] Starting refresh cycle from external API... (force: ${force})`,
   );
 
+  const isTestUpdater = process.env.NODE_ENV === "test" && process.env.IS_DATA_UPDATER === "true";
   const mode = schedulerSmokeModeSchema.safeParse(process.env.S3_TEST_MODE);
-  const isLiveUpdaterSmoke =
-    process.env.NODE_ENV === "test" &&
-    process.env.IS_DATA_UPDATER === "true" &&
-    mode.success &&
-    mode.data !== "DRY";
+  // An unrecognized mode must not fall through to the cached test path, where a 401 would pass.
+  if (isTestUpdater && process.env.S3_TEST_MODE !== undefined && !mode.success) {
+    throw new Error("S3_TEST_MODE must be DRY or NORMAL for the test updater.");
+  }
+  const isLiveUpdaterSmoke = isTestUpdater && mode.success && mode.data !== "DRY";
 
   if (isLiveUpdaterSmoke && !liveBookmarkRefreshEnvSchema.safeParse(process.env).success) {
     throw new Error("Live bookmark smoke requires valid bookmark API settings.");

@@ -259,6 +259,23 @@ describe("Bookmark refresh in the test updater", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it.each(["FULL", "normal", "LIVE", ""])(
+    "refuses test updater mode %j instead of returning cached bookmarks",
+    async (mode) => {
+      vi.stubEnv("NODE_ENV", "test");
+      vi.stubEnv("IS_DATA_UPDATER", "true");
+      vi.stubEnv("S3_TEST_MODE", mode);
+      vi.resetModules();
+      mockGetAllBookmarks.mockResolvedValue([buildCached("a")]);
+      const fetchSpy = vi.fn<typeof fetch>().mockRejectedValue(new Error("Unexpected fetch"));
+      vi.stubGlobal("fetch", fetchSpy);
+      const { refreshBookmarksData } = await import("@/lib/bookmarks/bookmarks");
+
+      await expect(refreshBookmarksData()).rejects.toThrow("S3_TEST_MODE must be DRY or NORMAL");
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
