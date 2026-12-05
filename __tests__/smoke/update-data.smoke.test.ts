@@ -5,6 +5,8 @@ import {
   schedulerSmokeCommand,
 } from "../../config/vitest/scheduler-smoke";
 import type { GraphQLRepoNode } from "@/types/github";
+import { parseTestLimit } from "@/lib/constants/cli-flags";
+import { unifiedBookmarkSchema } from "@/types/schemas/bookmark";
 import type {
   fetchContributedRepositories,
   fetchContributorStats as realFetchContributorStats,
@@ -45,12 +47,58 @@ describe("Data updater CLI smoke", () => {
       }
       expect(stdout).toContain("[DataUpdaterCLI] All tasks complete.");
       expect(stdout).not.toContain("│ (index) │ Operation");
-      if (mode === "NORMAL") {
-        expect(stdout).toContain("[DataUpdaterCLI] Applying test limit of 1");
-      }
     },
     timeout,
   );
+});
+
+it("limits the number of logo domains processed by the updater", async () => {
+  const bookmarkRows = ["first.example", "second.example"].map((domain) =>
+    unifiedBookmarkSchema.parse({
+      id: domain,
+      url: `https://${domain}/`,
+      domain,
+      title: domain,
+      description: "",
+      slug: domain,
+      tags: [],
+      dateBookmarked: "2026-06-10T00:00:00Z",
+      sourceUpdatedAt: "2026-06-10T00:00:00Z",
+    }),
+  );
+  using bookmarkReads = vi.doMock(import("@/lib/db/queries/bookmarks"), () => ({
+    getAllBookmarks: () => Promise.resolve(bookmarkRows),
+  }));
+  using manifestWrites = vi.doMock(import("@/lib/db/mutations/image-manifests"), () => ({
+    writeAllImageManifests: () => Promise.resolve(),
+  }));
+  using storageObjects = vi.doMock(import("@/lib/s3/objects"), () => ({
+    checkIfS3ObjectExists: () => Promise.resolve(true),
+    listS3Objects: () => Promise.resolve([]),
+  }));
+  using blockedFetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValue(new Error("Unexpected HTTP request"));
+  vi.stubEnv("IS_DATA_UPDATER", "true");
+
+  try {
+    const { DataFetchManager } = await import("@/lib/server/data-fetch-manager");
+    const manager = new DataFetchManager();
+
+    const limited = await manager.fetchData({ logos: true, testLimit: 1 });
+    expect(limited.find(({ operation }) => operation === "logos")).toMatchObject({
+      success: true,
+      itemsProcessed: 1,
+    });
+
+    const two = await manager.fetchData({ logos: true, testLimit: 2 });
+    expect(two.find(({ operation }) => operation === "logos")).toMatchObject({
+      success: true,
+      itemsProcessed: 2,
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 describe("GitHub stats updater log severity", () => {
@@ -210,7 +258,8 @@ describe("Data updater child environment", () => {
     process.env.S3_TEST_MODE = mode;
     isolateSchedulerSmokeInputs(expect.getState().testPath);
 
-    const { env } = schedulerSmokeCommand();
+    const { args, env } = schedulerSmokeCommand();
+    expect(parseTestLimit(args)).toBe(mode === "NORMAL" ? 1 : undefined);
     expect(env).toMatchObject({ ...bookmarkInputs, S3_TEST_MODE: mode, NODE_ENV: "test" });
     expect(env.S3_READ_ONLY).toBeUndefined();
     for (const key of [...Object.keys(bookmarkInputs), "S3_TEST_MODE"]) {
