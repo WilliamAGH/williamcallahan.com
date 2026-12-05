@@ -44,6 +44,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - &mask-infisical-cloudflare-credentials
+        name: Mask Infisical Cloudflare credential values
+        env:
+          ACCESS_HEADERS: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
+        run: |
+          while IFS= read -r header; do
+            case "$header" in
+              "CF-Access-Client-Id: "*|"CF-Access-Client-Secret: "*)
+                printf '::add-mask::%s\n' "${header#*: }"
+                ;;
+            esac
+          done <<< "$ACCESS_HEADERS"
+
       # Loads Infisical project williamcallahan-com (prod for main, dev for dev): the
       # registry hostnames and every value the Dokploy build references name. Each OIDC
       # identity is bound to one GitHub environment of this repository and needs no stored credential.
@@ -53,6 +66,7 @@ jobs:
           method: oidc
           identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
           domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-slug: williamcallahan-com-zo0a
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
 
@@ -62,6 +76,7 @@ jobs:
           method: oidc
           identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
           domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-id: ${{ secrets.DOKPLOY_ACCESS_PROJECT_ID }}
           env-slug: prod
           include-imports: false
@@ -209,12 +224,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - *mask-infisical-cloudflare-credentials
+
       - name: Load the image registry from Infisical
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with:
           method: oidc
           identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
           domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-slug: williamcallahan-com-zo0a
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
           secret-name: IMAGE_REGISTRY
