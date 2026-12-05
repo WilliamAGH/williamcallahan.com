@@ -177,10 +177,7 @@ export async function GET() {
       error instanceof Error ? error.message : "Unknown GitHub API error",
     );
     // Return an error response or potentially stale cache data if available
-    return NextResponse.json(
-      { error: "Failed to fetch GitHub activity" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Failed to fetch GitHub activity" }, { status: 500 });
   }
 }
 ```
@@ -267,9 +264,7 @@ Sometimes when making components interactive, like wrapping them in links, you m
 **Solution (keep the outer link and use a noninteractive loading element):**
 
 ```jsx
-<a href="URL">
-  {isLoading ? <span>Loading...</span> : content}
-</a>
+<a href="URL">{isLoading ? <span>Loading...</span> : content}</a>
 ```
 
 The real anchor preserves native keyboard navigation, link semantics, and open-in-new-tab behavior without scripted navigation. Keep `content` free of nested links or other interactive controls too.

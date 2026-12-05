@@ -34,7 +34,7 @@ coverImage: "/images/posts/claude-code-on-stage.jpg"
 /output-style explanatory
 /output-style learning
 
-```
+````
 
 <ul>
   <li>
@@ -56,7 +56,7 @@ coverImage: "/images/posts/claude-code-on-stage.jpg"
 # Assuming a custom style named "investigative" exists in
 # ~/.claude/output-styles or .claude/output-styles
 /output-style investigative
-```
+````
 
 <ul>
   <li>
@@ -86,7 +86,9 @@ coverImage: "/images/posts/claude-code-on-stage.jpg"
       </ul>
     </li>
     <li>
-      <strong><code>--append-system-prompt</code></strong>
+      <strong>
+        <code>--append-system-prompt</code>
+      </strong>
       <ul>
         <li>Appends to the system prompt instead of replacing it.</li>
       </ul>
@@ -188,6 +190,7 @@ behavior and improve product experiences.
 ````
 
 Tip: Combine a Performance Coach style with complexity-focused prompts to catch N+1 queries and needless copies early.
+
 </CollapseDropdown>
 
 ## 4) Troubleshooting and tips
@@ -270,11 +273,11 @@ Documentation
 - The documentation of domains can be done in docs/domains/ inside the repo as markdown files; look for existing
   files first fully before creating a new one
 - Best practices, coding rules, library/framework usage -- those guidelines are stored as markdown (.mdc) files in
-  .cursor/rules/ -- again, look for existing files first fully before creating a new one  
-   - You are REQUIRED to always be aware of and review current documentation using all the tools you
-  have available to you, including web search, fetch, and all the MCP calls you can make for documentation and other
-  usage: do not proceed with a task that requires awareness of a library/framework without reviewing the docs first
-  and citing them in your planning and coding stages
+  .cursor/rules/ -- again, look for existing files first fully before creating a new one
+  - You are REQUIRED to always be aware of and review current documentation using all the tools you
+    have available to you, including web search, fetch, and all the MCP calls you can make for documentation and other
+    usage: do not proceed with a task that requires awareness of a library/framework without reviewing the docs first
+    and citing them in your planning and coding stages
 
 Interactivity and Learning
 
