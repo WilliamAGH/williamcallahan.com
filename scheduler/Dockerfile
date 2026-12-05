@@ -6,10 +6,10 @@
 ## Build from the REPOSITORY ROOT context:
 ##   docker build -f scheduler/Dockerfile --build-arg BASE_REGISTRY=<registry> \
 ##     -t williamcallahan-scheduler:latest .
-## BASE_REGISTRY is required; .github/workflows/deploy.yml reads it from the
+## BASE_REGISTRY defaults to Docker Hub; .github/workflows/deploy.yml overrides it from the
 ## Infisical key BASE_REGISTRY and builds this image from the repository root.
 ##
-ARG BASE_REGISTRY
+ARG BASE_REGISTRY=docker.io/library
 
 # ---------- Node stage ----------
 # Install the package.json-declared official Node.js release once for both dependency and runtime stages.
