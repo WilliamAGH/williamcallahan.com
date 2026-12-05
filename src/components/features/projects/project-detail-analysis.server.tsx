@@ -6,7 +6,15 @@ import { ProjectAiAnalysis } from "./project-ai-analysis.client";
 /** Keep optional analysis reads and client interactions out of the static project shell. */
 export async function ProjectDetailAnalysis({ project }: ProjectDetailProps) {
   await io();
-  const cachedAnalysis = await getCachedAnalysis("projects", project.id);
+  let cachedAnalysis: Awaited<ReturnType<typeof getCachedAnalysis<"projects">>>;
+  try {
+    cachedAnalysis = await getCachedAnalysis("projects", project.id);
+  } catch (error) {
+    // RC1a: error logged; omitting the optional analysis block is the documented contract,
+    // so a failed read never replaces the project page with the route error boundary
+    console.error(`Error fetching project analysis for ${project.id}:`, error);
+    return null;
+  }
 
   return <ProjectAiAnalysis project={project} initialAnalysis={cachedAnalysis} defaultCollapsed />;
 }

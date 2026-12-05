@@ -11,6 +11,9 @@ if (process.platform === "darwin" && process.env.CODEX_SESSION_ID) {
 const baseURL = "http://127.0.0.1:3100";
 const readinessURL = `${baseURL}/blog/${BLOG_RENDER_CANARIES[0].slug}`;
 
+// The database port, S3 endpoint, and loopback CDN origin below induce an outage on purpose.
+// e2e/induced-outage.spec.ts asserts each degraded outcome, which makes the matching
+// [WebServer] error lines expected evidence.
 const e2eEnvironment = {
   __NEXT_PROCESSED_ENV: "true",
   // Disable postgres.js reconnect backoff against the intentionally closed E2E DB port.
