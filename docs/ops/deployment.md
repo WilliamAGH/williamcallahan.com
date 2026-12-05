@@ -2,9 +2,9 @@
 
 Production runs as **two containers built from this repository**:
 
-| Container | Dockerfile             | Entrypoint                | Runs                                                                                                              |
-| --------- | ---------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Web       | `Dockerfile`           | `scripts/entrypoint.sh`   | Next.js server only                                                                                               |
+| Container | Dockerfile             | Entrypoint                | Runs                                                                                                                                                        |
+| --------- | ---------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web       | `Dockerfile`           | `scripts/entrypoint.sh`   | Next.js server only                                                                                                                                         |
 | Scheduler | `scheduler/Dockerfile` | `scheduler/entrypoint.sh` | Database gate, then `scheduler/scheduler.ts`: cron jobs plus an initial data bootstrap, web-cache revalidation, and sitemap submission run as its first job |
 
 Both entrypoints share the DATABASE_URL rewrite + readiness gate via `scripts/entrypoint-db-gate.sh`.
