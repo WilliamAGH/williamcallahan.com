@@ -1,12 +1,21 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
+import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
+const rootDir = realpathSync(dirname(dirname(fileURLToPath(import.meta.url))));
+if (realpathSync(process.cwd()) !== rootDir) {
+  throw new Error("Run website tests from the same checkout as config/vitest.config.ts.");
+}
+if (process.env.NODE_ENV !== "test") {
+  throw new Error("Website tests require NODE_ENV=test.");
+}
 
 export default defineConfig({
+  root: rootDir,
+  envDir: false,
   plugins: [tsconfigPaths(), react()],
   resolve: {
     alias: {

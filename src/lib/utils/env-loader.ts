@@ -23,6 +23,8 @@ import path from "node:path";
  * - Merges all variables into process.env
  */
 export function loadEnvironmentWithMultilineSupport(): void {
+  if (process.env.NODE_ENV === "test") return;
+
   try {
     const envPath = path.resolve(process.cwd(), ".env");
     if (fs.existsSync(envPath)) {
