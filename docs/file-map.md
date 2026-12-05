@@ -418,6 +418,7 @@ File/Path Functionality Description
 - [x] **server/**
   - [x] `bookmarks-preloader.ts` `bookmarks` - Server-side bookmark preloading orchestrator
   - [x] `data-fetch-manager.ts` `batch-fetch-update` - Centralized data fetching orchestrator with CLI handler
+  - [x] `image-manifest-build.ts` `batch-fetch-update` - Logo, OpenGraph and blog image manifest build persisted to PostgreSQL
   - [x] `development-memory-sampler.ts` `instrumentation-monitoring` - Bounded Node memory and garbage collection diagnostics
   - [x] `github-activity-refresh.ts` `batch-fetch-update` - Write-gated GitHub refresh operation and Sentry boundary
 - [ ] **services/**
