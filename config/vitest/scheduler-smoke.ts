@@ -98,9 +98,14 @@ export async function runDrySchedulerSmoke() {
 export async function runNormalSchedulerSmoke(testLimit: 1 | 2) {
   if (schedulerSmokeMode() !== "NORMAL")
     throw new Error("Select NORMAL for a scheduler write smoke.");
-  const { withSchedulerSmokeFixture } = await import("./scheduler-smoke-fixture");
+  const { schedulerSmokeBudgetExceeded, withSchedulerSmokeFixture } =
+    await import("./scheduler-smoke-fixture");
   return withSchedulerSmokeFixture(checkout, async (fixture) => {
     const logosBefore = await fixture.listLogos();
+    // The updater shares the fixture's budget so the case finishes before Vitest's timeout.
+    // execFile treats a zero timeout as none, so an exhausted budget never starts the child.
+    const timeout = Math.min(45_000, fixture.remainingMs());
+    if (timeout <= 0) throw new Error(schedulerSmokeBudgetExceeded);
     const child = await runChild(
       [
         "--import",
@@ -114,8 +119,7 @@ export async function runNormalSchedulerSmoke(testLimit: 1 | 2) {
       ],
       { ...testEnv, ...fixture.env, S3_TEST_MODE: "NORMAL", S3_TEST_LIMIT: String(testLimit) },
       fixture.redact,
-      // The updater shares the fixture's budget so the case finishes before Vitest's timeout.
-      Math.min(45_000, fixture.remainingMs()),
+      timeout,
     );
     const logosAfter = await fixture.listLogos();
     return {

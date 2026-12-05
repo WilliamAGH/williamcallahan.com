@@ -9,11 +9,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { z } from "zod/v4";
 import { IMAGE_S3_PATHS } from "../../src/lib/constants";
-import type { bookmarkApiEnvSchema } from "../../src/types/schemas/env";
 import { s3EndpointSchema } from "../../src/types/schemas/s3-config";
 import { smokeBookmarks } from "./scheduler-smoke-samples";
-
-type BookmarkSource = z.infer<typeof bookmarkApiEnvSchema>;
 
 const postgresImage = "docker.io/pgvector/pgvector:0.8.2-pg17-bookworm";
 const garageImage = "docker.io/dxflrs/garage:v2.6.0";
@@ -27,6 +24,8 @@ const fixtureBookmarkRows = z.array(
 const fixtureTagLinks = z.array(z.object({ bookmark_id: z.string(), tag_slug: z.string() }));
 const fixtureTagIndex = z.array(z.object({ tag_slug: z.string(), count: z.number() }));
 const listedObjects = z.array(z.object({ Key: z.string() }));
+// Only a whole-seconds label written by this fixture can mark a container as expired.
+const expirySchema = z.string().regex(/^\d+$/).transform(Number);
 
 const garageConfig = `replication_factor = 1
 metadata_dir = "/var/lib/garage/meta"
@@ -42,6 +41,7 @@ s3_region = "garage"
 export const schedulerSmokeTimeoutMs = 210_000;
 // Setup and the updater share this budget, leaving time for the two bounded cleanup calls.
 const setupBudgetMs = 180_000;
+export const schedulerSmokeBudgetExceeded = `Disposable scheduler smoke exceeded its ${setupBudgetMs / 1000}-second budget.`;
 const cleanupCallMs = 10_000;
 // A run that was interrupted cannot clean up after itself; the next fixture removes its
 // containers once this label's time has passed, which no live run can still be using.
@@ -101,9 +101,7 @@ export async function withSchedulerSmokeFixture<Proof>(
     timeout = Math.min(10_000, remainingMs()),
   ) => {
     if (timeout <= 0) {
-      throw new Error(
-        `Disposable scheduler smoke exceeded its ${setupBudgetMs / 1000}-second budget.`,
-      );
+      throw new Error(schedulerSmokeBudgetExceeded);
     }
     return spawnSync(executable, args, {
       cwd: checkout,
@@ -165,7 +163,11 @@ export async function withSchedulerSmokeFixture<Proof>(
     }
     return result.stdout ?? "";
   };
-  const removeLabeled = (stage: string, filter: string, select: (expiry: number) => boolean) => {
+  const removeLabeled = (
+    stage: string,
+    filter: string,
+    select: (expiry: number | undefined) => boolean,
+  ) => {
     const listed = cleanupCall(`${stage} listing`, [
       "ps",
       "--all",
@@ -179,7 +181,7 @@ export async function withSchedulerSmokeFixture<Proof>(
       .split("\n")
       .filter(Boolean)
       .map((line) => line.split(" "))
-      .filter(([, expiry]) => select(Number(expiry)))
+      .filter(([, expiry]) => select(expirySchema.safeParse(expiry).data))
       .map(([id]) => containerIdSchema.parse(id));
     if (containers.length > 0) {
       cleanupCall(`${stage} removal`, ["rm", "--force", "--volumes", ...containers]);
@@ -201,7 +203,11 @@ export async function withSchedulerSmokeFixture<Proof>(
   let s3: S3Client | undefined;
   let outcome: { proof: Proof } | { failure: string } | undefined;
   try {
-    removeLabeled("expired fixture cleanup", expiryLabel, (expiry) => expiry * 1000 < Date.now());
+    removeLabeled(
+      "expired fixture cleanup",
+      expiryLabel,
+      (expiry) => expiry !== undefined && expiry * 1000 < Date.now(),
+    );
     const pgKey = join(scratch, "smoke.key");
     const pgCertificate = join(scratch, "smoke.crt");
     const certificate = invoke(
@@ -417,47 +423,6 @@ export async function withSchedulerSmokeFixture<Proof>(
     }
     sql(`CREATE EXTENSION vector;\nCREATE EXTENSION pg_trgm;\n${schema}`);
 
-    const serve = async (bookmarkSource: BookmarkSource) =>
-      exerciseUpdater({
-        env: {
-          DATABASE_URL: databaseUrl,
-          DEPLOYMENT_ENV: "production",
-          S3_SERVER_URL: endpoint,
-          S3_BUCKET: bucket,
-          S3_REGION: region,
-          S3_ACCESS_KEY_ID: accessKeyId,
-          S3_SECRET_ACCESS_KEY: secretAccessKey,
-          NEXT_PUBLIC_S3_CDN_URL: `${endpoint}/${bucket}`,
-          ...bookmarkSource,
-        },
-        redact,
-        remainingMs,
-        listLogos,
-        async readLogo(key) {
-          const response = await store.send(new GetObjectCommand({ Bucket: bucket, Key: key }), {
-            abortSignal: AbortSignal.timeout(2_000),
-          });
-          if (!response.Body) throw new Error("The scheduler logo has no object body.");
-          return Buffer.from(await response.Body.transformToByteArray());
-        },
-        readBookmarks() {
-          const [rows, links, indexes] = sql(`
-          SELECT coalesce(json_agg(row_to_json(rows) ORDER BY id), '[]')
-          FROM (SELECT id, url, og_title FROM bookmarks) AS rows;
-          SELECT coalesce(json_agg(row_to_json(links) ORDER BY bookmark_id, tag_slug), '[]')
-          FROM (SELECT bookmark_id, tag_slug FROM bookmark_tag_links) AS links;
-          SELECT coalesce(json_agg(row_to_json(indexes) ORDER BY tag_slug), '[]')
-          FROM (SELECT tag_slug, count FROM bookmark_tag_index_state) AS indexes;
-        `).split("\n");
-          if (!rows || !links || !indexes)
-            throw new Error("PostgreSQL omitted scheduler bookmark readback.");
-          return {
-            bookmarks: fixtureBookmarkRows.parse(JSON.parse(rows)),
-            tagLinks: fixtureTagLinks.parse(JSON.parse(links)),
-            tagIndex: fixtureTagIndex.parse(JSON.parse(indexes)),
-          };
-        },
-      });
     const listId = "scheduler-smoke";
     const source = createServer((request, response) => {
       if (
@@ -479,10 +444,47 @@ export async function withSchedulerSmokeFixture<Proof>(
       const address = source.address();
       if (!address || typeof address === "string") throw new Error("No bookmark fixture TCP port.");
       outcome = {
-        proof: await serve({
-          BOOKMARKS_API_URL: `http://127.0.0.1:${address.port}/api/v1`,
-          BOOKMARKS_LIST_ID: listId,
-          BOOKMARK_BEARER_TOKEN: bookmarkToken,
+        proof: await exerciseUpdater({
+          env: {
+            DATABASE_URL: databaseUrl,
+            DEPLOYMENT_ENV: "production",
+            S3_SERVER_URL: endpoint,
+            S3_BUCKET: bucket,
+            S3_REGION: region,
+            S3_ACCESS_KEY_ID: accessKeyId,
+            S3_SECRET_ACCESS_KEY: secretAccessKey,
+            NEXT_PUBLIC_S3_CDN_URL: `${endpoint}/${bucket}`,
+            BOOKMARKS_API_URL: `http://127.0.0.1:${address.port}/api/v1`,
+            BOOKMARKS_LIST_ID: listId,
+            BOOKMARK_BEARER_TOKEN: bookmarkToken,
+          },
+          redact,
+          remainingMs,
+          listLogos,
+          async readLogo(key) {
+            const response = await store.send(new GetObjectCommand({ Bucket: bucket, Key: key }), {
+              abortSignal: AbortSignal.timeout(2_000),
+            });
+            if (!response.Body) throw new Error("The scheduler logo has no object body.");
+            return Buffer.from(await response.Body.transformToByteArray());
+          },
+          readBookmarks() {
+            const [rows, links, indexes] = sql(`
+          SELECT coalesce(json_agg(row_to_json(rows) ORDER BY id), '[]')
+          FROM (SELECT id, url, og_title FROM bookmarks) AS rows;
+          SELECT coalesce(json_agg(row_to_json(links) ORDER BY bookmark_id, tag_slug), '[]')
+          FROM (SELECT bookmark_id, tag_slug FROM bookmark_tag_links) AS links;
+          SELECT coalesce(json_agg(row_to_json(indexes) ORDER BY tag_slug), '[]')
+          FROM (SELECT tag_slug, count FROM bookmark_tag_index_state) AS indexes;
+        `).split("\n");
+            if (!rows || !links || !indexes)
+              throw new Error("PostgreSQL omitted scheduler bookmark readback.");
+            return {
+              bookmarks: fixtureBookmarkRows.parse(JSON.parse(rows)),
+              tagLinks: fixtureTagLinks.parse(JSON.parse(links)),
+              tagIndex: fixtureTagIndex.parse(JSON.parse(indexes)),
+            };
+          },
         }),
       };
     } finally {
