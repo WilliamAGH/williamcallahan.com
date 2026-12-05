@@ -7,7 +7,10 @@ import { BLOG_RENDER_CANARIES } from "../config/blog-render-canaries";
 //   "Error fetching related content"             -> related content renders nothing
 //   "Error fetching project analysis"            -> project page renders without the analysis
 //   "Image cache error" / "[AsyncMonitor]"       -> /api/cache/images answers 500
-//   "upstream image ... resolved to private IP"  -> /_next/image answers 400
+//   "upstream image ... resolved to private IP"  -> /_next/image answers 400 (the loopback origin is
+//                                                  allowed by remotePatterns through NEXT_PUBLIC_S3_CDN_URL,
+//                                                  so the refusal comes from the private-IP check; Next
+//                                                  returns the same 400 body for both refusals)
 //   "OpenGraph image validation failed"          -> social image URLs never use the loopback origin
 const [blogCanary] = BLOG_RENDER_CANARIES;
 const loopbackImage = "http://127.0.0.1:3100/images/other/projects/brief-screenshot.png";
@@ -28,9 +31,30 @@ test.describe("database and object store unreachable", () => {
     await page.goto("/projects/brief");
     await page.waitForLoadState("load");
 
-    await expect(page.getByRole("heading", { level: 1, name: "Brief", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /(Expand|Collapse) analysis/ })).toHaveCount(0);
+    const heading = page.getByRole("heading", { level: 1, name: "Brief", exact: true });
+    await expect(heading).toBeVisible();
+
+    // The route error boundary replaces the page only after React hydrates the streamed server
+    // error, which can happen after "load". Wait for the heading's React fiber, then for the
+    // network to settle, so the absence checks below cannot pass before the boundary renders.
+    await heading.evaluate(
+      (element) =>
+        new Promise<void>((resolve) => {
+          const check = () =>
+            Object.keys(element).some((key) => key.startsWith("__reactFiber$"))
+              ? resolve()
+              : setTimeout(check, 50);
+          check();
+        }),
+    );
+    await page.waitForLoadState("networkidle");
+
+    await expect(heading).toBeVisible();
+    await expect(page.getByTestId("project-ai-analysis")).toHaveCount(0);
+    for (const name of ["Refresh", "Retry", "Generate analysis", /(Expand|Collapse) analysis/]) {
+      await expect(page.getByRole("button", { name })).toHaveCount(0);
+    }
+    await expect(page.getByText("Analyzing project architecture...")).toHaveCount(0);
   });
 
   test("the image cache answers 500 when the object store is unreachable", async ({ request }) => {
@@ -42,7 +66,7 @@ test.describe("database and object store unreachable", () => {
     expect(await response.json()).toEqual({ error: "Failed to process image" });
   });
 
-  test("the image optimizer refuses images served from the loopback origin", async ({
+  test("the image optimizer refuses images served from a private-IP origin", async ({
     request,
   }) => {
     const response = await request.get(

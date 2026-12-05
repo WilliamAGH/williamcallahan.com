@@ -20,5 +20,9 @@ export async function ProjectDetailAnalysis({ project }: ProjectDetailProps) {
 
   if (storedAnalysis === undefined) return null;
 
-  return <ProjectAiAnalysis project={project} initialAnalysis={storedAnalysis} defaultCollapsed />;
+  return (
+    <div data-testid="project-ai-analysis">
+      <ProjectAiAnalysis project={project} initialAnalysis={storedAnalysis} defaultCollapsed />
+    </div>
+  );
 }
