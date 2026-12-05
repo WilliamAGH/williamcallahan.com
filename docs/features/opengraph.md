@@ -52,7 +52,8 @@ Runtime image writes are scheduled in the background; batch-mode image writes ar
   - Domain-specific fallback images
   - Contextual fallback selection
 
-- **`lib/opengraph/fetch.ts`**: External fetch logic (~193 LoC)
+- **`lib/opengraph/fetch.ts`**: Retry, circuit breaking and request deduplication for external fetches (~200 LoC)
+- **`lib/opengraph/fetch-single.ts`**: Single-source fetch: cached Jina HTML, direct request with Googlebot retry on 403, and S3 image persistence (~410 LoC)
   - HTTP fetching with retry logic
   - Image selection from extracted metadata
   - Background persistence via shared persistence modules
@@ -137,7 +138,7 @@ app/api/og-image/route.ts
 lib/data-access/opengraph.ts (orchestrator)
   ├── lib/data-access/opengraph-next-cache.ts
   ├── lib/data-access/opengraph-refresh.ts
-  ├── lib/opengraph/fetch.ts -> lib/opengraph/parser.ts + lib/opengraph/validation.ts
+  ├── lib/opengraph/fetch.ts -> lib/opengraph/fetch-single.ts -> lib/opengraph/parser.ts + lib/opengraph/validation.ts
   ├── lib/opengraph/fallback.ts
   └── lib/persistence/image-persistence.ts
 ```
