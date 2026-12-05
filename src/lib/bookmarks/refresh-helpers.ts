@@ -325,58 +325,23 @@ export async function normalizeAndGenerateSlugs(
   return normalizedBookmarks;
 }
 
-/** Applies optional test limit and enriches bookmarks with OpenGraph data. */
+/** Enriches the hydrated source snapshot without changing its membership. */
 export async function enrichWithOpenGraph(
-  normalizedBookmarks: UnifiedBookmark[],
+  hydratedBookmarks: UnifiedBookmark[],
 ): Promise<UnifiedBookmark[]> {
-  const isNonProd = process.env.NODE_ENV !== "production";
-  let testLimit = 0;
-  if (isNonProd && process.env.S3_TEST_LIMIT) {
-    const parsed = Number.parseInt(process.env.S3_TEST_LIMIT, 10);
-    testLimit = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  }
-
-  let bookmarksToProcess = normalizedBookmarks;
-  if (testLimit > 0) {
-    bookmarksToProcess = normalizedBookmarks.slice(0, testLimit);
-    console.log(
-      `[refreshBookmarksData] Dev mode limit: processing ${bookmarksToProcess.length} of ${normalizedBookmarks.length}.`,
-    );
-  }
-
-  console.log(
-    `[refreshBookmarksData] Starting OpenGraph enrichment for ${bookmarksToProcess.length} bookmarks...`,
+  const metadataOnly = process.env.BOOKMARK_METADATA_ONLY_REFRESH === "true";
+  return processBookmarksInBatches(
+    hydratedBookmarks,
+    process.env.NODE_ENV === "development",
+    process.env.IS_DATA_UPDATER === "true",
+    metadataOnly
+      ? {
+          metadataOnly: true,
+          refreshMetadataEvenIfImagePresent: true,
+          maxItems: Number.parseInt(process.env.BOOKMARK_METADATA_REFRESH_LIMIT || "50", 10),
+        }
+      : undefined,
   );
-
-  const isDev = process.env.NODE_ENV === "development";
-  const isBatchMode = process.env.IS_DATA_UPDATER === "true";
-
-  const metadataOnlyMode = process.env.BOOKMARK_METADATA_ONLY_REFRESH === "true";
-  const refreshOptions = metadataOnlyMode
-    ? {
-        metadataOnly: true,
-        refreshMetadataEvenIfImagePresent: true,
-        maxItems: parseInt(process.env.BOOKMARK_METADATA_REFRESH_LIMIT || "50", 10),
-      }
-    : undefined;
-
-  if (metadataOnlyMode) {
-    console.log(
-      `[refreshBookmarksData] Metadata-only refresh mode (limit: ${refreshOptions?.maxItems || 50})`,
-    );
-  }
-
-  const enrichedBookmarks = await processBookmarksInBatches(
-    bookmarksToProcess,
-    isDev,
-    isBatchMode,
-    refreshOptions,
-  );
-
-  console.log(
-    `[refreshBookmarksData] OpenGraph enrichment completed for ${enrichedBookmarks.length} bookmarks.`,
-  );
-  return enrichedBookmarks;
 }
 
 /** Attempts to load PostgreSQL fallback data when primary fetch fails. */
