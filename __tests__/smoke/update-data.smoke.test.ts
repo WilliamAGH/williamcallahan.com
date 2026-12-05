@@ -43,6 +43,10 @@ async function assertNormalRun(testLimit: 1 | 2) {
     "https://orchard.example/",
   ]);
   expect(proof.bookmarks.map(({ id }) => id)).toEqual(["smoke-harbor", "smoke-orchard"]);
+  // Both samples are eligible, so the limit alone decides how many rows gain new enrichment.
+  const enriched = proof.bookmarks.filter(({ og_title }) => og_title !== null);
+  expect(enriched).toHaveLength(testLimit);
+  for (const { id, og_title } of enriched) expect(og_title).toBe(`OpenGraph ${id}`);
   expect(proof.tagLinks).toEqual(
     [
       { bookmark_id: byUrl.get("https://harbor.example/"), tag_slug: "harbor" },

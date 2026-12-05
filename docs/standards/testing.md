@@ -172,7 +172,8 @@ same names, so the child only ever reads a loopback HTTP server that holds its o
 token and serves only the authorized synthetic bookmark-list request. The fixture always supplies favicon
 bytes without contacting external providers. Both the one-logo
 run and the two-logo control exercise `--bookmarks --logos --testLimit=N`, check both
-bookmarks and their tags in PostgreSQL, and read the newly stored logo bytes from S3.
+bookmarks and their tags in PostgreSQL, check that exactly N bookmarks gained OpenGraph
+enrichment from the fixture's offline pages, and read the newly stored logo bytes from S3.
 If fixture setup fails, the updater is not started.
 
 The read-only check against the real bookmark service is

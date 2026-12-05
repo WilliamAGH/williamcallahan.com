@@ -21,7 +21,9 @@ const database = "scheduler_smoke";
 const dockerSocket = "unix:///var/run/docker.sock";
 const containerIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const loopbackPortSchema = z.string().regex(/^127\.0\.0\.1:\d+$/);
-const fixtureBookmarkRows = z.array(z.object({ id: z.string(), url: z.string() }));
+const fixtureBookmarkRows = z.array(
+  z.object({ id: z.string(), url: z.string(), og_title: z.string().nullable() }),
+);
 const fixtureTagLinks = z.array(z.object({ bookmark_id: z.string(), tag_slug: z.string() }));
 const fixtureTagIndex = z.array(z.object({ tag_slug: z.string(), count: z.number() }));
 const listedObjects = z.array(z.object({ Key: z.string() }));
@@ -441,7 +443,7 @@ export async function withSchedulerSmokeFixture<Proof>(
         readBookmarks() {
           const [rows, links, indexes] = sql(`
           SELECT coalesce(json_agg(row_to_json(rows) ORDER BY id), '[]')
-          FROM (SELECT id, url FROM bookmarks) AS rows;
+          FROM (SELECT id, url, og_title FROM bookmarks) AS rows;
           SELECT coalesce(json_agg(row_to_json(links) ORDER BY bookmark_id, tag_slug), '[]')
           FROM (SELECT bookmark_id, tag_slug FROM bookmark_tag_links) AS links;
           SELECT coalesce(json_agg(row_to_json(indexes) ORDER BY tag_slug), '[]')
