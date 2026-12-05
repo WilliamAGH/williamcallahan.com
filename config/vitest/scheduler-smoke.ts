@@ -63,14 +63,19 @@ const runFile = promisify(execFile);
 const updater = "scheduler/data-updater.ts";
 const testEnv: NodeJS.ProcessEnv = { NODE_ENV: "test", VERBOSE: "true" };
 
-async function runChild(args: string[], env: NodeJS.ProcessEnv, redact: (text: string) => string) {
+async function runChild(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  redact: (text: string) => string,
+  timeout = 45_000,
+) {
   let safeFailure: string;
   try {
     const { stdout, stderr } = await runFile(process.execPath, args, {
       cwd: checkout,
       env,
       encoding: "utf8",
-      timeout: 45_000,
+      timeout,
       killSignal: "SIGKILL",
       maxBuffer: 4 * 1024 * 1024,
     });
@@ -109,6 +114,8 @@ export async function runNormalSchedulerSmoke(testLimit: 1 | 2) {
       ],
       { ...testEnv, ...fixture.env, S3_TEST_MODE: "NORMAL", S3_TEST_LIMIT: String(testLimit) },
       fixture.redact,
+      // The updater shares the fixture's budget so the case finishes before Vitest's timeout.
+      Math.min(45_000, fixture.remainingMs()),
     );
     const logosAfter = await fixture.listLogos();
     return {

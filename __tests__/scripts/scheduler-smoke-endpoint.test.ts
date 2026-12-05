@@ -1,10 +1,13 @@
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   isolateSchedulerSmokeInputs,
   runNormalSchedulerSmoke,
   schedulerSmokeMode,
 } from "../../config/vitest/scheduler-smoke";
+import { withSchedulerSmokeFixture } from "../../config/vitest/scheduler-smoke-fixture";
 import { isS3ReadOnly } from "@/lib/utils/s3-read-only";
 
 const schedulerSmokePath = resolve(import.meta.dirname, "../smoke/update-data.smoke.test.ts");
@@ -68,8 +71,40 @@ it("refuses to launch the updater when a storage fixture prerequisite is unavail
   vi.stubEnv("PATH", "/dev/null");
   selectMode("NORMAL");
   await expect(runNormalSchedulerSmoke(1)).rejects.toThrow(
-    "Disposable scheduler smoke PostgreSQL TLS fixture failed",
+    "Disposable scheduler smoke expired fixture cleanup listing failed",
   );
+});
+
+it("removes expired and its own containers although the Docker CLI writes notices", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "scheduler-smoke-docker-"));
+  const [expired, live, own] = ["a", "b", "c"].map((digit) => digit.repeat(64));
+  // Stands in for a Docker CLI that prints a notice on every call, as the podman shim does.
+  writeFileSync(
+    join(bin, "docker"),
+    `#!/bin/sh
+shift 4
+echo "notice: emulated Docker CLI" >&2
+case "$1 $*" in
+  "ps "*scheduler-smoke.run=*) printf '%s 99999999999\\n' ${own} ;;
+  "ps "*scheduler-smoke.expires-at*) printf '%s 1\\n%s 99999999999\\n' ${expired} ${live} ;;
+  "rm "*) shift 3; printf '%s\\n' "$@" >>"${bin}/removed" ;;
+  "create "*) exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", `${bin}:/usr/bin:/bin`);
+  try {
+    await expect(
+      withSchedulerSmokeFixture(resolve(import.meta.dirname, "../.."), async () => "unreached"),
+    ).rejects.toThrow("container creation failed");
+    expect(readFileSync(join(bin, "removed"), "utf8").split("\n").filter(Boolean)).toEqual([
+      expired,
+      own,
+    ]);
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
 
 it("rejects FULL instead of running a different smoke mode", () => {

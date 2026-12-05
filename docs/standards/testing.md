@@ -164,7 +164,9 @@ S3_TEST_MODE=NORMAL pnpm run test __tests__/smoke/update-data.smoke.test.ts
 
 Each case creates its own loopback-only PostgreSQL instance and Garage bucket, exports
 and applies the current Drizzle schema to the empty database, and removes its containers
-and storage afterward. No parent database, S3, GitHub, or audiobook settings enter
+and storage afterward. Each container carries an expiry label, and every fixture start
+removes expired containers that an interrupted run left behind. Setup and the updater
+share a 180-second budget, so a case ends within its 210-second Vitest timeout. No parent database, S3, GitHub, or audiobook settings enter
 the child, and neither do inherited bookmark settings: the production updater uses the
 same names, so the child only ever reads a loopback HTTP server that holds its own bearer
 token and serves only the authorized synthetic bookmark-list request. The fixture always supplies favicon

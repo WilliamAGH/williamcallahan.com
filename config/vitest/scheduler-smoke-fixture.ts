@@ -36,11 +36,22 @@ api_bind_addr = "0.0.0.0:3900"
 s3_region = "garage"
 `;
 
+/** Vitest timeout for one NORMAL case; the fixture's whole run, cleanup included, stays below it. */
+export const schedulerSmokeTimeoutMs = 210_000;
+// Setup and the updater share this budget, leaving time for the two bounded cleanup calls.
+const setupBudgetMs = 180_000;
+const cleanupCallMs = 10_000;
+// A run that was interrupted cannot clean up after itself; the next fixture removes its
+// containers once this label's time has passed, which no live run can still be using.
+const expiryLabel = "williamcallahan.scheduler-smoke.expires-at";
+const runLabelKey = "williamcallahan.scheduler-smoke.run";
+
 async function awaitReady(
   component: string,
   isReady: () => boolean | Promise<boolean>,
+  remainingMs: () => number,
 ): Promise<void> {
-  const deadline = Date.now() + 25_000;
+  const deadline = Date.now() + Math.min(25_000, remainingMs());
   while (Date.now() < deadline) {
     if (await isReady()) return;
     await delay(250);
@@ -53,6 +64,7 @@ export async function withSchedulerSmokeFixture<Proof>(
   exerciseUpdater: (fixture: {
     env: Partial<NodeJS.ProcessEnv>;
     redact: (text: string) => string;
+    remainingMs: () => number;
     listLogos: () => Promise<string[]>;
     readLogo: (key: string) => Promise<Buffer>;
     readBookmarks: () => {
@@ -63,6 +75,8 @@ export async function withSchedulerSmokeFixture<Proof>(
   }) => Promise<Proof>,
 ): Promise<Proof> {
   const runId = `scheduler-smoke-${randomBytes(8).toString("hex")}`;
+  const deadline = Date.now() + setupBudgetMs;
+  const remainingMs = () => deadline - Date.now();
   const scratch = mkdtempSync(join(tmpdir(), `${runId}-`));
   const password = randomBytes(24).toString("hex");
   const accessKeyId = `GK${randomBytes(16).toString("hex")}`;
@@ -77,22 +91,40 @@ export async function withSchedulerSmokeFixture<Proof>(
 
   // Neither the inherited Docker context/config nor the parent app environment may select a target.
   const localEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH, NODE_ENV: "test" };
-  const invoke = (executable: string, args: string[], env: NodeJS.ProcessEnv, input?: string) =>
-    spawnSync(executable, args, {
+  const invoke = (
+    executable: string,
+    args: string[],
+    env: NodeJS.ProcessEnv,
+    input?: string,
+    timeout = Math.min(10_000, remainingMs()),
+  ) => {
+    if (timeout <= 0) {
+      throw new Error(
+        `Disposable scheduler smoke exceeded its ${setupBudgetMs / 1000}-second budget.`,
+      );
+    }
+    return spawnSync(executable, args, {
       cwd: checkout,
       env,
       input,
       encoding: "utf8",
-      timeout: 10_000,
+      timeout,
       killSignal: "SIGKILL",
       maxBuffer: 2 * 1024 * 1024,
     });
-  const docker = (args: string[], env: Partial<NodeJS.ProcessEnv> = {}, input?: string) =>
+  };
+  const docker = (
+    args: string[],
+    env: Partial<NodeJS.ProcessEnv> = {},
+    input?: string,
+    timeout?: number,
+  ) =>
     invoke(
       "docker",
       ["--host", dockerSocket, "--config", scratch, ...args],
       { ...localEnv, ...env },
       input,
+      timeout,
     );
   const checked = (stage: string, result: ReturnType<typeof docker>): string => {
     if (result.error || result.status !== 0 || result.stderr.trim()) {
@@ -102,25 +134,58 @@ export async function withSchedulerSmokeFixture<Proof>(
     }
     return result.stdout.trim();
   };
-  // Cleanup selects this label, not the printed ID, so a create whose ID was lost is still removed.
-  const runLabel = `williamcallahan.scheduler-smoke=${runId}`;
+  // Cleanup selects these labels, not the printed ID, so a create whose ID was lost is still removed.
+  const expiresAt = Math.ceil((Date.now() + schedulerSmokeTimeoutMs + 60_000) / 1000);
   const create = (args: string[], env: Partial<NodeJS.ProcessEnv>) =>
     containerIdSchema.parse(
-      checked("container creation", docker(["create", "--label", runLabel, ...args], env)),
+      checked(
+        "container creation",
+        docker(
+          [
+            "create",
+            "--label",
+            `${runLabelKey}=${runId}`,
+            "--label",
+            `${expiryLabel}=${expiresAt}`,
+            ...args,
+          ],
+          env,
+        ),
+      ),
     );
+  // Cleanup is judged by exit status. A CLI notice on stderr is reported, never fatal.
+  const cleanupCall = (stage: string, args: string[]) => {
+    const result = docker(args, {}, undefined, cleanupCallMs);
+    const detail = (result.stderr ?? "").trim() || result.error?.message;
+    const notice = detail ? ` (${redact(detail)})` : "";
+    if (result.error || result.status !== 0) {
+      throw new Error(`Disposable scheduler smoke ${stage} failed${notice}.`);
+    }
+    return result.stdout ?? "";
+  };
+  const removeLabeled = (stage: string, filter: string, select: (expiry: number) => boolean) => {
+    const listed = cleanupCall(`${stage} listing`, [
+      "ps",
+      "--all",
+      "--no-trunc",
+      "--filter",
+      `label=${filter}`,
+      "--format",
+      `{{.ID}} {{.Label "${expiryLabel}"}}`,
+    ]);
+    const containers = listed
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.split(" "))
+      .filter(([, expiry]) => select(Number(expiry)))
+      .map(([id]) => containerIdSchema.parse(id));
+    if (containers.length > 0) {
+      cleanupCall(`${stage} removal`, ["rm", "--force", "--volumes", ...containers]);
+    }
+  };
   const removeContainers = (): string | undefined => {
     try {
-      const listed = checked(
-        `container listing (${runId})`,
-        docker(["ps", "--all", "--quiet", "--no-trunc", "--filter", `label=${runLabel}`]),
-      );
-      const containers = listed.split("\n").filter(Boolean);
-      if (containers.length > 0) {
-        checked(
-          `container removal (${runId})`,
-          docker(["rm", "--force", "--volumes", ...containers]),
-        );
-      }
+      removeLabeled(`container cleanup (${runId})`, `${runLabelKey}=${runId}`, () => true);
       return undefined;
     } catch (error) {
       return error instanceof Error
@@ -134,6 +199,7 @@ export async function withSchedulerSmokeFixture<Proof>(
   let s3: S3Client | undefined;
   let outcome: { proof: Proof } | { failure: string } | undefined;
   try {
+    removeLabeled("expired fixture cleanup", expiryLabel, (expiry) => expiry * 1000 < Date.now());
     const pgKey = join(scratch, "smoke.key");
     const pgCertificate = join(scratch, "smoke.crt");
     const certificate = invoke(
@@ -291,28 +357,33 @@ export async function withSchedulerSmokeFixture<Proof>(
       () =>
         docker(["exec", pg, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", database])
           .status === 0,
+      remainingMs,
     );
-    await awaitReady("Garage bucket", async () => {
-      try {
-        await listLogos();
-        return true;
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          ["AbortError", "TimeoutError", "NoSuchBucket"].includes(error.name)
-        ) {
-          return false;
+    await awaitReady(
+      "Garage bucket",
+      async () => {
+        try {
+          await listLogos();
+          return true;
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            ["AbortError", "TimeoutError", "NoSuchBucket"].includes(error.name)
+          ) {
+            return false;
+          }
+          // Docker's loopback proxy can accept and then reset a connection before Garage listens.
+          if (
+            error instanceof Error &&
+            "code" in error &&
+            ["ECONNREFUSED", "ECONNRESET"].includes(String(error.code))
+          )
+            return false;
+          throw error;
         }
-        // Docker's loopback proxy can accept and then reset a connection before Garage listens.
-        if (
-          error instanceof Error &&
-          "code" in error &&
-          ["ECONNREFUSED", "ECONNRESET"].includes(String(error.code))
-        )
-          return false;
-        throw error;
-      }
-    });
+      },
+      remainingMs,
+    );
 
     // Export the canonical current schema from empty instead of cloning production rows
     // or inferring migration order from filenames.
@@ -358,6 +429,7 @@ export async function withSchedulerSmokeFixture<Proof>(
           ...bookmarkSource,
         },
         redact,
+        remainingMs,
         listLogos,
         async readLogo(key) {
           const response = await store.send(new GetObjectCommand({ Bucket: bucket, Key: key }), {

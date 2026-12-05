@@ -4,6 +4,7 @@ import {
   schedulerSmokeMode,
 } from "../../config/vitest/scheduler-smoke";
 import { smokeLogoPng } from "../../config/vitest/scheduler-smoke-samples";
+import { schedulerSmokeTimeoutMs } from "../../config/vitest/scheduler-smoke-fixture";
 import type { GraphQLRepoNode } from "@/types/github";
 import type {
   fetchContributedRepositories,
@@ -72,7 +73,7 @@ describe("Data updater CLI smoke", () => {
     async ({ check }) => {
       expect(await check()).toBe("");
     },
-    210_000,
+    schedulerSmokeTimeoutMs,
   );
 });
 
