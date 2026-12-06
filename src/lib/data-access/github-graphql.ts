@@ -159,25 +159,26 @@ export async function discoverHistoricalRepositories({
   let dataComplete = true;
   let requests = 0;
 
-  while (windows.length > 0) {
-    signal?.throwIfAborted();
-    throwIfGitHubRateLimited(tracker);
-    if (requests >= MAX_DISCOVERY_REQUESTS) {
-      dataComplete = false;
-      for (const entry of windows) {
-        const yearState = yearTrackers.get(entry.year);
-        if (yearState) yearState.complete = false;
+  try {
+    while (windows.length > 0) {
+      signal?.throwIfAborted();
+      throwIfGitHubRateLimited(tracker);
+      if (requests >= MAX_DISCOVERY_REQUESTS) {
+        dataComplete = false;
+        for (const entry of windows) {
+          const yearState = yearTrackers.get(entry.year);
+          if (yearState) yearState.complete = false;
+        }
+        break;
       }
-      break;
-    }
-    const window = windows.pop();
-    if (!window) break;
-    requests++;
-    const yearState = yearTrackers.get(window.year);
-    try {
-      await waitForGitHubPermit("github-graphql", "historical-repos", signal);
-      const raw = await queryGitHub(
-        `query($username: String!, $from: DateTime!, $to: DateTime!) {
+      const window = windows.pop();
+      if (!window) break;
+      requests++;
+      const yearState = yearTrackers.get(window.year);
+      try {
+        await waitForGitHubPermit("github-graphql", "historical-repos", signal);
+        const raw = await queryGitHub(
+          `query($username: String!, $from: DateTime!, $to: DateTime!) {
         user(login: $username) {
           contributionsCollection(from: $from, to: $to) {
             totalRepositoriesWithContributedCommits
@@ -188,73 +189,77 @@ export async function discoverHistoricalRepositories({
           }
         }
       }`,
-        {
-          username,
-          from: new Date(window.from).toISOString(),
-          to: new Date(window.until - 1).toISOString(),
-        },
-        signal,
-        tracker,
-      );
-      signal?.throwIfAborted();
-      const { contributionsCollection: collection } =
-        GraphQLHistoricalRepositoriesResponseSchema.parse(raw).user;
-      const identities = new Set(
-        collection.commitContributionsByRepository.map((entry) => entry.repository.id),
-      );
-      for (const { repository } of collection.commitContributionsByRepository) {
-        if (!repository.isFork) {
-          if (!repositories.has(repository.id)) repositories.set(repository.id, repository);
-          yearState?.repositories.set(repository.id, repository);
+          {
+            username,
+            from: new Date(window.from).toISOString(),
+            to: new Date(window.until - 1).toISOString(),
+          },
+          signal,
+          tracker,
+        );
+        signal?.throwIfAborted();
+        const { contributionsCollection: collection } =
+          GraphQLHistoricalRepositoriesResponseSchema.parse(raw).user;
+        const identities = new Set(
+          collection.commitContributionsByRepository.map((entry) => entry.repository.id),
+        );
+        for (const { repository } of collection.commitContributionsByRepository) {
+          if (!repository.isFork) {
+            if (!repositories.has(repository.id)) repositories.set(repository.id, repository);
+            yearState?.repositories.set(repository.id, repository);
+          }
         }
-      }
-      if (collection.hasAnyRestrictedContributions) {
-        dataComplete = false;
-        if (yearState) yearState.complete = false;
-      }
-      if (identities.size !== collection.totalRepositoriesWithContributedCommits) {
-        const days = (window.until - window.from) / DAY_MS;
-        if (identities.size >= MAX_REPOSITORIES_PER_WINDOW && days > 1) {
-          const middle = window.from + Math.floor(days / 2) * DAY_MS;
-          windows.push(
-            { year: window.year, from: window.from, until: middle },
-            { year: window.year, from: middle, until: window.until },
-          );
-        } else {
+        if (collection.hasAnyRestrictedContributions) {
           dataComplete = false;
           if (yearState) yearState.complete = false;
         }
+        if (identities.size !== collection.totalRepositoriesWithContributedCommits) {
+          const days = (window.until - window.from) / DAY_MS;
+          if (identities.size >= MAX_REPOSITORIES_PER_WINDOW && days > 1) {
+            const middle = window.from + Math.floor(days / 2) * DAY_MS;
+            windows.push(
+              { year: window.year, from: window.from, until: middle },
+              { year: window.year, from: middle, until: window.until },
+            );
+          } else {
+            dataComplete = false;
+            if (yearState) yearState.complete = false;
+          }
+        }
+      } catch (error) {
+        if (yearState) yearState.complete = false;
+        signal?.throwIfAborted();
+        if (
+          error instanceof GitHubUpstreamUnavailableError &&
+          error.reason === "upstream-rate-limit"
+        ) {
+          throw error;
+        }
+        dataComplete = false;
+        console.warn(
+          "[GitHub] Historical repository inventory incomplete:",
+          error instanceof Error ? error.message : String(error),
+        );
       }
-    } catch (error) {
-      signal?.throwIfAborted();
-      if (
-        error instanceof GitHubUpstreamUnavailableError &&
-        error.reason === "upstream-rate-limit"
-      ) {
-        throw error;
-      }
-      dataComplete = false;
-      if (yearState) yearState.complete = false;
-      console.warn(
-        "[GitHub] Historical repository inventory incomplete:",
-        error instanceof Error ? error.message : String(error),
-      );
     }
-  }
-  signal?.throwIfAborted();
-
-  if (options?.onHistoricalYearsResolved) {
-    const resolvedYears: Record<string, HistoricalRepoYearEntry> = {};
-    for (const [year, yearState] of yearTrackers.entries()) {
-      if (year < currentYear && yearState.complete) {
-        resolvedYears[String(year)] = {
-          fetchedAt: now.getTime(),
-          repositories: [...yearState.repositories.values()],
-        };
-      }
+  } finally {
+    for (const entry of windows) {
+      const pendingState = yearTrackers.get(entry.year);
+      if (pendingState) pendingState.complete = false;
     }
-    if (Object.keys(resolvedYears).length > 0) {
-      options.onHistoricalYearsResolved(resolvedYears);
+    if (!signal?.aborted && options?.onHistoricalYearsResolved) {
+      const resolvedYears: Record<string, HistoricalRepoYearEntry> = {};
+      for (const [year, yearState] of yearTrackers.entries()) {
+        if (year < currentYear && yearState.complete) {
+          resolvedYears[String(year)] = {
+            fetchedAt: now.getTime(),
+            repositories: [...yearState.repositories.values()],
+          };
+        }
+      }
+      if (Object.keys(resolvedYears).length > 0) {
+        options.onHistoricalYearsResolved(resolvedYears);
+      }
     }
   }
 

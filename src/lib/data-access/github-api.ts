@@ -29,7 +29,7 @@ import {
   HTTP_FORBIDDEN,
   HTTP_NOT_MODIFIED,
   HTTP_TOO_MANY_REQUESTS,
-  parseRateLimitResetMs,
+  parseGitHubRateLimitSignal,
   parseRetryAfterMs,
 } from "./github-rate-limit";
 import {
@@ -300,17 +300,24 @@ export async function fetchContributorStats(
     }
 
     if (response.status === HTTP_FORBIDDEN || response.status === HTTP_TOO_MANY_REQUESTS) {
-      const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
-      const resetDelayMs =
-        retryAfterMs ?? parseRateLimitResetMs(response.headers.get("x-ratelimit-reset"));
-      const parsedResetAtMs = resetDelayMs !== undefined ? Date.now() + resetDelayMs : undefined;
-      const effectiveResetAtMs =
-        options?.rateLimitTracker?.recordRateLimit("rest", parsedResetAtMs) ?? parsedResetAtMs;
-      throw new GitHubContributorStatsRateLimitError(
-        `GitHub rate limit encountered fetching contributor stats for ${owner}/${name} (HTTP ${response.status}).`,
-        effectiveResetAtMs,
-        retryAfterMs,
+      const errorBody = await response.text().catch(() => "");
+      const rateLimitSignal = parseGitHubRateLimitSignal(
+        response.status,
+        response.headers,
+        errorBody,
       );
+      if (rateLimitSignal) {
+        const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+        const effectiveResetAtMs =
+          options?.rateLimitTracker?.recordRateLimit("rest", rateLimitSignal.resetAtMs) ??
+          rateLimitSignal.resetAtMs;
+        throw new GitHubContributorStatsRateLimitError(
+          `GitHub rate limit encountered fetching contributor stats for ${owner}/${name} (HTTP ${response.status}).`,
+          effectiveResetAtMs,
+          retryAfterMs,
+        );
+      }
+      throw new Error(`GitHub API error: ${response.status} ${response.statusText}`);
     }
 
     if (!response.ok) {

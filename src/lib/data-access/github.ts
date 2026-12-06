@@ -153,6 +153,20 @@ async function collectGitHubActivity(signal: AbortSignal): Promise<{
   console.log(
     `[DataAccess/GitHub] Fetching list of contributed repositories and user ID for ${GITHUB_REPO_OWNER} via GraphQL API...`,
   );
+  const persistHistoricalBatches = async (): Promise<void> => {
+    if (historicalYearBatches.length === 0) return;
+    const mergedYears: Record<string, HistoricalRepoYearEntry> = {
+      ...historicalInventoryCache?.years,
+    };
+    for (const batch of historicalYearBatches) {
+      Object.assign(mergedYears, batch);
+    }
+    await writeHistoricalRepoInventoryCache(GITHUB_REPO_OWNER, {
+      username: GITHUB_REPO_OWNER,
+      years: mergedYears,
+    });
+  };
+
   let contributedRepositoriesResult: GitHubContributedReposResult;
   try {
     contributedRepositoriesResult = await fetchContributedRepositories(GITHUB_REPO_OWNER, signal, {
@@ -163,6 +177,9 @@ async function collectGitHubActivity(signal: AbortSignal): Promise<{
       },
     });
   } catch (error: unknown) {
+    if (!signal.aborted) {
+      await persistHistoricalBatches();
+    }
     if (error instanceof GitHubUpstreamUnavailableError && error.reason === "upstream-rate-limit") {
       await persistRateLimitCooldown(rateLimitTracker, "graphql", error.resetAtMs);
     }
@@ -175,18 +192,7 @@ async function collectGitHubActivity(signal: AbortSignal): Promise<{
   } = contributedRepositoriesResult;
   signal.throwIfAborted();
 
-  if (historicalYearBatches.length > 0) {
-    const mergedYears: Record<string, HistoricalRepoYearEntry> = {
-      ...historicalInventoryCache?.years,
-    };
-    for (const batch of historicalYearBatches) {
-      Object.assign(mergedYears, batch);
-    }
-    await writeHistoricalRepoInventoryCache(GITHUB_REPO_OWNER, {
-      username: GITHUB_REPO_OWNER,
-      years: mergedYears,
-    });
-  }
+  await persistHistoricalBatches();
 
   if (process.env.AUTO_REPAIR_CSV_FILES !== "false") {
     console.log(

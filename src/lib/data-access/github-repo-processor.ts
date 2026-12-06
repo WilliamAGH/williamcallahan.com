@@ -200,12 +200,10 @@ export async function processSingleRepository(
       if (result.notModified && cachedRecord) {
         stats = sortWeeklyStats(cachedRecord.stats);
         status = cachedRecord.status;
-        const resolvedPushedAt = repo.pushedAt ?? cachedRecord.pushedAt ?? undefined;
         const resolvedEtag = result.etag ?? cachedRecord.etag ?? undefined;
-        const metadataChanged =
-          (repo.pushedAt !== undefined && repo.pushedAt !== cachedRecord.pushedAt) ||
-          (result.etag !== undefined && result.etag !== null && result.etag !== cachedRecord.etag);
-        if (metadataChanged) {
+        const etagChanged =
+          result.etag !== undefined && result.etag !== null && result.etag !== cachedRecord.etag;
+        if (etagChanged) {
           signal?.throwIfAborted();
           await writeRepoWeeklyStatsRecord(repoOwner, repoName, {
             repoOwnerLogin: repoOwner,
@@ -213,7 +211,7 @@ export async function processSingleRepository(
             lastFetched: now.toISOString(),
             status,
             stats: filterValidStats(stats),
-            ...(resolvedPushedAt ? { pushedAt: resolvedPushedAt } : {}),
+            ...(cachedRecord.pushedAt ? { pushedAt: cachedRecord.pushedAt } : {}),
             ...(resolvedEtag ? { etag: resolvedEtag } : {}),
           });
         }

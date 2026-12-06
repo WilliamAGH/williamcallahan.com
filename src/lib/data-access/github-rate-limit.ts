@@ -17,6 +17,7 @@ const HTTP_SERVICE_UNAVAILABLE = 503;
 
 const MILLISECONDS_PER_SECOND = 1_000;
 const RATE_LIMIT_RESET_BUFFER_MS = 1_000;
+const MAX_RATE_LIMIT_RESET_DELAY_MS = 24 * 60 * 60 * 1_000;
 const DEFAULT_SECONDARY_RATE_LIMIT_COOLDOWN_MS = 60_000;
 
 /**
@@ -53,9 +54,9 @@ export function parseRateLimitResetMs(
   const resetEpochSeconds = Number(trimmed);
   if (!Number.isFinite(resetEpochSeconds)) return undefined;
 
-  return Math.max(
-    resetEpochSeconds * MILLISECONDS_PER_SECOND - nowMs + RATE_LIMIT_RESET_BUFFER_MS,
-    0,
+  return Math.min(
+    Math.max(resetEpochSeconds * MILLISECONDS_PER_SECOND - nowMs + RATE_LIMIT_RESET_BUFFER_MS, 0),
+    MAX_RATE_LIMIT_RESET_DELAY_MS,
   );
 }
 
@@ -97,7 +98,9 @@ export function parseGitHubRateLimitSignal(
     return null;
   }
 
-  const resetDelayMs = parseRateLimitResetMs(headers.get("x-ratelimit-reset"), nowMs);
+  const resetDelayMs = remainingExhausted
+    ? parseRateLimitResetMs(headers.get("x-ratelimit-reset"), nowMs)
+    : undefined;
   const delayMs = retryAfterMs ?? resetDelayMs;
   const resetAtMs = delayMs !== undefined ? nowMs + delayMs : undefined;
 
