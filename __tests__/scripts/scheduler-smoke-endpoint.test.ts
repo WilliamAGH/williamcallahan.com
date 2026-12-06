@@ -168,7 +168,7 @@ esac
 `,
     { mode: 0o755 },
   );
-  vi.stubEnv("PATH", `${bin}:/usr/bin:/bin`);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`);
   try {
     await expect(
       withSchedulerSmokeFixture(resolve(import.meta.dirname, "../.."), async () => "unreached"),
