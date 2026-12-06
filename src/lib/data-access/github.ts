@@ -18,6 +18,12 @@ import {
   type GitHubActivityApiResponse,
   type GitHubActivitySegment,
 } from "@/types/schemas/github-storage";
+import type {
+  GitHubContributedReposResult,
+  GitHubRateLimitSource,
+  GitHubRateLimitTracker,
+  HistoricalRepoYearEntry,
+} from "@/types/github";
 import { getTrailingYearDate, endOfDay } from "@/lib/utils/date-format";
 import { isOperationAllowed } from "@/lib/rate-limiter";
 
@@ -27,8 +33,15 @@ import {
   isGitHubApiConfigured,
   getGitHubUsername,
 } from "./github-api";
+import { createGitHubRateLimitTracker } from "./github-rate-limit";
 
-import { writeGitHubActivityRefreshRecord } from "./github-storage";
+import {
+  readGitHubRateLimitCooldown,
+  readHistoricalRepoInventoryCache,
+  writeGitHubActivityRefreshRecord,
+  writeGitHubRateLimitCooldown,
+  writeHistoricalRepoInventoryCache,
+} from "./github-storage";
 import { createGitHubActivitySummary } from "./github-activity-summaries";
 import { detectAndRepairCsvFiles } from "./github-csv-repair";
 import { processRepositoryStats } from "./github-repo-stats";
@@ -39,7 +52,10 @@ import {
   fetchTrailingYearContributionCalendar,
   fetchHistoricalContributionTotal,
 } from "./github-contributions";
-import { GitHubActivityRefreshPreservedError } from "./github-refresh-outcome";
+import {
+  GitHubActivityRefreshPreservedError,
+  GitHubUpstreamUnavailableError,
+} from "./github-refresh-outcome";
 import { createGitHubRefreshBudget } from "./github-refresh-budget";
 
 // Configuration
@@ -74,6 +90,21 @@ export async function refreshGitHubActivityDataFromApi(signal?: AbortSignal) {
   }
 }
 
+async function persistRateLimitCooldown(
+  rateLimitTracker: GitHubRateLimitTracker,
+  fallbackSource: GitHubRateLimitSource,
+  explicitResetAtMs?: number,
+): Promise<void> {
+  const nowMs = Date.now();
+  const resetAtMs = rateLimitTracker.recordRateLimit(fallbackSource, explicitResetAtMs, nowMs);
+  if (resetAtMs <= nowMs) return;
+  await writeGitHubRateLimitCooldown({
+    resetAtMs,
+    source: rateLimitTracker.getSource() ?? fallbackSource,
+    recordedAtMs: nowMs,
+  });
+}
+
 async function collectGitHubActivity(signal: AbortSignal): Promise<{
   trailingYearData: GitHubActivitySegment;
   allTimeData: GitHubActivitySegment;
@@ -100,12 +131,73 @@ async function collectGitHubActivity(signal: AbortSignal): Promise<{
     return null;
   }
 
+  const persistedCooldown = await readGitHubRateLimitCooldown();
+  if (persistedCooldown && persistedCooldown.resetAtMs > Date.now()) {
+    console.warn(
+      `[DataAccess/GitHub] Skipping refresh due to active ${persistedCooldown.source} rate-limit cooldown until ${new Date(persistedCooldown.resetAtMs).toISOString()}.`,
+    );
+    throw new GitHubUpstreamUnavailableError(
+      "upstream-rate-limit",
+      new Error(
+        `GitHub API rate-limit cooldown active until ${new Date(persistedCooldown.resetAtMs).toISOString()}`,
+      ),
+      persistedCooldown.resetAtMs,
+    );
+  }
+
+  const rateLimitTracker = createGitHubRateLimitTracker();
+  const historicalInventoryCache = await readHistoricalRepoInventoryCache(GITHUB_REPO_OWNER);
+  const historicalYearBatches: Array<Record<string, HistoricalRepoYearEntry>> = [];
+
+  const now = new Date();
+  console.log(
+    `[DataAccess/GitHub] Fetching list of contributed repositories and user ID for ${GITHUB_REPO_OWNER} via GraphQL API...`,
+  );
+  let contributedRepositoriesResult: GitHubContributedReposResult;
+  try {
+    contributedRepositoriesResult = await fetchContributedRepositories(GITHUB_REPO_OWNER, signal, {
+      rateLimitTracker,
+      cachedHistoricalYears: historicalInventoryCache?.years,
+      onHistoricalYearsResolved: (years) => {
+        historicalYearBatches.push(years);
+      },
+    });
+  } catch (error: unknown) {
+    if (error instanceof GitHubUpstreamUnavailableError && error.reason === "upstream-rate-limit") {
+      await persistRateLimitCooldown(rateLimitTracker, "graphql", error.resetAtMs);
+    }
+    throw error;
+  }
+  const {
+    repositories: uniqueRepoArray,
+    dataComplete: inventoryComplete,
+    contributionYears,
+  } = contributedRepositoriesResult;
+  signal.throwIfAborted();
+
+  if (historicalYearBatches.length > 0) {
+    const mergedYears: Record<string, HistoricalRepoYearEntry> = {
+      ...historicalInventoryCache?.years,
+    };
+    for (const batch of historicalYearBatches) {
+      Object.assign(mergedYears, batch);
+    }
+    await writeHistoricalRepoInventoryCache(GITHUB_REPO_OWNER, {
+      username: GITHUB_REPO_OWNER,
+      years: mergedYears,
+    });
+  }
+
   if (process.env.AUTO_REPAIR_CSV_FILES !== "false") {
     console.log(
       "[DataAccess/GitHub] Running CSV repair before data refresh to ensure complete data",
     );
     try {
-      await detectAndRepairCsvFiles(signal);
+      await detectAndRepairCsvFiles(signal, {
+        repositories: uniqueRepoArray,
+        skipMissingRepoApiRepair: true,
+        rateLimitTracker,
+      });
     } catch (repairError) {
       signal.throwIfAborted();
       console.warn(
@@ -114,29 +206,35 @@ async function collectGitHubActivity(signal: AbortSignal): Promise<{
       );
     }
   }
-  const now = new Date();
-  console.log(
-    `[DataAccess/GitHub] Fetching list of contributed repositories and user ID for ${GITHUB_REPO_OWNER} via GraphQL API...`,
-  );
-  const { repositories: uniqueRepoArray, dataComplete: inventoryComplete } =
-    await fetchContributedRepositories(GITHUB_REPO_OWNER, signal);
-  signal.throwIfAborted();
 
   const trailingYearFromDate = getTrailingYearDate(now);
-  const { totalContributions: yearTotalContributions, contributionDays } =
-    await fetchTrailingYearContributionCalendar(
-      {
-        githubRepoOwner: GITHUB_REPO_OWNER,
-        fromDate: trailingYearFromDate,
-        toDate: endOfDay(now),
-      },
+  let yearTotalContributions = 0;
+  let contributionDays: GitHubActivitySegment["data"] = [];
+  let historicalContributions = 0;
+  try {
+    ({ totalContributions: yearTotalContributions, contributionDays } =
+      await fetchTrailingYearContributionCalendar(
+        {
+          githubRepoOwner: GITHUB_REPO_OWNER,
+          fromDate: trailingYearFromDate,
+          toDate: endOfDay(now),
+          rateLimitTracker,
+        },
+        signal,
+      ));
+    historicalContributions = await fetchHistoricalContributionTotal(
+      GITHUB_REPO_OWNER,
+      trailingYearFromDate,
       signal,
+      contributionYears,
+      rateLimitTracker,
     );
-  const historicalContributions = await fetchHistoricalContributionTotal(
-    GITHUB_REPO_OWNER,
-    trailingYearFromDate,
-    signal,
-  );
+  } catch (error: unknown) {
+    if (error instanceof GitHubUpstreamUnavailableError && error.reason === "upstream-rate-limit") {
+      await persistRateLimitCooldown(rateLimitTracker, "graphql", error.resetAtMs);
+    }
+    throw error;
+  }
   signal.throwIfAborted();
   const lifetimeContributions = yearTotalContributions + historicalContributions;
 
@@ -173,7 +271,7 @@ async function collectGitHubActivity(signal: AbortSignal): Promise<{
       signal,
     );
     if (!refreshWritten) {
-      throw new GitHubActivityRefreshPreservedError();
+      throw new GitHubActivityRefreshPreservedError(!rateLimitTracker.isRateLimited());
     }
     return { trailingYearData: emptyActivityData, allTimeData: emptyActivityData };
   }
@@ -194,10 +292,15 @@ async function collectGitHubActivity(signal: AbortSignal): Promise<{
       githubRepoOwner: GITHUB_REPO_OWNER,
       trailingYearFromDate,
       now,
+      rateLimitTracker,
     },
     signal,
   );
   signal.throwIfAborted();
+
+  if (rateLimitTracker.isRateLimited()) {
+    await persistRateLimitCooldown(rateLimitTracker, "rest");
+  }
 
   if (failedRepoCount > 0) {
     console.warn(`[DataAccess/GitHub] Failed to process ${failedRepoCount} repositories`);
@@ -267,7 +370,7 @@ async function collectGitHubActivity(signal: AbortSignal): Promise<{
     signal,
   );
   if (!refreshWritten) {
-    throw new GitHubActivityRefreshPreservedError();
+    throw new GitHubActivityRefreshPreservedError(!rateLimitTracker.isRateLimited());
   }
   return { trailingYearData, allTimeData };
 }

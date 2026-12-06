@@ -14,6 +14,7 @@ import {
   GitHubContributorStatsUnavailableError,
 } from "./github-api";
 import { readRepoWeeklyStatsRecord, writeRepoWeeklyStatsRecord } from "./github-storage";
+import type { GitHubRateLimitTracker, GitHubContributorStatsRequestOptions } from "@/types/github";
 import type { RepoRawWeeklyStat, RepoWeeklyStatCache } from "@/types/schemas/github-storage";
 import {
   isErrorOrPendingStatus,
@@ -21,14 +22,25 @@ import {
   type SingleRepoProcessingResult,
 } from "@/types/features/github-processing";
 
-async function loadCachedRepoStats(
-  repoOwner: string,
-  repoName: string,
-): Promise<RepoRawWeeklyStat[] | null> {
-  const dbCache = await readRepoWeeklyStatsRecord(repoOwner, repoName);
-  if (!dbCache || !Array.isArray(dbCache.stats) || dbCache.stats.length === 0) return null;
-  debug(`[GitHub-Repo] Using DB cache for ${repoOwner}/${repoName}`);
-  return dbCache.stats.toSorted((a, b) => a.w - b.w);
+function sortWeeklyStats(stats: RepoRawWeeklyStat[]): RepoRawWeeklyStat[] {
+  return stats.toSorted((a, b) => a.w - b.w);
+}
+
+function getUsableCachedStats(
+  cachedRecord: RepoWeeklyStatCache | null,
+): RepoRawWeeklyStat[] | null {
+  if (!cachedRecord || !Array.isArray(cachedRecord.stats) || cachedRecord.stats.length === 0) {
+    return null;
+  }
+  return sortWeeklyStats(cachedRecord.stats);
+}
+
+function isUsableCachedOutcome(cachedRecord: RepoWeeklyStatCache | null): boolean {
+  if (!cachedRecord) return false;
+  return (
+    (cachedRecord.status === "complete" && cachedRecord.stats.length > 0) ||
+    cachedRecord.status === "empty_no_user_contribs"
+  );
 }
 
 async function fetchRepoStats(
@@ -36,12 +48,56 @@ async function fetchRepoStats(
   repoName: string,
   githubRepoOwner: string,
   signal?: AbortSignal,
-): Promise<{ stats: RepoRawWeeklyStat[]; status: RepoWeeklyStatCache["status"] }> {
-  const contributors = await fetchContributorStats(repoOwner, repoName, githubRepoOwner, signal);
+  requestConfig?: {
+    etag?: string;
+    rateLimitTracker?: GitHubRateLimitTracker;
+  },
+): Promise<{
+  stats: RepoRawWeeklyStat[];
+  status: RepoWeeklyStatCache["status"];
+  notModified: boolean;
+  etag?: string | null;
+}> {
+  let notModified = false;
+  let capturedEtag: string | null | undefined;
+  const requestOptions: GitHubContributorStatsRequestOptions = {
+    ...(requestConfig?.etag ? { etag: requestConfig.etag } : {}),
+    ...(requestConfig?.rateLimitTracker
+      ? { rateLimitTracker: requestConfig.rateLimitTracker }
+      : {}),
+    onEtag: (etag) => {
+      capturedEtag = etag;
+    },
+    onNotModified: (etag) => {
+      notModified = true;
+      capturedEtag = etag;
+    },
+  };
+  const contributors = await fetchContributorStats(
+    repoOwner,
+    repoName,
+    githubRepoOwner,
+    signal,
+    requestOptions,
+  );
+  if (notModified) {
+    return {
+      stats: [],
+      status: "complete",
+      notModified: true,
+      etag: capturedEtag,
+    };
+  }
+
   const ownerStats = filterContributorStats(contributors, githubRepoOwner);
 
   if (!ownerStats?.weeks?.length) {
-    return { stats: [], status: "empty_no_user_contribs" };
+    return {
+      stats: [],
+      status: "empty_no_user_contribs",
+      notModified: false,
+      etag: capturedEtag,
+    };
   }
 
   const userStats = ownerStats.weeks.map((w: RepoRawWeeklyStat) => ({
@@ -50,7 +106,12 @@ async function fetchRepoStats(
     d: w.d,
     c: w.c,
   }));
-  return { stats: userStats.toSorted((a, b) => a.w - b.w), status: "complete" };
+  return {
+    stats: sortWeeklyStats(userStats),
+    status: "complete",
+    notModified: false,
+    etag: capturedEtag,
+  };
 }
 
 function filterValidStats(stats: RepoRawWeeklyStat[]): Required<RepoRawWeeklyStat>[] {
@@ -96,60 +157,116 @@ function accumulateWeeklyStats(
 }
 
 export async function processSingleRepository(
-  { repo, githubRepoOwner, trailingYearFromDate, now }: SingleRepoProcessingInput,
+  {
+    repo,
+    githubRepoOwner,
+    trailingYearFromDate,
+    now,
+    rateLimitTracker,
+    onNetworkFetch,
+  }: SingleRepoProcessingInput,
   signal?: AbortSignal,
 ): Promise<SingleRepoProcessingResult> {
   signal?.throwIfAborted();
   const repoOwner = repo.owner.login;
   const repoName = repo.name;
+  const cachedRecord = await readRepoWeeklyStatsRecord(repoOwner, repoName);
+  const cachedUsable = isUsableCachedOutcome(cachedRecord);
 
   let stats: RepoRawWeeklyStat[] = [];
   let status: RepoWeeklyStatCache["status"] = "fetch_error";
   let dataComplete = true;
 
-  try {
-    const result = await fetchRepoStats(repoOwner, repoName, githubRepoOwner, signal);
-    stats = result.stats;
-    status = result.status;
-
-    if (isErrorOrPendingStatus(status)) {
-      console.warn(`[GitHub-Repo] No data for ${repoOwner}/${repoName} (status: ${status})`);
-      dataComplete = false;
-    } else {
-      const validStats = filterValidStats(stats);
-      signal?.throwIfAborted();
-      await writeRepoWeeklyStatsRecord(repoOwner, repoName, {
-        repoOwnerLogin: repoOwner,
-        repoName,
-        lastFetched: now.toISOString(),
-        status,
-        stats: validStats,
+  if (cachedUsable && cachedRecord && repo.pushedAt && cachedRecord.pushedAt === repo.pushedAt) {
+    stats = sortWeeklyStats(cachedRecord.stats);
+    status = cachedRecord.status;
+    debug(`[GitHub-Repo] Skipping unchanged repository ${repoOwner}/${repoName}`);
+  } else if (rateLimitTracker?.isRateLimited()) {
+    status = "pending_rate_limit";
+    dataComplete = false;
+    const dbCache = getUsableCachedStats(cachedRecord);
+    if (dbCache) {
+      debug(`[GitHub-Repo] Using DB cache for ${repoOwner}/${repoName}`);
+      stats = dbCache;
+    }
+  } else {
+    try {
+      onNetworkFetch?.();
+      const result = await fetchRepoStats(repoOwner, repoName, githubRepoOwner, signal, {
+        etag: cachedUsable ? (cachedRecord?.etag ?? undefined) : undefined,
+        rateLimitTracker,
       });
+
+      if (result.notModified && cachedRecord) {
+        stats = sortWeeklyStats(cachedRecord.stats);
+        status = cachedRecord.status;
+        const resolvedPushedAt = repo.pushedAt ?? cachedRecord.pushedAt ?? undefined;
+        const resolvedEtag = result.etag ?? cachedRecord.etag ?? undefined;
+        const metadataChanged =
+          (repo.pushedAt !== undefined && repo.pushedAt !== cachedRecord.pushedAt) ||
+          (result.etag !== undefined && result.etag !== null && result.etag !== cachedRecord.etag);
+        if (metadataChanged) {
+          signal?.throwIfAborted();
+          await writeRepoWeeklyStatsRecord(repoOwner, repoName, {
+            repoOwnerLogin: repoOwner,
+            repoName,
+            lastFetched: now.toISOString(),
+            status,
+            stats: filterValidStats(stats),
+            ...(resolvedPushedAt ? { pushedAt: resolvedPushedAt } : {}),
+            ...(resolvedEtag ? { etag: resolvedEtag } : {}),
+          });
+        }
+      } else {
+        stats = result.stats;
+        status = result.status;
+
+        if (isErrorOrPendingStatus(status)) {
+          console.warn(`[GitHub-Repo] No data for ${repoOwner}/${repoName} (status: ${status})`);
+          dataComplete = false;
+        } else {
+          const validStats = filterValidStats(stats);
+          signal?.throwIfAborted();
+          await writeRepoWeeklyStatsRecord(repoOwner, repoName, {
+            repoOwnerLogin: repoOwner,
+            repoName,
+            lastFetched: now.toISOString(),
+            status,
+            stats: validStats,
+            ...(repo.pushedAt ? { pushedAt: repo.pushedAt } : {}),
+            ...(result.etag ? { etag: result.etag } : {}),
+          });
+        }
+      }
+    } catch (error: unknown) {
+      signal?.throwIfAborted();
+      if (error instanceof GitHubContributorStatsPendingError) {
+        status = "pending_202_from_api";
+        dataComplete = false;
+        console.info(`[GitHub-Repo] Stats generating for ${repoOwner}/${repoName}`);
+      } else if (error instanceof GitHubContributorStatsRateLimitError) {
+        status = "pending_rate_limit";
+        dataComplete = false;
+        rateLimitTracker?.recordRateLimit("rest", error.resetAtMs);
+        console.info(`[GitHub-Repo] Rate limited for ${repoOwner}/${repoName}`);
+      } else if (error instanceof GitHubContributorStatsUnavailableError) {
+        status = "fetch_error";
+        dataComplete = false;
+        console.info(
+          `[GitHub-Repo] LOC unavailable for ${repoOwner}/${repoName}; retaining cached statistics if present (GitHub 10,000-commit limit)`,
+        );
+      } else {
+        const categorized = createCategorizedError(error, "github");
+        console.warn(`[GitHub-Repo] Error for ${repoOwner}/${repoName}:`, categorized.message);
+        status = "fetch_error";
+        dataComplete = false;
+      }
+      const dbCache = getUsableCachedStats(cachedRecord);
+      if (dbCache) {
+        debug(`[GitHub-Repo] Using DB cache for ${repoOwner}/${repoName}`);
+        stats = dbCache;
+      }
     }
-  } catch (error: unknown) {
-    signal?.throwIfAborted();
-    if (error instanceof GitHubContributorStatsPendingError) {
-      status = "pending_202_from_api";
-      dataComplete = false;
-      console.info(`[GitHub-Repo] Stats generating for ${repoOwner}/${repoName}`);
-    } else if (error instanceof GitHubContributorStatsRateLimitError) {
-      status = "pending_rate_limit";
-      dataComplete = false;
-      console.info(`[GitHub-Repo] Rate limited for ${repoOwner}/${repoName}`);
-    } else if (error instanceof GitHubContributorStatsUnavailableError) {
-      status = "fetch_error";
-      dataComplete = false;
-      console.info(
-        `[GitHub-Repo] LOC unavailable for ${repoOwner}/${repoName}; retaining cached statistics if present (GitHub 10,000-commit limit)`,
-      );
-    } else {
-      const categorized = createCategorizedError(error, "github");
-      console.warn(`[GitHub-Repo] Error for ${repoOwner}/${repoName}:`, categorized.message);
-      status = "fetch_error";
-      dataComplete = false;
-    }
-    const dbCache = await loadCachedRepoStats(repoOwner, repoName);
-    if (dbCache) stats = dbCache;
   }
   signal?.throwIfAborted();
 

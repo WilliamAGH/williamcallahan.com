@@ -1,14 +1,5 @@
-import type {
-  fetchContributedRepositories,
-  fetchContributionCalendar,
-  fetchContributionYears,
-  getGitHubUsername,
-  isGitHubApiConfigured,
-} from "@/lib/data-access/github-api";
-import type {
-  readRepoWeeklyStatsRecord,
-  writeGitHubActivityRefreshRecord,
-} from "@/lib/data-access/github-storage";
+import type * as A from "@/lib/data-access/github-api";
+import type * as S from "@/lib/data-access/github-storage";
 import type { processSingleRepository } from "@/lib/data-access/github-repo-processor";
 import type { isOperationAllowed } from "@/lib/rate-limiter";
 
@@ -22,26 +13,36 @@ const {
   mockReadRepoWeeklyStatsRecord,
   mockWriteGitHubActivityRefreshRecord,
 } = vi.hoisted(() => ({
-  mockFetchContributedRepositories: vi.fn<typeof fetchContributedRepositories>(),
-  mockFetchContributionCalendar: vi.fn<typeof fetchContributionCalendar>(),
-  mockFetchContributionYears: vi.fn<typeof fetchContributionYears>(),
-  mockIsGitHubApiConfigured: vi.fn<typeof isGitHubApiConfigured>(),
+  mockFetchContributedRepositories: vi.fn<typeof A.fetchContributedRepositories>(),
+  mockFetchContributionCalendar: vi.fn<typeof A.fetchContributionCalendar>(),
+  mockFetchContributionYears: vi.fn<typeof A.fetchContributionYears>(),
+  mockIsGitHubApiConfigured: vi.fn<typeof A.isGitHubApiConfigured>(),
   mockIsOperationAllowed: vi.fn<typeof isOperationAllowed>(),
   mockProcessSingleRepository: vi.fn<typeof processSingleRepository>(),
-  mockReadRepoWeeklyStatsRecord: vi.fn<typeof readRepoWeeklyStatsRecord>(),
-  mockWriteGitHubActivityRefreshRecord: vi.fn<typeof writeGitHubActivityRefreshRecord>(),
+  mockReadRepoWeeklyStatsRecord: vi.fn<typeof S.readRepoWeeklyStatsRecord>(),
+  mockWriteGitHubActivityRefreshRecord: vi.fn<typeof S.writeGitHubActivityRefreshRecord>(),
 }));
 
 vi.mock("@/lib/data-access/github-api", () => ({
   fetchContributionCalendar: mockFetchContributionCalendar,
   fetchContributionYears: mockFetchContributionYears,
   fetchContributedRepositories: mockFetchContributedRepositories,
-  getGitHubUsername: vi.fn<typeof getGitHubUsername>(() => "test-owner"),
+  getGitHubUsername: vi.fn<typeof A.getGitHubUsername>(() => "test-owner"),
   isGitHubApiConfigured: mockIsGitHubApiConfigured,
 }));
 vi.mock("@/lib/data-access/github-storage", () => ({
   readRepoWeeklyStatsRecord: mockReadRepoWeeklyStatsRecord,
   writeGitHubActivityRefreshRecord: mockWriteGitHubActivityRefreshRecord,
+  readPriorYearContributionCache: vi.fn<typeof S.readPriorYearContributionCache>(async () => null),
+  writePriorYearContributionCache: vi.fn<typeof S.writePriorYearContributionCache>(async () => {}),
+  readHistoricalRepoInventoryCache: vi.fn<typeof S.readHistoricalRepoInventoryCache>(
+    async () => null,
+  ),
+  writeHistoricalRepoInventoryCache: vi.fn<typeof S.writeHistoricalRepoInventoryCache>(
+    async () => {},
+  ),
+  readGitHubRateLimitCooldown: vi.fn<typeof S.readGitHubRateLimitCooldown>(async () => null),
+  writeGitHubRateLimitCooldown: vi.fn<typeof S.writeGitHubRateLimitCooldown>(async () => {}),
 }));
 vi.mock("@/lib/data-access/github-repo-processor", () => ({
   processSingleRepository: mockProcessSingleRepository,
@@ -76,14 +77,12 @@ type RefreshGitHubActivityResult = NonNullable<
   Awaited<ReturnType<typeof refreshGitHubActivityDataFromApi>>
 >;
 
-let persistedRefresh: Parameters<typeof writeGitHubActivityRefreshRecord> | undefined;
+let persistedRefresh: Parameters<typeof S.writeGitHubActivityRefreshRecord> | undefined;
 
 function calendarResponse(totalContributions: number): GraphQLUserContributionsResponse {
   return {
     user: {
-      contributionsCollection: {
-        contributionCalendar: { totalContributions, weeks: [] },
-      },
+      contributionsCollection: { contributionCalendar: { totalContributions, weeks: [] } },
     },
   };
 }

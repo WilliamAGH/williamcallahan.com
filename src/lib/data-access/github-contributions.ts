@@ -7,9 +7,14 @@
 const MAX_CONTRIBUTION_LEVEL = 4;
 
 import { isDateInRange } from "@/lib/utils/date-format";
-import type { GraphQLContributionDay, GraphQLContributionCalendar } from "@/types/github";
+import type {
+  GraphQLContributionDay,
+  GraphQLContributionCalendar,
+  GitHubRateLimitTracker,
+} from "@/types/github";
 import type { ContributionDay } from "@/types/schemas/github-storage";
 import { fetchContributionCalendar, fetchContributionYears } from "./github-api";
+import { readPriorYearContributionCache, writePriorYearContributionCache } from "./github-storage";
 
 // Contribution level mapping
 const CONTRIBUTION_LEVELS: Record<string, 0 | 1 | 2 | 3 | 4> = {
@@ -128,10 +133,12 @@ export async function fetchTrailingYearContributionCalendar(
     githubRepoOwner,
     fromDate,
     toDate,
+    rateLimitTracker,
   }: {
     githubRepoOwner: string;
     fromDate: Date;
     toDate: Date;
+    rateLimitTracker?: GitHubRateLimitTracker;
   },
   signal?: AbortSignal,
 ): Promise<{ totalContributions: number; contributionDays: ContributionDay[] }> {
@@ -140,6 +147,7 @@ export async function fetchTrailingYearContributionCalendar(
     fromDate.toISOString(),
     toDate.toISOString(),
     signal,
+    rateLimitTracker,
   );
   if (!response.user)
     throw new Error(`GitHub contribution calendar unavailable for ${githubRepoOwner}`);
@@ -157,23 +165,72 @@ export async function fetchHistoricalContributionTotal(
   username: string,
   before: Date,
   signal?: AbortSignal,
+  preloadedYears?: number[],
+  rateLimitTracker?: GitHubRateLimitTracker,
 ): Promise<number> {
-  const years = await fetchContributionYears(username, signal);
+  const years =
+    preloadedYears ?? (await fetchContributionYears(username, signal, rateLimitTracker));
   const historicalEnd = before.getTime() - 1;
+  const currentUtcYear = new Date().getUTCFullYear();
+  const existingCache = await readPriorYearContributionCache(username);
+  const cachedYears: Record<string, number> = { ...existingCache?.completedYears };
+  let cacheDirty = false;
   let total = 0;
-  for (const year of new Set(years)) {
-    signal?.throwIfAborted();
-    const start = Date.UTC(year, 0, 1);
-    if (start > historicalEnd) continue;
-    const end = Math.min(Date.UTC(year + 1, 0, 1) - 1, historicalEnd);
-    const response = await fetchContributionCalendar(
+
+  try {
+    for (const year of new Set(years)) {
+      signal?.throwIfAborted();
+      const start = Date.UTC(year, 0, 1);
+      if (start > historicalEnd) continue;
+      const fullYearEnd = Date.UTC(year + 1, 0, 1) - 1;
+      const end = Math.min(fullYearEnd, historicalEnd);
+      const isFullCompletedPriorYear = year < currentUtcYear && end === fullYearEnd;
+      const yearKey = String(year);
+      const cachedTotal = isFullCompletedPriorYear ? cachedYears[yearKey] : undefined;
+      if (cachedTotal !== undefined) {
+        total += cachedTotal;
+        continue;
+      }
+
+      const response = await fetchContributionCalendar(
+        username,
+        new Date(start).toISOString(),
+        new Date(end).toISOString(),
+        signal,
+        rateLimitTracker,
+      );
+      if (!response.user) throw new Error(`GitHub historical calendar unavailable for ${username}`);
+      const yearTotal =
+        response.user.contributionsCollection.contributionCalendar.totalContributions;
+      total += yearTotal;
+
+      if (isFullCompletedPriorYear) {
+        cachedYears[yearKey] = yearTotal;
+        cacheDirty = true;
+      }
+    }
+  } catch (error) {
+    if (cacheDirty) {
+      try {
+        await writePriorYearContributionCache(username, {
+          username,
+          completedYears: cachedYears,
+        });
+      } catch (persistError) {
+        console.warn(
+          "[GitHub] Failed to persist partial prior-year contribution cache:",
+          persistError,
+        );
+      }
+    }
+    throw error;
+  }
+
+  if (cacheDirty) {
+    await writePriorYearContributionCache(username, {
       username,
-      new Date(start).toISOString(),
-      new Date(end).toISOString(),
-      signal,
-    );
-    if (!response.user) throw new Error(`GitHub historical calendar unavailable for ${username}`);
-    total += response.user.contributionsCollection.contributionCalendar.totalContributions;
+      completedYears: cachedYears,
+    });
   }
   return total;
 }

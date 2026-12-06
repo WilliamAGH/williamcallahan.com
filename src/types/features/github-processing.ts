@@ -1,4 +1,4 @@
-import type { GraphQLRepoNode } from "@/types/github";
+import type { GitHubRateLimitTracker, GraphQLRepoNode } from "@/types/github";
 import type {
   GitHubActivitySummary,
   PriorYearCommitSummary,
@@ -27,6 +27,8 @@ export type SingleRepoProcessingInput = {
   githubRepoOwner: string;
   trailingYearFromDate: Date;
   now: Date;
+  rateLimitTracker?: GitHubRateLimitTracker;
+  onNetworkFetch?: () => void;
 };
 
 /** Result of processing a single repository */
@@ -60,6 +62,7 @@ export type RepoProcessingInput = {
   githubRepoOwner: string;
   trailingYearFromDate: Date;
   now: Date;
+  rateLimitTracker?: GitHubRateLimitTracker;
 };
 
 /** Helper type for intermediate processing results */

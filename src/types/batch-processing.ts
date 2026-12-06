@@ -2,7 +2,36 @@
  * Batch Processing Type Definitions
  */
 
-import type { RetryConfig } from "@/types/lib";
+import type { DataUpdaterFlag, RetryConfig } from "@/types/lib";
+
+export type BootstrapDatasetFreshnessSnapshot = {
+  bookmarksFetchedAt: number | null;
+  booksUpdatedAt: number | null;
+  githubUpdatedAt: number | null;
+  githubCooldownResetAtMs: number | null;
+  logosUpdatedAt: number | null;
+  searchIndexesUpdatedAt: number | null;
+};
+
+export type BootstrapFreshnessProbe = {
+  bookmarks_fetched_at: string | number | null;
+  books_updated_at: string | number | null;
+  logos_updated_at: string | number | null;
+  search_indexes_updated_at: string | number | null;
+  github_updated_at: string | number | null;
+  github_cooldown_payload: {
+    resetAtMs?: number;
+    source?: string;
+    recordedAtMs?: number;
+  } | null;
+};
+
+export type BootstrapUpdatePlan = {
+  flagsToRun: DataUpdaterFlag[];
+  allStale: boolean;
+  allFresh: boolean;
+  skippedReasons: string[];
+};
 
 export type LogLevel = "info" | "warn" | "error";
 

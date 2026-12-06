@@ -16,6 +16,7 @@ import type {
 } from "@/types/features/github-processing";
 
 const CONCURRENT_REPO_LIMIT = 5;
+const INTER_BATCH_DELAY_MS = 500;
 
 function initializePriorYearStats(): PriorYearCommitSummary {
   return {
@@ -112,7 +113,7 @@ function aggregateResults(repoResults: RepoWithResult[]): RepoProcessingResult {
 }
 
 export async function processRepositoryStats(
-  { repos, githubRepoOwner, trailingYearFromDate, now }: RepoProcessingInput,
+  { repos, githubRepoOwner, trailingYearFromDate, now, rateLimitTracker }: RepoProcessingInput,
   signal?: AbortSignal,
 ): Promise<RepoProcessingResult> {
   const successfulResults: RepoWithResult[] = [];
@@ -120,12 +121,22 @@ export async function processRepositoryStats(
   for (let offset = 0; offset < repos.length; offset += CONCURRENT_REPO_LIMIT) {
     signal?.throwIfAborted();
     const batch = repos.slice(offset, offset + CONCURRENT_REPO_LIMIT);
+    let batchTouchedNetwork = false;
     // Drain every active request on cancellation before returning or starting another batch.
     const results = await Promise.allSettled(
       batch.map(async (repo) => ({
         repo,
         result: await processSingleRepository(
-          { repo, githubRepoOwner, trailingYearFromDate, now },
+          {
+            repo,
+            githubRepoOwner,
+            trailingYearFromDate,
+            now,
+            rateLimitTracker,
+            onNetworkFetch: () => {
+              batchTouchedNetwork = true;
+            },
+          },
           signal,
         ),
       })),
@@ -138,7 +149,13 @@ export async function processRepositoryStats(
     console.log(
       `[DataAccess/GitHub] Processing repositories: ${Math.min(offset + batch.length, repos.length)}/${repos.length} (${failedRepoCount} failed)`,
     );
-    if (offset + batch.length < repos.length) await waitForGitHubRetry(500, signal);
+    if (
+      offset + batch.length < repos.length &&
+      batchTouchedNetwork &&
+      !rateLimitTracker?.isRateLimited()
+    ) {
+      await waitForGitHubRetry(INTER_BATCH_DELAY_MS, signal);
+    }
   }
 
   const aggregated = aggregateResults(successfulResults);

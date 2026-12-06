@@ -52,15 +52,18 @@ export async function retryGitHubOperation<T>(
       signal?.throwIfAborted();
       if (attempt >= (options.maxRetries ?? 3)) throw error;
       options.onRetry?.(error, attempt + 1);
-      await waitForGitHubRetry(
-        computeExponentialDelay(
-          attempt + 1,
-          options.baseDelay ?? 1_000,
-          options.maxBackoff ?? 30_000,
-          options.jitter ? 0.2 : 0,
-        ),
-        signal,
+      const fallbackDelayMs = computeExponentialDelay(
+        attempt + 1,
+        options.baseDelay ?? 1_000,
+        options.maxBackoff ?? 30_000,
+        options.jitter ? 0.2 : 0,
       );
+      const normalized = error instanceof Error ? error : new Error(String(error));
+      const resolvedDelayMs = options.resolveDelay
+        ? options.resolveDelay(normalized, attempt + 1, fallbackDelayMs)
+        : fallbackDelayMs;
+      const boundedDelayMs = Math.min(Math.max(resolvedDelayMs, 0), options.maxBackoff ?? 30_000);
+      await waitForGitHubRetry(boundedDelayMs, signal);
     }
   }
 }

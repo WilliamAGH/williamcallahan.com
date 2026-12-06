@@ -105,6 +105,8 @@ export interface RetryConfig {
   isRetryable?: (error: unknown) => boolean;
   /** Callback for each retry attempt */
   onRetry?: (error: unknown, attempt: number) => void;
+  /** Optional override for delay duration (e.g. honoring Retry-After) */
+  resolveDelay?: (error: Error, attempt: number, fallbackDelayMs: number) => number;
   /** Whether to log debug messages */
   debug?: boolean;
 }

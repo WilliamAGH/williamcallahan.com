@@ -9,7 +9,13 @@ import { generateGitHubStatsCSV, parseGitHubStatsCSV } from "@/lib/utils/csv";
 import { repairCsvData, filterContributorStats } from "@/lib/data-access/github-processing";
 import { readRepoCsvChecksum } from "@/lib/db/queries/github-activity";
 import { writeRepoCsvChecksumToDb } from "@/lib/db/mutations/github-activity";
-import type { GithubContributorStatsEntry, GraphQLRepoNode } from "@/types/github";
+import type {
+  CsvRepairOptions,
+  GitHubContributorStatsRequestOptions,
+  GitHubRateLimitTracker,
+  GithubContributorStatsEntry,
+  GraphQLRepoNode,
+} from "@/types/github";
 import type { ChecksumCircuitState, CsvRepairResult } from "@/types/features/github-processing";
 import {
   fetchContributedRepositories,
@@ -134,15 +140,50 @@ async function repairFromApi(
   repoOwner: string,
   repoName: string,
   signal?: AbortSignal,
+  rateLimitTracker?: GitHubRateLimitTracker,
+  cachedEtag?: string | null,
+  pushedAt?: string,
 ): Promise<boolean> {
+  if (rateLimitTracker?.isRateLimited()) {
+    return false;
+  }
   let contributorStats: GithubContributorStatsEntry[];
+  let notModified = false;
+  let capturedEtag: string | null | undefined;
   try {
-    contributorStats = await fetchContributorStats(repoOwner, repoName, GITHUB_REPO_OWNER, signal);
+    if (cachedEtag || rateLimitTracker) {
+      const requestOptions: GitHubContributorStatsRequestOptions = {
+        ...(cachedEtag ? { etag: cachedEtag } : {}),
+        ...(rateLimitTracker ? { rateLimitTracker } : {}),
+        onEtag: (etag) => {
+          capturedEtag = etag;
+        },
+        onNotModified: (etag) => {
+          notModified = true;
+          capturedEtag = etag;
+        },
+      };
+      contributorStats = await fetchContributorStats(
+        repoOwner,
+        repoName,
+        GITHUB_REPO_OWNER,
+        signal,
+        requestOptions,
+      );
+    } else {
+      contributorStats = await fetchContributorStats(
+        repoOwner,
+        repoName,
+        GITHUB_REPO_OWNER,
+        signal,
+      );
+    }
   } catch (error: unknown) {
     signal?.throwIfAborted();
     if (error instanceof GitHubContributorStatsPendingError) {
       console.info(`[GitHub-CSV] Stats generating for ${repoOwner}/${repoName}`);
     } else if (error instanceof GitHubContributorStatsRateLimitError) {
+      rateLimitTracker?.recordRateLimit("rest", error.resetAtMs);
       console.info(`[GitHub-CSV] Rate limited for ${repoOwner}/${repoName}`);
     } else if (error instanceof GitHubContributorStatsUnavailableError) {
       console.info(
@@ -153,6 +194,10 @@ async function repairFromApi(
       console.warn(`[GitHub-CSV] API error for ${repoOwner}/${repoName}:`, categorized.message);
     }
     return false;
+  }
+
+  if (notModified) {
+    return true;
   }
 
   const ownerStats = filterContributorStats(contributorStats, GITHUB_REPO_OWNER);
@@ -178,12 +223,17 @@ async function repairFromApi(
     lastFetched: nowIso,
     status: "complete",
     stats: weeklyStats,
+    ...(pushedAt ? { pushedAt } : {}),
+    ...(capturedEtag ? { etag: capturedEtag } : {}),
   });
   console.log(`[GitHub-CSV] Repaired ${repoOwner}/${repoName}: ${weeklyStats.length} weeks`);
   return true;
 }
 
-export async function detectAndRepairCsvFiles(signal?: AbortSignal): Promise<CsvRepairResult> {
+export async function detectAndRepairCsvFiles(
+  signal?: AbortSignal,
+  options?: CsvRepairOptions,
+): Promise<CsvRepairResult> {
   signal?.throwIfAborted();
   console.log("[GitHub-CSV] Running repo weekly stats integrity check and repair...");
 
@@ -199,20 +249,28 @@ export async function detectAndRepairCsvFiles(signal?: AbortSignal): Promise<Csv
   }
 
   let repoList: GraphQLRepoNode[] = [];
-  try {
-    const { repositories } = await fetchContributedRepositories(GITHUB_REPO_OWNER, signal);
-    repoList = repositories;
-  } catch (error: unknown) {
-    signal?.throwIfAborted();
-    const categorized = createCategorizedError(error, "github");
-    console.error("[GitHub-CSV] Failed to fetch repository list:", categorized.message);
-    return {
-      scannedRepos: 0,
-      repairedRepos: 0,
-      failedRepairs: 0,
-      checksumFailures: 0,
-      checksumCircuitOpen: false,
-    };
+  if (options?.repositories) {
+    repoList = options.repositories;
+  } else {
+    try {
+      const { repositories } = await fetchContributedRepositories(
+        GITHUB_REPO_OWNER,
+        signal,
+        options?.rateLimitTracker ? { rateLimitTracker: options.rateLimitTracker } : undefined,
+      );
+      repoList = repositories;
+    } catch (error: unknown) {
+      signal?.throwIfAborted();
+      const categorized = createCategorizedError(error, "github");
+      console.error("[GitHub-CSV] Failed to fetch repository list:", categorized.message);
+      return {
+        scannedRepos: 0,
+        repairedRepos: 0,
+        failedRepairs: 0,
+        checksumFailures: 0,
+        checksumCircuitOpen: false,
+      };
+    }
   }
 
   console.log(`[GitHub-CSV] Checking ${repoList.length} repositories`);
@@ -277,11 +335,26 @@ export async function detectAndRepairCsvFiles(signal?: AbortSignal): Promise<Csv
         }
 
         repairedCount++;
+      } else if (options?.skipMissingRepoApiRepair) {
+        continue;
+      } else if (
+        cache?.status === "empty_no_user_contribs" &&
+        repo.pushedAt &&
+        cache.pushedAt === repo.pushedAt
+      ) {
+        continue;
       } else {
         console.log(
           `[GitHub-CSV] No existing repo weekly stats for ${repoOwner}/${repoName}, fetching from API`,
         );
-        const success = await repairFromApi(repoOwner, repoName, signal);
+        const success = await repairFromApi(
+          repoOwner,
+          repoName,
+          signal,
+          options?.rateLimitTracker,
+          cache?.etag,
+          repo.pushedAt ?? undefined,
+        );
         if (success) {
           repairedCount++;
         } else {

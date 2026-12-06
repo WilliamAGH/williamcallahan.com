@@ -49,7 +49,8 @@ export async function runGitHubActivityRefresh(): Promise<GitHubActivityRefreshS
       },
       {
         ...GITHUB_ACTIVITY_PRESERVED_DATA_RETRY,
-        isRetryable: (error) => error instanceof GitHubActivityRefreshPreservedError,
+        isRetryable: (error) =>
+          error instanceof GitHubActivityRefreshPreservedError && error.retryable,
         onRetry: (error, attempt) => {
           if (error instanceof GitHubActivityRefreshPreservedError) {
             logger.warn("[DataFetchManager] Retrying preserved GitHub activity refresh", {
@@ -89,7 +90,7 @@ export async function runGitHubActivityRefresh(): Promise<GitHubActivityRefreshS
           degraded: error.degraded,
           reason: error.reason,
           retryable: error.retryable,
-          retries: GITHUB_ACTIVITY_PRESERVED_DATA_RETRY.maxRetries,
+          retries: error.retryable ? GITHUB_ACTIVITY_PRESERVED_DATA_RETRY.maxRetries : 0,
         },
       );
       return {

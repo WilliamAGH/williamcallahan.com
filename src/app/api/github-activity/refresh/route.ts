@@ -14,6 +14,7 @@ import { refreshGitHubActivityDataFromApi } from "@/lib/data-access/github";
 import {
   GITHUB_ACTIVITY_PRESERVED_DATA_RETRY,
   GitHubActivityRefreshPreservedError,
+  GitHubUpstreamUnavailableError,
 } from "@/lib/data-access/github-refresh-outcome";
 import { TIME_CONSTANTS } from "@/lib/constants";
 import { NextResponse, type NextRequest } from "next/server";
@@ -194,6 +195,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
       return buildApiServiceBusyResponse({
         retryAfterSeconds: GITHUB_ACTIVITY_PRESERVED_DATA_RETRY.baseDelay / 1000,
+        message: error.message,
+      });
+    }
+
+    if (error instanceof GitHubUpstreamUnavailableError) {
+      const defaultBusySeconds = GITHUB_ACTIVITY_PRESERVED_DATA_RETRY.baseDelay / 1000;
+      const retryAfterSeconds =
+        error.resetAtMs !== undefined
+          ? Math.max(Math.ceil((error.resetAtMs - Date.now()) / 1000), defaultBusySeconds)
+          : defaultBusySeconds;
+      console.warn(
+        "[API Refresh] GitHub upstream temporarily unavailable; returning service busy",
+        { reason: error.reason, retryAfterSeconds },
+      );
+      return buildApiServiceBusyResponse({
+        retryAfterSeconds,
         message: error.message,
       });
     }

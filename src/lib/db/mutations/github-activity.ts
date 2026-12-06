@@ -18,8 +18,11 @@ import {
   type GitHubActivitySegment,
   type GitHubActivitySummary,
   type GitHubActivityWriteIntent,
+  type GitHubRateLimitCooldown,
+  type PriorYearContributionCache,
   type RepoWeeklyStatCache,
 } from "@/types/schemas/github-storage";
+import type { HistoricalRepoInventoryCache } from "@/types/github";
 
 const GITHUB_ACTIVITY_REFRESH_LOCK = "github-activity-refresh-global";
 
@@ -272,4 +275,36 @@ export async function deleteRepoWeeklyStatsFromDb(owner: string, repo: string): 
         eq(githubActivityStore.qualifier, qualifier),
       ),
     );
+}
+
+/**
+ * Persist completed prior-year contribution calendar totals for a GitHub user.
+ */
+export async function writePriorYearContributionCacheToDb(
+  username: string,
+  cache: PriorYearContributionCache,
+): Promise<void> {
+  assertDatabaseWriteAllowed("writePriorYearContributionCacheToDb");
+  await upsertDocument("prior-year-contributions", username.toLowerCase(), cache);
+}
+
+/**
+ * Persist completed historical repository inventory cache for a GitHub user.
+ */
+export async function writeHistoricalRepoInventoryCacheToDb(
+  username: string,
+  cache: HistoricalRepoInventoryCache,
+): Promise<void> {
+  assertDatabaseWriteAllowed("writeHistoricalRepoInventoryCacheToDb");
+  await upsertDocument("historical-repo-inventory", username.toLowerCase(), cache);
+}
+
+/**
+ * Persist global GitHub API rate-limit cooldown window.
+ */
+export async function writeGitHubRateLimitCooldownToDb(
+  cooldown: GitHubRateLimitCooldown,
+): Promise<void> {
+  assertDatabaseWriteAllowed("writeGitHubRateLimitCooldownToDb");
+  await upsertDocument("rate-limit-cooldown", GITHUB_ACTIVITY_GLOBAL_QUALIFIER, cooldown);
 }

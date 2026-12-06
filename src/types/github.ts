@@ -23,9 +23,24 @@ export const GraphQLRepoNodeSchema = z.object({
   nameWithOwner: z.string(),
   isFork: z.boolean(),
   isPrivate: z.boolean(),
+  pushedAt: z.string().nullable().optional(),
 });
 
 export type GraphQLRepoNode = z.infer<typeof GraphQLRepoNodeSchema>;
+
+export const historicalRepoYearEntrySchema = z.object({
+  fetchedAt: z.number().int().nonnegative(),
+  repositories: z.array(GraphQLRepoNodeSchema),
+});
+
+export type HistoricalRepoYearEntry = z.infer<typeof historicalRepoYearEntrySchema>;
+
+export const historicalRepoInventoryCacheSchema = z.object({
+  username: z.string(),
+  years: z.record(z.string(), historicalRepoYearEntrySchema),
+});
+
+export type HistoricalRepoInventoryCache = z.infer<typeof historicalRepoInventoryCacheSchema>;
 
 /**
  * Schema for GitHub GraphQL contribution response
@@ -174,3 +189,47 @@ export type GitHubActivityRefreshSummary = import("./lib").DataFetchOperationSum
       }
     | { degraded?: false; reason?: never }
   );
+
+export type GitHubRateLimitSource = "graphql" | "rest";
+
+export type GitHubRateLimitSignal = {
+  status: number;
+  delayMs?: number;
+  resetAtMs?: number;
+  hasExplicitReset: boolean;
+};
+
+export type GitHubRateLimitTracker = {
+  isRateLimited: (nowMs?: number) => boolean;
+  getResetAtMs: () => number | null;
+  getSource: () => GitHubRateLimitSource | null;
+  recordRateLimit: (source: GitHubRateLimitSource, resetAtMs?: number, nowMs?: number) => number;
+};
+
+export type GitHubGraphQLVariables = Record<string, string | number | boolean | null | undefined>;
+
+export type GitHubContributorStatsRequestOptions = {
+  etag?: string;
+  onEtag?: (etag: string | null) => void;
+  onNotModified?: (etag: string | null) => void;
+  rateLimitTracker?: GitHubRateLimitTracker;
+};
+
+export type GitHubContributedReposOptions = {
+  rateLimitTracker?: GitHubRateLimitTracker;
+  cachedHistoricalYears?: Record<string, HistoricalRepoYearEntry>;
+  onHistoricalYearsResolved?: (years: Record<string, HistoricalRepoYearEntry>) => void;
+};
+
+export type GitHubContributedReposResult = {
+  userId: string;
+  repositories: GraphQLRepoNode[];
+  dataComplete: boolean;
+  contributionYears?: number[];
+};
+
+export type CsvRepairOptions = {
+  repositories?: GraphQLRepoNode[];
+  skipMissingRepoApiRepair?: boolean;
+  rateLimitTracker?: GitHubRateLimitTracker;
+};

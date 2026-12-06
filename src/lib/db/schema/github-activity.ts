@@ -6,6 +6,9 @@ export const GITHUB_ACTIVITY_DATA_TYPES = [
   "aggregated-weekly",
   "repo-weekly-stats",
   "csv-checksum",
+  "prior-year-contributions",
+  "historical-repo-inventory",
+  "rate-limit-cooldown",
 ] as const;
 
 export const GITHUB_ACTIVITY_GLOBAL_QUALIFIER = "global" as const;

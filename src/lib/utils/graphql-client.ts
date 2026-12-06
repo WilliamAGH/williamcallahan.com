@@ -26,6 +26,23 @@ export class GraphQLError extends Error {
 }
 
 /**
+ * HTTP error from GraphQL endpoint, preserving status, headers, and bounded response body
+ */
+export class GraphQLHttpError extends Error {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly responseBody?: string;
+
+  constructor(status: number, headers: Headers, responseBody?: string) {
+    super(`GraphQL HTTP error! status: ${status}`);
+    this.name = "GraphQLHttpError";
+    this.status = status;
+    this.headers = headers;
+    this.responseBody = responseBody;
+  }
+}
+
+/**
  * GraphQL Client class for making authenticated GraphQL requests
  */
 export class GraphQLClient {
@@ -53,7 +70,19 @@ export class GraphQLClient {
     this.retryingFetch = async <T>(url: string, options?: FetchOptions): Promise<T> => {
       const response = await retryingHttpFetch(url, options);
       if (!response.ok) {
-        throw new Error(`GraphQL HTTP error! status: ${response.status}`);
+        let responseBody: string | undefined;
+        if (response.body && typeof response.text === "function") {
+          try {
+            const rawBody = await response.text();
+            responseBody = rawBody.length > 0 ? rawBody : undefined;
+          } catch (readError) {
+            debugLog("Failed reading GraphQL HTTP error response body", "warn", {
+              status: response.status,
+              error: readError instanceof Error ? readError.message : String(readError),
+            });
+          }
+        }
+        throw new GraphQLHttpError(response.status, response.headers, responseBody);
       }
       // GraphQL responses follow a standard structure validated by GraphQLResponse<T>
       const json: unknown = await response.json();

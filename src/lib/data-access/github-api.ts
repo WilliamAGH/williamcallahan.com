@@ -10,43 +10,42 @@
 /** GitHub API status codes */
 const HTTP_ACCEPTED = 202;
 const HTTP_NO_CONTENT = 204;
-const HTTP_FORBIDDEN = 403;
-/** Upper bound on discovery requests so contributor lookups cannot exhaust the upstream quota. */
-const MAX_DISCOVERY_REQUESTS = 64;
-/** A contribution window listing this many repositories may be truncated, so it is split in half. */
-const MAX_REPOSITORIES_PER_WINDOW = 100;
 /** Repository histories this large are not counted by the commit-count query. */
 const COMMIT_COUNT_UNAVAILABLE_AT = 10_000;
 
-import { createGitHubGraphQLClient, GraphQLError } from "@/lib/utils/graphql-client";
 import { fetchWithTimeout } from "@/lib/utils/http-client";
-import { isOperationAllowed } from "@/lib/rate-limiter";
 import { debugLog } from "@/lib/utils/debug";
-import { retryWithOptions, RETRY_CONFIGS } from "@/lib/utils/retry";
+import { RETRY_CONFIGS } from "@/lib/utils/retry";
 import type { FetchOptions } from "@/types/http";
 import { retryGitHubOperation, waitForGitHubRetry } from "./github-refresh-budget";
 import {
-  GITHUB_ACTIVITY_UPSTREAM_RETRY,
-  GitHubUpstreamUnavailableError,
-} from "./github-refresh-outcome";
+  discoverHistoricalRepositories,
+  getGitHubApiToken,
+  queryGitHub,
+  waitForGitHubPermit,
+} from "./github-graphql";
+import {
+  createGitHubRateLimitTracker,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_MODIFIED,
+  HTTP_TOO_MANY_REQUESTS,
+  parseRateLimitResetMs,
+  parseRetryAfterMs,
+} from "./github-rate-limit";
 import {
   GitHubGraphQLContributionResponseSchema,
   GraphQLUserContributionsResponseSchema,
   GraphQLContributionYearsResponseSchema,
-  GraphQLHistoricalRepositoriesResponseSchema,
   GraphQLRepositoryCommitCountResponseSchema,
   ContributorStatsResponseSchema,
+  type GitHubContributedReposOptions,
+  type GitHubContributedReposResult,
+  type GitHubContributorStatsRequestOptions,
+  type GitHubRateLimitTracker,
   type GraphQLRepoNode,
   type GraphQLUserContributionsResponse,
   type GithubContributorStatsEntry,
 } from "@/types/github";
-import { GITHUB_API_RATE_LIMIT_CONFIG } from "@/lib/constants";
-import type { Result } from "@/types/lib";
-// GitHub API configuration
-const GITHUB_API_TOKEN =
-  process.env.GITHUB_ACCESS_TOKEN_COMMIT_GRAPH ||
-  process.env.GITHUB_API_TOKEN ||
-  process.env.GITHUB_TOKEN;
 
 const GITHUB_REPO_OWNER = process.env.GITHUB_REPO_OWNER || "WilliamAGH";
 
@@ -62,76 +61,7 @@ export const githubHttpClient = (url: string, options?: FetchOptions) =>
     options?.signal ?? undefined,
   );
 
-async function waitForGitHubPermit(namespace: string, context: string, signal?: AbortSignal) {
-  signal?.throwIfAborted();
-  while (!isOperationAllowed(namespace, context, GITHUB_API_RATE_LIMIT_CONFIG)) {
-    await waitForGitHubRetry(200, signal);
-  }
-}
-
-// Create GraphQL client singleton
-let graphQLClient: ReturnType<typeof createGitHubGraphQLClient> | null = null;
-
-function getGitHubGraphQLClient() {
-  if (!graphQLClient) {
-    if (!GITHUB_API_TOKEN) {
-      throw new Error("GitHub API token is not configured");
-    }
-    graphQLClient = createGitHubGraphQLClient(GITHUB_API_TOKEN, {
-      debug: process.env.NODE_ENV === "development",
-      // Retry the whole query below, including HTTP status errors, without nested retries.
-      retryConfig: { maxRetries: 0 },
-    });
-  }
-  return graphQLClient;
-}
-
-async function queryGitHub(
-  query: string,
-  variables: Record<string, unknown>,
-  signal?: AbortSignal,
-): Promise<unknown> {
-  const client = getGitHubGraphQLClient();
-  return retryGitHubOperation(
-    async () => {
-      try {
-        return await client.query(query, variables, signal ? AbortSignal.any([signal]) : undefined);
-      } catch (error) {
-        signal?.throwIfAborted();
-        if (!(error instanceof Error)) throw error;
-        const causeCode =
-          error.cause instanceof Error && "code" in error.cause ? error.cause.code : undefined;
-        if (
-          /^Request timeout after \d+ms:/.test(error.message) ||
-          causeCode === "UND_ERR_CONNECT_TIMEOUT" ||
-          causeCode === "UND_ERR_HEADERS_TIMEOUT" ||
-          causeCode === "UND_ERR_BODY_TIMEOUT" ||
-          causeCode === "ETIMEDOUT"
-        ) {
-          throw new GitHubUpstreamUnavailableError("upstream-timeout", error);
-        }
-        if (error.message === "GraphQL HTTP error! status: 429") {
-          throw new GitHubUpstreamUnavailableError("upstream-rate-limit", error);
-        }
-        if (error.message === "GraphQL HTTP error! status: 503") {
-          throw new GitHubUpstreamUnavailableError("upstream-unavailable", error);
-        }
-        throw error;
-      }
-    },
-    {
-      ...GITHUB_ACTIVITY_UPSTREAM_RETRY,
-      isRetryable: (error) =>
-        error instanceof GitHubUpstreamUnavailableError ||
-        (!(error instanceof GraphQLError) &&
-          !(error instanceof Error && error.message.startsWith("GraphQL HTTP error! status:")) &&
-          RETRY_CONFIGS.HTTP_CLIENT.isRetryable(error)),
-    },
-    signal,
-  );
-}
-
-// NEW: Custom error to indicate that the GitHub /stats/contributors endpoint
+// Custom error to indicate that the GitHub /stats/contributors endpoint
 // has returned HTTP 202 (stats are being generated). This allows callers to
 // distinguish an expected pending state from an actual fetch/parsing failure.
 export class GitHubContributorStatsPendingError extends Error {
@@ -143,9 +73,18 @@ export class GitHubContributorStatsPendingError extends Error {
 
 // Custom error for GitHub rate limiting
 export class GitHubContributorStatsRateLimitError extends Error {
-  constructor(message: string = "GitHub API rate limit hit (HTTP 403)") {
+  readonly resetAtMs?: number;
+  readonly retryAfterMs?: number;
+
+  constructor(
+    message: string = "GitHub API rate limit hit (HTTP 403)",
+    resetAtMs?: number,
+    retryAfterMs?: number,
+  ) {
     super(message);
     this.name = "GitHubContributorStatsRateLimitError";
+    this.resetAtMs = resetAtMs;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -163,11 +102,9 @@ export class GitHubContributorStatsUnavailableError extends Error {
 export async function fetchContributedRepositories(
   username: string,
   signal?: AbortSignal,
-): Promise<{
-  userId: string;
-  repositories: GraphQLRepoNode[];
-  dataComplete: boolean;
-}> {
+  options?: GitHubContributedReposOptions,
+): Promise<GitHubContributedReposResult> {
+  const tracker = options?.rateLimitTracker ?? createGitHubRateLimitTracker();
   const repositories = new Map<string, GraphQLRepoNode>();
   let cursor: string | null = null;
   let userId: string;
@@ -185,7 +122,7 @@ export async function fetchContributedRepositories(
           includeUserRepositories: true,
           orderBy: { field: PUSHED_AT, direction: DESC }
         ) {
-          nodes { id name owner { login } nameWithOwner isFork isPrivate }
+          nodes { id name owner { login } nameWithOwner isFork isPrivate pushedAt }
           pageInfo { hasNextPage endCursor }
         }
       }
@@ -193,6 +130,7 @@ export async function fetchContributedRepositories(
     `,
       { username, cursor },
       signal,
+      tracker,
     );
 
     const response = GitHubGraphQLContributionResponseSchema.parse(rawResponse);
@@ -215,85 +153,29 @@ export async function fetchContributedRepositories(
 
   // The recent connection is not a lifetime inventory. Recover older repositories from
   // every contribution year, deduplicating canonical identities across periods/renames.
-  const years = await fetchContributionYears(username, signal);
-  const now = new Date();
-  const tomorrow = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
-  const dayMs = 86_400_000;
-  const windows = [...new Set(years)]
-    .map((year) => ({
-      from: Date.UTC(year, 0, 1),
-      until: Math.min(Date.UTC(year + 1, 0, 1), tomorrow),
-    }))
-    .filter((window) => window.from < window.until);
-  let dataComplete = true;
-  let requests = 0;
-  while (windows.length > 0) {
-    signal?.throwIfAborted();
-    // Bound discovery's share of the upstream quota. Exhaustion is incomplete, never empty.
-    if (requests >= MAX_DISCOVERY_REQUESTS) {
-      dataComplete = false;
-      break;
-    }
-    const window = windows.pop();
-    if (!window) break;
-    requests++;
-    try {
-      await waitForGitHubPermit("github-graphql", "historical-repos", signal);
-      const raw = await queryGitHub(
-        `query($username: String!, $from: DateTime!, $to: DateTime!) {
-        user(login: $username) {
-          contributionsCollection(from: $from, to: $to) {
-            totalRepositoriesWithContributedCommits
-            hasAnyRestrictedContributions
-            commitContributionsByRepository(maxRepositories: 100) {
-              repository { id name owner { login } nameWithOwner isFork isPrivate }
-            }
-          }
-        }
-      }`,
-        {
-          username,
-          from: new Date(window.from).toISOString(),
-          to: new Date(window.until - 1).toISOString(),
-        },
-        signal,
-      );
-      signal?.throwIfAborted();
-      const { contributionsCollection: collection } =
-        GraphQLHistoricalRepositoriesResponseSchema.parse(raw).user;
-      const identities = new Set(
-        collection.commitContributionsByRepository.map((entry) => entry.repository.id),
-      );
-      for (const { repository } of collection.commitContributionsByRepository) {
-        if (!repository.isFork) repositories.set(repository.id, repository);
-      }
-      if (collection.hasAnyRestrictedContributions) dataComplete = false;
-      if (identities.size !== collection.totalRepositoriesWithContributedCommits) {
-        const days = (window.until - window.from) / dayMs;
-        if (identities.size >= MAX_REPOSITORIES_PER_WINDOW && days > 1) {
-          const middle = window.from + Math.floor(days / 2) * dayMs;
-          windows.push({ from: window.from, until: middle }, { from: middle, until: window.until });
-        } else {
-          dataComplete = false;
-        }
-      }
-    } catch (error) {
-      signal?.throwIfAborted();
-      dataComplete = false;
-      console.warn(
-        "[GitHub] Historical repository inventory incomplete:",
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-  }
-  signal?.throwIfAborted();
-  return { userId, repositories: [...repositories.values()], dataComplete };
+  const years = await fetchContributionYears(username, signal, tracker);
+  const dataComplete = await discoverHistoricalRepositories({
+    username,
+    years,
+    repositories,
+    tracker,
+    signal,
+    options,
+  });
+
+  return {
+    userId,
+    repositories: [...repositories.values()],
+    dataComplete,
+    contributionYears: years,
+  };
 }
 
 /** Discover every contribution year, independently of repository visibility. */
 export async function fetchContributionYears(
   username: string,
   signal?: AbortSignal,
+  rateLimitTracker?: GitHubRateLimitTracker,
 ): Promise<number[]> {
   await waitForGitHubPermit("github-graphql", "contribution-years", signal);
   const response = await queryGitHub(
@@ -302,6 +184,7 @@ export async function fetchContributionYears(
     }`,
     { username },
     signal,
+    rateLimitTracker,
   );
   return GraphQLContributionYearsResponseSchema.parse(response).user.contributionsCollection
     .contributionYears;
@@ -315,6 +198,7 @@ export async function fetchContributionCalendar(
   from?: string,
   to?: string,
   signal?: AbortSignal,
+  rateLimitTracker?: GitHubRateLimitTracker,
 ): Promise<GraphQLUserContributionsResponse> {
   await waitForGitHubPermit("github-graphql", "contribution-calendar", signal);
 
@@ -339,19 +223,21 @@ export async function fetchContributionCalendar(
     `,
     { username, from, to },
     signal,
+    rateLimitTracker,
   );
 
   return GraphQLUserContributionsResponseSchema.parse(rawResponse);
 }
 
 /**
- * Fetch contributor stats from REST API
+ * Fetch contributor stats from REST API with optional ETag and rate-limit short-circuit.
  */
 export async function fetchContributorStats(
   owner: string,
   name: string,
   contributorLogin: string,
   signal?: AbortSignal,
+  options?: GitHubContributorStatsRequestOptions,
 ): Promise<GithubContributorStatsEntry[]> {
   const maxAttempts = Number(process.env.GITHUB_STATS_PENDING_MAX_ATTEMPTS ?? "4");
   const initialDelayMs = Number(process.env.GITHUB_STATS_PENDING_DELAY_MS ?? "10000"); // 10s default
@@ -360,17 +246,36 @@ export async function fetchContributorStats(
   let currentDelay = initialDelayMs;
 
   while (attempt < maxAttempts) {
+    if (options?.rateLimitTracker?.isRateLimited()) {
+      const resetAtMs = options.rateLimitTracker.getResetAtMs() ?? undefined;
+      throw new GitHubContributorStatsRateLimitError(
+        `GitHub rate limit cooldown active for ${owner}/${name}.`,
+        resetAtMs,
+      );
+    }
+
     attempt++;
     await waitForGitHubPermit("github-rest", "contributor-stats", signal);
+
+    const requestHeaders: Record<string, string> = {
+      Authorization: `token ${getGitHubApiToken()}`,
+      Accept: "application/vnd.github.v3+json",
+    };
+    if (options?.etag) {
+      requestHeaders["If-None-Match"] = options.etag;
+    }
 
     const url = `https://api.github.com/repos/${owner}/${name}/stats/contributors`;
     const response = await githubHttpClient(url, {
       signal,
-      headers: {
-        Authorization: `token ${GITHUB_API_TOKEN}`,
-        Accept: "application/vnd.github.v3+json",
-      },
+      headers: requestHeaders,
     });
+
+    if (response.status === HTTP_NOT_MODIFIED) {
+      const responseEtag = response.headers.get("etag") ?? options?.etag ?? null;
+      options?.onNotModified?.(responseEtag);
+      return [];
+    }
 
     // Explicitly detect HTTP 202 – GitHub is preparing the statistics.
     if (response.status === HTTP_ACCEPTED) {
@@ -390,19 +295,29 @@ export async function fetchContributorStats(
     }
 
     if (response.status === HTTP_NO_CONTENT) {
+      options?.onEtag?.(response.headers.get("etag"));
       return [];
     }
 
-    if (response.status === HTTP_FORBIDDEN) {
-      // Immediately throw rate limit error so caller can mark pending_rate_limit
+    if (response.status === HTTP_FORBIDDEN || response.status === HTTP_TOO_MANY_REQUESTS) {
+      const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+      const resetDelayMs =
+        retryAfterMs ?? parseRateLimitResetMs(response.headers.get("x-ratelimit-reset"));
+      const parsedResetAtMs = resetDelayMs !== undefined ? Date.now() + resetDelayMs : undefined;
+      const effectiveResetAtMs =
+        options?.rateLimitTracker?.recordRateLimit("rest", parsedResetAtMs) ?? parsedResetAtMs;
       throw new GitHubContributorStatsRateLimitError(
-        `GitHub rate limit encountered fetching contributor stats for ${owner}/${name}.`,
+        `GitHub rate limit encountered fetching contributor stats for ${owner}/${name} (HTTP ${response.status}).`,
+        effectiveResetAtMs,
+        retryAfterMs,
       );
     }
 
     if (!response.ok) {
       throw new Error(`GitHub API error: ${response.status} ${response.statusText}`);
     }
+
+    options?.onEtag?.(response.headers.get("etag"));
 
     const contributorsData: unknown = await response.json();
     const result = ContributorStatsResponseSchema.safeParse(contributorsData);
@@ -433,6 +348,7 @@ export async function fetchContributorStats(
       }`,
         { owner, name },
         signal,
+        options?.rateLimitTracker,
       );
       signal?.throwIfAborted();
       const repository = GraphQLRepositoryCommitCountResponseSchema.parse(raw).repository;
@@ -455,7 +371,7 @@ export async function fetchContributorStats(
  * Check if API is configured
  */
 export function isGitHubApiConfigured(): boolean {
-  return !!GITHUB_API_TOKEN;
+  return !!getGitHubApiToken();
 }
 
 /**
@@ -463,30 +379,4 @@ export function isGitHubApiConfigured(): boolean {
  */
 export function getGitHubUsername(): string {
   return GITHUB_REPO_OWNER;
-}
-
-/**
- * Fetch with advanced retry logic for critical operations
- * Similar to opengraph/fetch.ts but tailored for GitHub API
- */
-export async function fetchWithAdvancedRetry<T>(
-  operation: () => Promise<T>,
-  context: string,
-): Promise<Result<T>> {
-  return retryWithOptions(operation, {
-    ...RETRY_CONFIGS.GITHUB_API,
-    onRetry: (error: unknown, attempt: number) => {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      const isRateLimit = errorMessage.includes("403") || errorMessage.includes("429");
-      const is202 = errorMessage.includes("202");
-
-      if (isRateLimit) {
-        debugLog(`GitHub API rate limit hit for ${context}`, "warn", { attempt });
-      } else if (is202) {
-        debugLog(`GitHub API data generation in progress for ${context}`, "info", { attempt });
-      } else {
-        debugLog(`GitHub API retry for ${context}`, "warn", { attempt, error: errorMessage });
-      }
-    },
-  });
 }

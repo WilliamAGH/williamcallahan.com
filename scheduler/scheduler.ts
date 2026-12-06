@@ -71,6 +71,8 @@ import { randomInt } from "node:crypto";
 import cron from "node-cron";
 import { spawn, type ChildProcess } from "node:child_process";
 import { DATA_UPDATER_FLAGS } from "@/lib/constants/cli-flags";
+import type { DataUpdaterFlag } from "@/types/lib";
+import { resolveBootstrapUpdatePlan } from "./lib/bootstrap-staleness";
 
 // Verify modules loaded
 console.log("[Scheduler] All required modules loaded successfully");
@@ -151,18 +153,21 @@ const CACHE_REVALIDATION_TARGETS = {
   Bookmarks: {
     path: "/api/revalidate/bookmarks",
     authSecretKey: "BOOKMARK_CRON_REFRESH_SECRET",
+    flag: DATA_UPDATER_FLAGS.BOOKMARKS,
   },
   Books: {
     path: "/api/revalidate/books",
     authSecretKey: "BOOKMARK_CRON_REFRESH_SECRET",
+    flag: DATA_UPDATER_FLAGS.BOOKS,
   },
   GitHub: {
     path: "/api/revalidate/github-activity",
     authSecretKey: "BOOKMARK_CRON_REFRESH_SECRET",
+    flag: DATA_UPDATER_FLAGS.GITHUB,
   },
 } as const satisfies Record<
   string,
-  { path: string; authSecretKey: "BOOKMARK_CRON_REFRESH_SECRET" }
+  { path: string; authSecretKey: "BOOKMARK_CRON_REFRESH_SECRET"; flag: DataUpdaterFlag }
 >;
 
 async function invalidateWebCache(
@@ -204,11 +209,16 @@ async function invalidateWebCache(
   }
 }
 
-async function revalidateBootstrapCaches(): Promise<boolean> {
+async function revalidateBootstrapCaches(
+  flagsToRun?: readonly DataUpdaterFlag[],
+): Promise<boolean> {
+  const entries = Object.entries(CACHE_REVALIDATION_TARGETS).filter(
+    ([, target]) => !flagsToRun || flagsToRun.includes(target.flag),
+  );
+  if (entries.length === 0) return true;
+
   const results = await Promise.all(
-    Object.entries(CACHE_REVALIDATION_TARGETS).map(([name, target]) =>
-      invalidateWebCache(name, target),
-    ),
+    entries.map(([name, target]) => invalidateWebCache(name, target)),
   );
 
   if (results.some((result) => !result.success)) {
@@ -313,22 +323,40 @@ async function runInitialBootstrap(): Promise<void> {
 }
 
 async function runBootstrapPhases(): Promise<void> {
-  console.log(`[Scheduler] [${BOOTSTRAP_JOB}] Starting initial data update`);
-  const updateCode = await runTrackedChild(
-    `${BOOTSTRAP_JOB}:update-data`,
-    ["--run", "update-data"],
-    BOOTSTRAP_CHILD_TIMEOUT_MS,
-  );
+  const forceBootstrap = process.argv.includes(DATA_UPDATER_FLAGS.FORCE);
+  const plan = await resolveBootstrapUpdatePlan(forceBootstrap);
   if (shuttingDown) return;
-  if (updateCode === 0) {
-    console.log(`[Scheduler] [${BOOTSTRAP_JOB}] Initial data update completed`);
-  } else {
-    logger.error(
-      `[Scheduler] [${BOOTSTRAP_JOB}] Initial data update failed (code ${updateCode}); keeping previously stored data for failed sources`,
-    );
-  }
 
-  await revalidateBootstrapCaches();
+  if (plan.allFresh) {
+    console.log(
+      `[Scheduler] [${BOOTSTRAP_JOB}] All datasets fresh (${plan.skippedReasons.join(", ")}); skipping initial data update`,
+    );
+  } else {
+    if (plan.skippedReasons.length > 0) {
+      console.log(
+        `[Scheduler] [${BOOTSTRAP_JOB}] Skipping fresh/cooldown datasets: ${plan.skippedReasons.join(", ")}`,
+      );
+    }
+    console.log(`[Scheduler] [${BOOTSTRAP_JOB}] Starting initial data update`);
+    const updateArgs = plan.allStale
+      ? ["--run", "update-data"]
+      : ["--run", "update-data", "--", ...plan.flagsToRun];
+    const updateCode = await runTrackedChild(
+      `${BOOTSTRAP_JOB}:update-data`,
+      updateArgs,
+      BOOTSTRAP_CHILD_TIMEOUT_MS,
+    );
+    if (shuttingDown) return;
+    if (updateCode === 0) {
+      console.log(`[Scheduler] [${BOOTSTRAP_JOB}] Initial data update completed`);
+    } else {
+      logger.error(
+        `[Scheduler] [${BOOTSTRAP_JOB}] Initial data update failed (code ${updateCode}); keeping previously stored data for failed sources`,
+      );
+    }
+
+    await revalidateBootstrapCaches(plan.flagsToRun);
+  }
 
   for (const submission of SITEMAP_SUBMISSIONS) {
     if (shuttingDown) return;

@@ -191,9 +191,26 @@ export const repoWeeklyStatCacheSchema = z.object({
     "empty_no_user_contribs",
   ]),
   stats: z.array(repoRawWeeklyStatSchema),
+  pushedAt: z.string().nullable().optional(),
+  etag: z.string().nullable().optional(),
 });
 
 export type RepoWeeklyStatCache = z.infer<typeof repoWeeklyStatCacheSchema>;
+
+export const priorYearContributionCacheSchema = z.object({
+  username: z.string(),
+  completedYears: z.record(z.string(), z.number().int().nonnegative()),
+});
+
+export type PriorYearContributionCache = z.infer<typeof priorYearContributionCacheSchema>;
+
+export const githubRateLimitCooldownSchema = z.object({
+  resetAtMs: z.number().int().nonnegative(),
+  source: z.enum(["graphql", "rest"]),
+  recordedAtMs: z.number().int().nonnegative(),
+});
+
+export type GitHubRateLimitCooldown = z.infer<typeof githubRateLimitCooldownSchema>;
 
 export const aggregatedWeeklyActivitySchema = z.object({
   weekStartDate: z.string(),

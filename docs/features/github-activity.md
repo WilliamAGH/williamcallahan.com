@@ -70,8 +70,11 @@ Canonical runtime records live in PostgreSQL table `github_activity_store`:
 - `data_type = "activity", qualifier = "global"`: combined trailing-year and all-time payload.
 - `data_type = "summary", qualifier = "global"`: all-time summary-card payload.
 - `data_type = "aggregated-weekly", qualifier = "global"`: aggregated weekly chart payload.
-- `data_type = "repo-weekly-stats", qualifier = "owner/repo"`: per-repo weekly cache payload.
+- `data_type = "repo-weekly-stats", qualifier = "owner/repo"`: per-repo weekly cache payload (includes `pushedAt` and `etag` when available).
 - `data_type = "csv-checksum", qualifier = "owner/repo"`: checksum used to skip unchanged repository-weekly repair work.
+- `data_type = "prior-year-contributions", qualifier = "<username>"`: immutable completed UTC prior-year contribution calendar totals.
+- `data_type = "historical-repo-inventory", qualifier = "<username>"`: weekly cache of completed historical year commit-repository inventories.
+- `data_type = "rate-limit-cooldown", qualifier = "global"`: active upstream GitHub rate-limit reset window persisted across runs and restarts.
 
 No active GitHub runtime or repair path falls back to S3. If historical GitHub CSV artifacts are retained, they are legacy migration or archival material only.
 
@@ -209,15 +212,14 @@ GITHUB_STATS_PENDING_MAX_ATTEMPTS=4
 GITHUB_STATS_PENDING_DELAY_MS=10000  # 10s starting delay, doubles each retry
 ```
 
-### Handling GitHub 403 rate-limit responses
+### Handling GitHub 403/429 rate-limit responses
 
-If the `/stats/contributors` endpoint returns **HTTP 403** due to secondary rate limiting:
+If GitHub GraphQL or REST `/stats/contributors` returns HTTP **403** (with `Retry-After`, `X-RateLimit-Remaining: 0`, or rate-limit message) or **429**:
 
-- `fetchContributorStats` throws `GitHubContributorStatsRateLimitError` immediately (no retries to avoid hammering).
-- The repo processor marks the repo as `pending_rate_limit`.
-- The refresh job exits gracefully; the repo will be retried on the next scheduled run.
-
-This prevents a single rate-limited repo from failing the entire refresh.
+- `github-rate-limit.ts` parses `Retry-After` and `X-RateLimit-Reset` into a shared scoped `GitHubRateLimitTracker` (`github-api.ts`, `github-graphql.ts`) and aborts retries immediately when the reset window exceeds the short transient backoff.
+- `processSingleRepository` and `processRepositoryStats` short-circuit remaining uncached repositories using existing PostgreSQL cache without hitting GitHub again, while unchanged repositories skip REST calls via cached `pushedAt` and conditional `If-None-Match` ETags (`304 Not Modified`).
+- `github.ts` persists active cooldowns to `rate-limit-cooldown` in PostgreSQL so subsequent runs and scheduler `--bootstrap` skip GitHub refreshes until reset; `POST /api/github-activity/refresh` returns HTTP `503` with `Retry-After`.
+- Rate-limited preserved refreshes set `retryable = false` so `runGitHubActivityRefresh` does not retry immediately.
 
 ```env
 # Optionally tune global delay/retry with the same envs used for 202 handling
