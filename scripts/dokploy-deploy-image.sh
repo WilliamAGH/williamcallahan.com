@@ -69,12 +69,12 @@ if [[ "${current_source}" != "docker" || "${current_image}" != "${image_ref}" ||
 fi
 
 # Runtime-reference repairs must not reuse a failed deployment for the same image,
-# so GitHub Actions reruns (GITHUB_RUN_ATTEMPT) mint a distinct key while an
-# unchanged retry within the same attempt stays idempotent. Keep configuration
-# on stdin, not argv or logs.
+# so GitHub Actions runs/reruns (GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT) mint a
+# distinct key while an unchanged retry within the same attempt stays idempotent.
+# Keep configuration on stdin, not argv or logs.
 deployment_key="$(jq -cS --arg image "${image_ref}" --argjson labels "${target_labels}" \
-  --arg attempt "${GITHUB_RUN_ATTEMPT:-1}" \
-  '{image: $image, labels: $labels, env: (.env // ""), runAttempt: $attempt}' <<<"${application}" | sha256sum | cut -d ' ' -f 1)"
+  --arg run_id "${GITHUB_RUN_ID:-}" --arg attempt "${GITHUB_RUN_ATTEMPT:-1}" \
+  '{image: $image, labels: $labels, env: (.env // ""), runId: $run_id, runAttempt: $attempt}' <<<"${application}" | sha256sum | cut -d ' ' -f 1)"
 deploy_body="$(jq -nc --arg id "${DOKPLOY_APPLICATION_ID}" --arg image "${image_ref}" --arg key "${deployment_key}" \
   --argjson labels "${target_labels}" \
   '{applicationId: $id, expectedDockerImage: $image, expectedLabelsSwarm: $labels, idempotencyKey: $key}')"
