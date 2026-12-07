@@ -137,7 +137,7 @@ describe("POST /api/tunnel", () => {
     const loggedOutput = consoleErrorSpy.mock.calls[0]
       ?.map((part) => (typeof part === "string" ? part : inspect(part)))
       .join(" ");
-    expect(loggedOutput).toContain("Failed to parse SENTRY_DSN:");
+    expect(loggedOutput).toBe("Failed to parse SENTRY_DSN: Invalid URL");
     expect(loggedOutput).not.toContain("secret_token");
     expect(loggedOutput).not.toContain("token=abc");
     expect(loggedOutput).not.toContain("bad host");
