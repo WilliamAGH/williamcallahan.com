@@ -844,6 +844,8 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
         - [x] `route.test.ts` `image-handling` - Image bytes, CDN/S3 metadata paths, bounded upstream failures, and success-only caching
       - [x] **twitter-image/**
         - [x] `route.test.ts` `image-handling` - Twitter image root, format, forwarding, and category tests
+      - [x] **tunnel/**
+        - [x] `route.test.ts` `log-error-debug-handling` - Sentry tunnel upstream 5xx structured logging, passthrough, 429, and 502 error tests
     - [x] `pages.smoke.test.ts` `app-layout` - Smoke tests for all pages
   - [x] **blog/**
     - [x] `blog.smoke.test.ts` `blog` - Blog smoke tests

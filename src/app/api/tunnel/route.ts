@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
 
     // Handle Sentry rate limiting with a descriptive error
     const HTTP_RATE_LIMITED = 429;
+    const HTTP_SERVER_ERROR_MIN = 500;
     if (upstreamResponse.status === HTTP_RATE_LIMITED) {
       const retryAfter = upstreamResponse.headers.get("retry-after");
       const retryInfo = retryAfter ? ` Retry-After: ${retryAfter}s` : "";
@@ -60,6 +61,22 @@ export async function POST(request: NextRequest) {
           status: 429,
           headers: retryAfter ? { "Retry-After": retryAfter } : undefined,
         },
+      );
+    }
+
+    if (upstreamResponse.status >= HTTP_SERVER_ERROR_MIN) {
+      console.error(
+        "[Sentry Tunnel] Upstream error response:",
+        JSON.stringify({
+          type: "sentry_tunnel.upstream_error",
+          status: upstreamResponse.status,
+          statusText: upstreamResponse.statusText,
+          ingestHost,
+          projectId,
+          requestCfRay: request.headers.get("cf-ray"),
+          upstreamCfRay: upstreamResponse.headers.get("cf-ray"),
+          retryAfter: upstreamResponse.headers.get("retry-after"),
+        }),
       );
     }
 
