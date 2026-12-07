@@ -27,8 +27,10 @@ export async function POST(request: NextRequest) {
     projectId = url.pathname.replace(/^\//, "");
     ingestHost = url.host;
     envelopeUrl = `${url.protocol}//${ingestHost}/api/${projectId}/envelope/`;
-  } catch (error) {
-    console.error("Failed to parse SENTRY_DSN:", error);
+  } catch (error: unknown) {
+    const errorMessage =
+      error instanceof Error && !error.message.includes(dsn) ? error.message : "Invalid URL";
+    console.error("Failed to parse SENTRY_DSN:", errorMessage);
     return NextResponse.json({ error: "Invalid SENTRY_DSN format" }, { status: 500 });
   }
 

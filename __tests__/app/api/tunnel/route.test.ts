@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/tunnel/route";
@@ -121,6 +122,25 @@ describe("POST /api/tunnel", () => {
       retryAfter: 45,
     });
     expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 500 without logging DSN credentials or query tokens when SENTRY_DSN is malformed", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubEnv("SENTRY_DSN", "https://secret_token@bad host/456?token=abc");
+
+    const response = await POST(createTunnelRequest());
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Invalid SENTRY_DSN format" });
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+
+    const loggedOutput = consoleErrorSpy.mock.calls[0]
+      ?.map((part) => (typeof part === "string" ? part : inspect(part)))
+      .join(" ");
+    expect(loggedOutput).toContain("Failed to parse SENTRY_DSN:");
+    expect(loggedOutput).not.toContain("secret_token");
+    expect(loggedOutput).not.toContain("token=abc");
+    expect(loggedOutput).not.toContain("bad host");
   });
 
   it("returns 502 when the upstream fetch throws", async () => {
