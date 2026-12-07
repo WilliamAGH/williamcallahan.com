@@ -24,7 +24,6 @@ const runWithTimeout = async (promise, timeoutMs) => {
       timedOut = true;
       resolve();
     }, timeoutMs);
-    timerId.unref?.();
   });
 
   try {
@@ -76,7 +75,7 @@ export const createShutdownController = (options = {}) => {
       });
     });
 
-    server.on("request", (_req, res) => {
+    server.prependListener("request", (_req, res) => {
       activeResponses.add(res);
       if (shuttingDown && !res.headersSent) {
         res.setHeader("Connection", "close");
