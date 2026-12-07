@@ -430,6 +430,7 @@ File/Path Functionality Description
   - [x] `data-fetch-manager.ts` `batch-fetch-update` - Centralized data fetching orchestrator with CLI handler
   - [x] `image-manifest-build.ts` `batch-fetch-update` - Logo, OpenGraph and blog image manifest build persisted to PostgreSQL
   - [x] `development-memory-sampler.ts` `instrumentation-monitoring` - Bounded Node memory and garbage collection diagnostics
+  - [x] `shutdown-cleanup.ts` `instrumentation-monitoring` - Global `Symbol.for` registry coordinating post-HTTP DB/Sentry cleanup hooks during web shutdown
   - [x] `github-activity-refresh.ts` `batch-fetch-update` - Write-gated GitHub refresh operation and Sentry boundary
 - [ ] **services/**
   - [x] `image-streaming.ts` `image-handling` - Error-propagating streaming pipeline for image uploads
@@ -710,6 +711,8 @@ File/Path Functionality Description
 - [x] `blog-render-smoke.ts` `blog` - Shared deployed-HTML validator for the canonical blog render canaries; rejects missing article content and the MDX fallback
 - [x] `fix-fetch-mock.ts` `testing-config` - Script to fix fetch mocks
 - [x] `force-refresh-repo-stats.ts` `batch-fetch-update` - Force-refresh repository stats through the shared validated contributor fetch; preserve existing rows on unavailable data
+- [x] `web-shutdown.mjs` `server` - `--import` preload entrypoint installing single-process Next.js web `SIGTERM`/`SIGINT` shutdown hooks (`NEXT_MANUAL_SIG_HANDLE=1`)
+- [x] `lib/web-shutdown.mjs` `server` - Bounded HTTP keep-alive/request drain controller, shutdown phase logging (no request contents), and ordered `after()` / cleanup execution
 - [x] `lib/with-database.node.mjs` `db` - Shared Node-script bootstrap: registers `tsx/esm/api`, runs a task against the TypeScript database owners, closes the shared connection; used by every seed, backfill, and gate script
 - [x] `lib/bookmark-tag-alias-plan.mjs` `bookmarks` - Whole-proposal cycle rejection/terminal flattening, serialized writer locks, and scoped read-only-first cycle repair
 - [x] `backfill-bookmark-embeddings.node.mjs` `bookmarks` - Node runtime backfill for bookmark rows of the unified `embeddings` table; runs through `withDatabase` and delegates to the canonical `backfillBookmarkEmbeddings` owner so batching, embedding-text contract, and `embedding_failures` checkpointing are not restated
@@ -807,6 +810,7 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
 
 - `__tests__/scripts/dokploy-deploy-image.test.ts`: real shell/HTTP deployment identity regression
   for unchanged requests versus corrected runtime configuration.
+- `__tests__/scripts/web-shutdown.test.ts`: web shutdown keep-alive drain, active request completion, bounded force-close on stalled streams, cleanup ordering, and `--import` subprocess `SIGTERM` exit `0`.
 - `__tests__/scheduler/indexnow-submit.test.ts`: the IndexNow request carries only sitemap URLs
   modified within the last week whose `lastModified` the ledger has not already recorded.
 

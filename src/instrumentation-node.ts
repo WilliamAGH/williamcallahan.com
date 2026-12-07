@@ -71,6 +71,11 @@ export async function register(): Promise<void> {
         Sentry.dedupeIntegration(),
       ],
     });
+
+    const { registerShutdownCleanup } = await import("@/lib/server/shutdown-cleanup");
+    registerShutdownCleanup("sentry:node", async () => {
+      await Sentry.flush(2000);
+    });
   }
 
   /** Image manifest warm-up **/

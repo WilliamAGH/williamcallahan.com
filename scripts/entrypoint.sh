@@ -18,7 +18,7 @@ echo "✅ [Entrypoint] Cache directory /app/cache/s3_data ensured."
 echo "🚀 [Entrypoint] Starting main application..."
 
 # Hand PID 1 to the command passed to the entrypoint (CMD in Dockerfile),
-# ["node", "./node_modules/next/dist/bin/next", "start"]. Running the Next binary
-# itself, rather than `node --run start`, is what lets Next's own SIGTERM handler
-# drain in-flight requests on shutdown. Runs as non-root user 'nextjs' (UID 1001).
+# ["node", "--import", "./scripts/web-shutdown.mjs", "./node_modules/next/dist/bin/next", "start"].
+# Replacing bash with `exec "$@"` keeps Node as PID 1 so our shutdown preload
+# intercepts SIGTERM and drains in-flight requests cleanly. Runs as non-root user 'nextjs' (UID 1001).
 exec "$@"

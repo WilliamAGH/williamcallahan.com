@@ -265,7 +265,9 @@ module.exports = new Promise(() => {});
       readFile("scheduler/Dockerfile", "utf8"),
     ]);
 
-    expect(web).toContain('CMD ["node", "./node_modules/next/dist/bin/next", "start"]');
+    expect(web).toContain(
+      'CMD ["node", "--import", "./scripts/web-shutdown.mjs", "./node_modules/next/dist/bin/next", "start"]',
+    );
     expect(scheduler).toContain(
       'CMD ["node", "--import", "tsx", "scheduler/scheduler.ts", "--bootstrap"]',
     );
