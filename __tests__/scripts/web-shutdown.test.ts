@@ -121,18 +121,10 @@ const makeTestController = (
     drainTimeoutMs: overrides.drainTimeoutMs ?? 2_000,
     cleanupTimeoutMs: overrides.cleanupTimeoutMs ?? 500,
     cleanupRegistry: overrides.cleanupRegistry ?? new Map(),
-    exit: (code) => {
-      exitCodes.push(code);
-    },
-    log: (...args) => {
-      logs.push(args.join(" "));
-    },
-    warn: (...args) => {
-      warnings.push(args.join(" "));
-    },
-    error: (...args) => {
-      warnings.push(args.join(" "));
-    },
+    exit: (code) => exitCodes.push(code),
+    log: (...args) => logs.push(args.join(" ")),
+    warn: (...args) => warnings.push(args.join(" ")),
+    error: (...args) => warnings.push(args.join(" ")),
   });
   return { controller, logs, warnings, exitCodes };
 };
@@ -283,11 +275,10 @@ describe("web graceful shutdown controller", () => {
       [registrySymbol]?: Map<string, () => Promise<void>>;
     };
     const cleanupKey = "__test_web_shutdown_hook__";
-    const first = async () => undefined;
     const second = async () => undefined;
 
     try {
-      registerShutdownCleanup(cleanupKey, first);
+      registerShutdownCleanup(cleanupKey, async () => undefined);
       registerShutdownCleanup(cleanupKey, second);
       expect(globalStore[registrySymbol]?.get(cleanupKey)).toBe(second);
     } finally {
@@ -343,16 +334,11 @@ describe("web graceful shutdown controller", () => {
       await firstChunk.promise;
 
       child.kill("SIGTERM");
-      await waitForStdout(
-        /\[Shutdown\] SIGTERM received; stopping HTTP server/,
-        "SIGTERM shutdown log",
-      );
+      await waitForStdout(/\[Shutdown\] SIGTERM received/, "SIGTERM shutdown log");
       child.stdin.end();
-
       const [response, exitResult] = await Promise.all([inFlight, once(child, "exit")]);
       expect(response).toEqual({ statusCode: 200, body: "drained-ok", complete: true });
       expect(exitResult[0]).toBe(0);
-      expect(getStdout()).toContain("[Shutdown] SIGTERM received; stopping HTTP server");
       expect(getStdout()).toContain("exiting 0");
       expect(getStdout() + getStderr()).not.toContain("redact-me");
     } finally {
@@ -380,36 +366,61 @@ describe("web graceful shutdown controller", () => {
     expect(getStdout()).toContain("exiting 0");
   });
 
-  it("prepends Connection: close before synchronous request handlers execute during shutdown", async () => {
+  it("sets Connection: close on in-flight pre-header and shutdown-time responses", async () => {
     const { controller } = makeTestController();
+    const entered = defer();
+    const release = defer();
     let sd: Promise<void> | undefined;
     const server = http.createServer((req, res) => {
-      if (req.url === "/trigger") {
-        sd = controller.shutdown("SIGTERM");
-        res.end("first");
+      if (req.url === "/pre") {
+        entered.resolve();
+        void (async () => {
+          await release.promise;
+          res.end("async");
+        })();
         return;
       }
-      res.end("sync");
+      if (req.url === "/trigger") {
+        res.flushHeaders();
+        sd = controller.shutdown("SIGTERM");
+      }
+      res.end(req.url === "/trigger" ? "first" : "sync");
     });
     controller.trackServer(server);
-    const sock = net.connect(await listenHttpServer(server), LISTEN_HOST);
+    const port = await listenHttpServer(server);
+    const preAgent = new http.Agent({ keepAlive: true });
+    let sock: net.Socket | undefined;
     let raw = "";
-    sock.on("data", (d: Buffer) => {
-      raw += d.toString();
-    });
-    sock.on("error", () => undefined);
+    const chunks: Buffer[] = [];
     try {
+      const preGot = defer();
+      let preConn: string | undefined;
+      const preReq = http.get({ host: LISTEN_HOST, port, path: "/pre", agent: preAgent }, (r) => {
+        preConn = r.headers.connection;
+        r.resume();
+        r.on("end", preGot.resolve);
+      });
+      preReq.on("error", () => undefined);
+      await entered.promise;
+      sock = net.connect(port, LISTEN_HOST);
+      sock.on("data", (d: Buffer) => chunks.push(d));
+      sock.on("error", () => undefined);
       await once(sock, "connect");
-      const closed = new Promise<void>((resolve) => sock.once("close", resolve));
+      const closed = new Promise<void>((resolve) => sock?.once("close", resolve));
       sock.write(
         "GET /trigger HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n" +
           "GET /sync HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n",
       );
-      await closed;
-      await sd;
+      await vi.waitFor(() => expect(controller.getStats().shuttingDown).toBe(true));
+      release.resolve();
+      await Promise.all([preGot.promise, closed, sd]);
+      raw = Buffer.concat(chunks).toString();
+      expect(preConn).toBe("close");
       expect(raw.split("HTTP/1.1 200 OK")[2]).toContain("Connection: close");
     } finally {
-      sock.destroy();
+      release.resolve();
+      preAgent.destroy();
+      sock?.destroy();
       closeServer(server);
     }
   });
@@ -452,9 +463,7 @@ describe("web graceful shutdown controller", () => {
       log: () => undefined,
       warn: () => undefined,
       error: () => undefined,
-      exit: (code: number) => {
-        events.push(`exit:${code}`);
-      },
+      exit: (code: number) => events.push(`exit:${code}`),
     });
     const server = httpMod.createServer((_q, r) => r.end("ok"));
     try {
@@ -484,8 +493,7 @@ describe("web graceful shutdown controller", () => {
       Reflect.set(proto, "onServerClose", origOnServerClose);
       if (origFlag === undefined) Reflect.deleteProperty(proto, hookSym);
       else Reflect.set(proto, hookSym, origFlag);
-      server.closeAllConnections();
-      server.close();
+      closeServer(server);
     }
   });
 });

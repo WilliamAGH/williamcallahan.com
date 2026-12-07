@@ -190,6 +190,11 @@ export const createShutdownController = (options = {}) => {
   const shutdown = (signal) => {
     if (shutdownPromise) return shutdownPromise;
     shuttingDown = true;
+    for (const res of activeResponses) {
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+        res.setHeader("Connection", "close");
+      }
+    }
 
     shutdownPromise = (async () => {
       const startedAt = Date.now();
