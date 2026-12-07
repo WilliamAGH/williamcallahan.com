@@ -17,7 +17,7 @@ Bookmark feed cache selection is governed by `features/bookmarks.md`; durable hi
 are retained independently. `ops/deployment.md` owns hashed chunk/media retention, and
 `architecture/ai-services.md` owns stable analysis warning/terminal execution correlation.
 
-Image deployment and scheduler dependency configuration live in `docs/ops/deployment.md`;
+Image deployment, web graceful shutdown (`scripts/web-shutdown.mjs`), and scheduler dependency configuration live in `docs/ops/deployment.md`;
 `__tests__/scripts/dokploy-deploy-image.test.ts` exercises the actual shell/API boundary so
 runtime-reference changes cannot silently reuse an earlier failed deployment and non-API replies cannot start a deployment.
 

@@ -11,6 +11,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres, { type Sql } from "postgres";
 import { PRODUCTION_HOSTNAME, SUBDOMAIN_PATTERN } from "@/lib/config/site-identity";
+import { registerShutdownCleanup } from "@/lib/server/shutdown-cleanup";
 
 const DEFAULT_DATABASE_POOL_MAX = 5;
 const PRODUCTION_ENVIRONMENT = "production";
@@ -187,3 +188,5 @@ export const db = drizzle(client);
 export async function closeDatabaseConnection(): Promise<void> {
   await client.end({ timeout: 5 });
 }
+
+registerShutdownCleanup("db:connection", closeDatabaseConnection);

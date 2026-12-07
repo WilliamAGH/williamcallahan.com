@@ -23,17 +23,21 @@ books/index success. An unreachable AudioBookShelf fails the books and search-in
 (the previous dataset stays in place) and logs an error, but no longer stops the scheduler.
 
 Each `CMD` invokes the real long-running program so that `exec "$@"` leaves it as PID 1:
-`node ./node_modules/next/dist/bin/next start` for web, `node --import tsx
-scheduler/scheduler.ts --bootstrap` for the scheduler. Neither may be wrapped in `node --run <script>`
-or the `tsx` CLI. Both fork the script and register no signal handler of their own, and
-Linux discards a signal sent to a PID 1 whose disposition is still the default — so SIGTERM
-would be dropped and the container would idle until SIGKILL.
+`node --import ./scripts/web-shutdown.mjs ./node_modules/next/dist/bin/next start` for web,
+`node --import tsx scheduler/scheduler.ts --bootstrap` for the scheduler. Neither may be wrapped in
+`node --run <script>` or the `tsx` CLI. Both fork the script and register no signal handler of
+their own, and Linux discards a signal sent to a PID 1 whose disposition is still the default — so
+SIGTERM would be dropped and the container would idle until SIGKILL.
 
-With the server as PID 1, Next.js installs its own SIGTERM handler
-(`node_modules/next/dist/server/lib/start-server.js`, active because `NEXT_MANUAL_SIG_HANDLE`
-is unset): it stops accepting connections, drains in-flight requests, and exits 143. An idle
-server releases its socket in about 10 ms, well inside Docker's 10-second default stop grace
-period.
+With the server as PID 1, `scripts/web-shutdown.mjs` (`scripts/lib/web-shutdown.mjs`) sets
+`NEXT_MANUAL_SIG_HANDLE=1` and replaces Next.js's silent default handler
+(`node_modules/next/dist/server/lib/start-server.js`, which omits shutdown logging and skips
+`closeAllConnections()` when `isDev` is false): on `SIGTERM`/`SIGINT`, it logs shutdown start with
+active request and open connection counts (never request contents), closes listening sockets and
+idle keep-alive connections (including as in-flight responses finish), bounds HTTP drain at 15s
+before closing remaining connections, flushes Next `after()` tasks (`nextServer.close()`), DB
+connections, and Sentry (`src/lib/server/shutdown-cleanup.ts`), logs shutdown completion, and
+exits 0 well inside Swarm stop grace periods (30s dev, 300s production).
 
 `scheduler/scheduler.ts` installs the equivalent handler: it stops the node-cron tasks,
 cancels pending jitter timers, and waits for an in-flight `update-data` child before exiting.
