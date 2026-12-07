@@ -59,19 +59,35 @@ export function schedulerSmokeMode() {
   return parsed.data;
 }
 
-const runFile = promisify(execFile);
+const runExecFile = promisify(execFile);
 const updater = "scheduler/data-updater.ts";
 const testEnv: NodeJS.ProcessEnv = { NODE_ENV: "test", VERBOSE: "true" };
+
+function defaultRunFile(
+  file: string,
+  args: string[],
+  options: {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    encoding: "utf8";
+    timeout: number;
+    killSignal: "SIGKILL";
+    maxBuffer: number;
+  },
+): Promise<{ stdout: string; stderr: string }> {
+  return runExecFile(file, args, options);
+}
 
 async function runChild(
   args: string[],
   env: NodeJS.ProcessEnv,
   redact: (text: string) => string,
   timeout = 45_000,
+  runChildFile: typeof defaultRunFile = defaultRunFile,
 ) {
   let safeFailure: string;
   try {
-    const { stdout, stderr } = await runFile(process.execPath, args, {
+    const { stdout, stderr } = await runChildFile(process.execPath, args, {
       cwd: checkout,
       env,
       encoding: "utf8",
@@ -91,11 +107,20 @@ async function runChild(
   throw new Error(safeFailure);
 }
 
-export async function runDrySchedulerSmoke() {
-  return runChild(["--import", "tsx", updater], { ...testEnv, DRY_RUN: "true" }, (text) => text);
+export async function runDrySchedulerSmoke(options?: { runFile?: typeof defaultRunFile }) {
+  return runChild(
+    ["--import", "tsx", updater],
+    { ...testEnv, DRY_RUN: "true" },
+    (text) => text,
+    undefined,
+    options?.runFile,
+  );
 }
 
-export async function runNormalSchedulerSmoke(testLimit: 1 | 2) {
+export async function runNormalSchedulerSmoke(
+  testLimit: 1 | 2,
+  options?: { runFile?: typeof defaultRunFile },
+) {
   if (schedulerSmokeMode() !== "NORMAL")
     throw new Error("Select NORMAL for a scheduler write smoke.");
   const { schedulerSmokeBudgetExceeded, withSchedulerSmokeFixture } =
@@ -120,6 +145,7 @@ export async function runNormalSchedulerSmoke(testLimit: 1 | 2) {
       { ...testEnv, ...fixture.env, S3_TEST_MODE: "NORMAL", S3_TEST_LIMIT: String(testLimit) },
       fixture.redact,
       timeout,
+      options?.runFile,
     );
     const logosAfter = await fixture.listLogos();
     return {

@@ -291,9 +291,11 @@ File/Path Functionality Description
 - [x] **data-access/**
   - [x] `bookmarks.ts` `json-handling` - Data access for bookmarks
   - [x] `github.ts` `json-handling` - GitHub orchestration (API fetch, processing, cache invalidation, and durable persistence flow)
-  - [x] `github-api.ts` `github-activity` - Paginated and historical repository inventory, contribution calendars, and shared contributor statistics with large-repository LOC protection
+  - [x] `github-api.ts` `github-activity` - Paginated and historical repository inventory, contribution calendars, and shared contributor statistics with ETag/304 conditional requests and large-repository LOC protection
   - [x] `github-activity-summaries.ts` `github-activity` - Writes the single all-time summary payload via PostgreSQL-backed storage
-  - [x] `github-contributions.ts` `github-activity` - Trailing calendar and disjoint historical contribution-year totals, independent of repository visibility
+  - [x] `github-contributions.ts` `github-activity` - Trailing calendar and disjoint historical contribution-year totals with immutable completed-year caching
+  - [x] `github-graphql.ts` `github-activity` - Shared GitHub GraphQL transport and historical year repository discovery with weekly completed-year caching
+  - [x] `github-rate-limit.ts` `github-activity` - GitHub HTTP 403/429 header parser, scoped cooldown tracker, and GraphQL retry classification
   - [x] `github-refresh-budget.ts` `github-activity` - Shared collection deadline, cancellable retry waits, and GitHub-specific retry ownership
   - [x] `github-csv-repair.ts` `github-activity` - CSV integrity checks and repair workflow
   - [x] `github-processing.ts` `github-activity` - Canonical weekly aggregation and line-of-code category processing
@@ -842,6 +844,8 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
         - [x] `route.test.ts` `image-handling` - Image bytes, CDN/S3 metadata paths, bounded upstream failures, and success-only caching
       - [x] **twitter-image/**
         - [x] `route.test.ts` `image-handling` - Twitter image root, format, forwarding, and category tests
+      - [x] **tunnel/**
+        - [x] `route.test.ts` `log-error-debug-handling` - Sentry tunnel upstream 5xx structured logging, passthrough, 429, and 502 error tests
     - [x] `pages.smoke.test.ts` `app-layout` - Smoke tests for all pages
   - [x] **blog/**
     - [x] `blog.smoke.test.ts` `blog` - Blog smoke tests
@@ -887,6 +891,7 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
     - [x] `github-activity.test.ts` `github-activity` - Multi-year contribution refresh, failures, empty repository sets and category aggregation
     - [x] `github-activity-persistence.test.ts` `github-activity` - Atomic publication, verified counts with retained LOC, integrity repair and rollback
     - [x] `github-api.test.ts` `github-activity` - Historical/private inventory coverage, cap splitting, LOC availability, pagination, GraphQL failures, anonymous contributors and UTC calendar boundaries
+    - [x] `github-quota-optimization.test.ts` `github-activity` - `pushedAt` short-circuit, ETag 304 caching, immutable prior-year totals, 403/429 cooldown propagation, and CSV repair deduplication
     - [x] `cloudflare-headers.test.ts` `rate-limit-and-sanitize` - Cloudflare header guard tests
     - [x] **middleware/**
       - [x] `proxy-analytics.test.ts` `analytics` - Same-origin proxy delivery, header sanitization, timeout, and failure tests

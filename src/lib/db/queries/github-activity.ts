@@ -10,12 +10,20 @@ import {
   aggregatedWeeklyActivityArraySchema,
   gitHubActivityApiResponseSchema,
   gitHubActivitySummarySchema,
+  githubRateLimitCooldownSchema,
+  priorYearContributionCacheSchema,
   repoWeeklyStatCacheSchema,
   type AggregatedWeeklyActivity,
   type GitHubActivityApiResponse,
   type GitHubActivitySummary,
+  type GitHubRateLimitCooldown,
+  type PriorYearContributionCache,
   type RepoWeeklyStatCache,
 } from "@/types/schemas/github-storage";
+import {
+  historicalRepoInventoryCacheSchema,
+  type HistoricalRepoInventoryCache,
+} from "@/types/github";
 
 /**
  * Read a single document from the github_activity_store table by dataType + qualifier.
@@ -173,4 +181,41 @@ export async function readRepoCsvChecksum(owner: string, repo: string): Promise<
     .limit(1);
 
   return rows[0]?.checksum ?? null;
+}
+
+/**
+ * Read immutable completed prior-year contribution totals for a GitHub user.
+ */
+export async function readPriorYearContributionCacheFromDb(
+  username: string,
+): Promise<PriorYearContributionCache | null> {
+  const payload = await readPayload(db, "prior-year-contributions", username.toLowerCase());
+  if (payload === null) return null;
+
+  const parsed = priorYearContributionCacheSchema.safeParse(payload);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Read cached historical commit repository inventory for a GitHub user.
+ */
+export async function readHistoricalRepoInventoryCacheFromDb(
+  username: string,
+): Promise<HistoricalRepoInventoryCache | null> {
+  const payload = await readPayload(db, "historical-repo-inventory", username.toLowerCase());
+  if (payload === null) return null;
+
+  const parsed = historicalRepoInventoryCacheSchema.safeParse(payload);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Read persisted GitHub API rate-limit cooldown if set.
+ */
+export async function readGitHubRateLimitCooldownFromDb(): Promise<GitHubRateLimitCooldown | null> {
+  const payload = await readPayload(db, "rate-limit-cooldown", GITHUB_ACTIVITY_GLOBAL_QUALIFIER);
+  if (payload === null) return null;
+
+  const parsed = githubRateLimitCooldownSchema.safeParse(payload);
+  return parsed.success ? parsed.data : null;
 }

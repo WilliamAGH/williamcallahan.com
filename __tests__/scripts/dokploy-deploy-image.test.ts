@@ -269,7 +269,7 @@ it("reuses unchanged desired deployments but submits a new identity after runtim
   await once(server, "listening");
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Expected local HTTP listener");
-  const run = async () => {
+  const run = async (runAttempt = "1", runId = "100") => {
     const child = spawn("bash", ["scripts/dokploy-deploy-image.sh", image], {
       env: {
         ...process.env,
@@ -279,6 +279,8 @@ it("reuses unchanged desired deployments but submits a new identity after runtim
         DOKPLOY_API_KEY: "fixture",
         DOKPLOY_APPLICATION_ID: "scheduler",
         GITHUB_SHA: "reviewed",
+        GITHUB_RUN_ID: runId,
+        GITHUB_RUN_ATTEMPT: runAttempt,
       },
       stdio: ["ignore", "ignore", "pipe"],
     });
@@ -294,9 +296,14 @@ it("reuses unchanged desired deployments but submits a new identity after runtim
     await run();
     runtimeEnv += "\nAUDIOBOOKSHELF_API_KEY=${{vault.production.AUDIOBOOKSHELF_API_KEY}}";
     await run();
-    expect(keys).toHaveLength(3);
+    await run("2");
+    await run("1", "101");
+    expect(keys).toHaveLength(5);
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[1]);
+    expect(keys[3]).not.toBe(keys[2]);
+    expect(keys[4]).not.toBe(keys[2]);
+    expect(keys[4]).not.toBe(keys[3]);
   } finally {
     server.close();
     await once(server, "close");

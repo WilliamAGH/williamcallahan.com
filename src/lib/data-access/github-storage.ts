@@ -13,24 +13,38 @@ import {
   readRepoWeeklyStatsFromDb,
   readAggregatedWeeklyActivityFromDb,
   readGitHubActivityUpdatedAt,
+  readPriorYearContributionCacheFromDb,
+  readHistoricalRepoInventoryCacheFromDb,
+  readGitHubRateLimitCooldownFromDb,
 } from "@/lib/db/queries/github-activity";
 import {
   writeGitHubActivityRefreshToDb,
   writeRepoWeeklyStatsToDb,
+  writePriorYearContributionCacheToDb,
+  writeHistoricalRepoInventoryCacheToDb,
+  writeGitHubRateLimitCooldownToDb,
 } from "@/lib/db/mutations/github-activity";
 import {
   GITHUB_ACTIVITY_WRITE_INTENTS,
   aggregatedWeeklyActivityArraySchema,
   gitHubActivityApiResponseSchema,
   gitHubActivitySummarySchema,
+  githubRateLimitCooldownSchema,
+  priorYearContributionCacheSchema,
 } from "@/types/schemas/github-storage";
 import type {
   AggregatedWeeklyActivity,
   GitHubActivityApiResponse,
   GitHubActivitySummary,
   GitHubActivityWriteIntent,
+  GitHubRateLimitCooldown,
+  PriorYearContributionCache,
   RepoWeeklyStatCache,
 } from "@/types/schemas/github-storage";
+import {
+  historicalRepoInventoryCacheSchema,
+  type HistoricalRepoInventoryCache,
+} from "@/types/github";
 
 /**
  * Read GitHub activity data from the database.
@@ -110,4 +124,70 @@ export async function getGitHubActivityMetadata(): Promise<{ lastModified?: Date
   }
 
   return { lastModified: new Date(updatedAt) };
+}
+
+/**
+ * Read immutable completed prior-year contribution calendar cache.
+ */
+export async function readPriorYearContributionCache(
+  username: string,
+): Promise<PriorYearContributionCache | null> {
+  return readPriorYearContributionCacheFromDb(username);
+}
+
+/**
+ * Write immutable completed prior-year contribution calendar cache.
+ */
+export async function writePriorYearContributionCache(
+  username: string,
+  cache: PriorYearContributionCache,
+): Promise<void> {
+  const parsed = priorYearContributionCacheSchema.safeParse(cache);
+  if (!parsed.success) {
+    throw new Error(`Invalid prior-year contribution cache: ${parsed.error.message}`);
+  }
+  await writePriorYearContributionCacheToDb(username, parsed.data);
+}
+
+/**
+ * Read cached historical repository discovery inventory.
+ */
+export async function readHistoricalRepoInventoryCache(
+  username: string,
+): Promise<HistoricalRepoInventoryCache | null> {
+  return readHistoricalRepoInventoryCacheFromDb(username);
+}
+
+/**
+ * Write cached historical repository discovery inventory.
+ */
+export async function writeHistoricalRepoInventoryCache(
+  username: string,
+  cache: HistoricalRepoInventoryCache,
+): Promise<void> {
+  const parsed = historicalRepoInventoryCacheSchema.safeParse(cache);
+  if (!parsed.success) {
+    throw new Error(`Invalid historical repository inventory cache: ${parsed.error.message}`);
+  }
+  await writeHistoricalRepoInventoryCacheToDb(username, parsed.data);
+}
+
+/**
+ * Read active persisted GitHub API rate-limit cooldown.
+ */
+export async function readGitHubRateLimitCooldown(): Promise<GitHubRateLimitCooldown | null> {
+  return readGitHubRateLimitCooldownFromDb();
+}
+
+/**
+ * Persist GitHub API rate-limit cooldown across processes and restarts.
+ */
+export async function writeGitHubRateLimitCooldown(
+  cooldown: GitHubRateLimitCooldown,
+): Promise<void> {
+  const parsed = githubRateLimitCooldownSchema.safeParse(cooldown);
+  if (!parsed.success) {
+    throw new Error(`Invalid GitHub rate-limit cooldown: ${parsed.error.message}`);
+  }
+  await writeGitHubRateLimitCooldownToDb(parsed.data);
 }

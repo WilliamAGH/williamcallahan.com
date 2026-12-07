@@ -196,6 +196,14 @@ const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 
 Prefer `vi.importActual` and `vi.importMock` for module factories that need real exports. Avoid CommonJS-specific Jest patterns.
 
+### `setupFiles` Static Imports and Dependency Injection
+
+`config/vitest.config.ts` loads `config/vitest/env-setup.ts` in `setupFiles` before any test file runs, and `env-setup.ts` statically imports `config/vitest/scheduler-smoke.ts`. Top-level bindings created during setup evaluation (such as `promisify(execFile)` in `scheduler-smoke.ts`) remain bound on static imports, and `vi.doMock` on externalized `node:*` builtins does not intercept `execFile` in `scheduler-smoke.ts` under Vitest's module runner even after `vi.resetModules()`.
+
+- Prefer an optional injector parameter on test helpers (`runDrySchedulerSmoke({ runFile })` and `runNormalSchedulerSmoke(limit, { runFile })`) when tests need to swap the child runner without touching global module state.
+- Reserve `process.execPath` redirection (`__tests__/scripts/scheduler-smoke-endpoint.test.ts`) for proving what the real `execFile` call passes to the OS child process.
+- When swapping an internal collaborator module that `setupFiles` already loaded, call `vi.resetModules()` and `vi.doMock(...)` before dynamically `await import(...)`-ing the target module, then clean up with `vi.doUnmock(...)`.
+
 ### Mock Placement (Enforced)
 
 Dedicated mock modules must live under `__tests__/__mocks__/`. Do not place mock files directly under `__tests__/` (for example, `**/*mock*.ts` outside `__tests__/__mocks__`). This is enforced by the ast-grep rule `[TST2]`.

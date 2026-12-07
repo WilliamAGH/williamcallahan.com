@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   isolateSchedulerSmokeInputs,
+  runDrySchedulerSmoke,
   runNormalSchedulerSmoke,
   schedulerSmokeMode,
 } from "../../config/vitest/scheduler-smoke";
@@ -50,13 +51,18 @@ const fixtureToken = "fixture-loopback-token";
  * Runs the NORMAL launcher's own callback on a stub fixture. The launcher starts its child with
  * process.execPath, so a stand-in executable records the exact environment the real child would get.
  */
-async function launchOnStubFixture(remainingMs: number) {
+async function launchOnStubFixture(
+  remainingMs: number,
+  runFile?: NonNullable<Parameters<typeof runDrySchedulerSmoke>[0]>["runFile"],
+) {
   const handedToFixture: unknown[] = [];
-  const recorder = mkdtempSync(join(tmpdir(), "scheduler-smoke-child-"));
-  const childEnvFile = join(recorder, "env");
-  writeFileSync(join(recorder, "node"), `#!/bin/sh\nenv -0 >"${childEnvFile}"\nexit 3\n`, {
-    mode: 0o755,
-  });
+  const recorder = runFile ? undefined : mkdtempSync(join(tmpdir(), "scheduler-smoke-child-"));
+  const childEnvFile = recorder ? join(recorder, "env") : undefined;
+  if (recorder && childEnvFile) {
+    writeFileSync(join(recorder, "node"), `#!/bin/sh\nenv -0 >"${childEnvFile}"\nexit 3\n`, {
+      mode: 0o755,
+    });
+  }
   const stub: SmokeFixture = {
     env: {
       DATABASE_URL: "postgresql://127.0.0.1:5432/scheduler_smoke",
@@ -66,7 +72,7 @@ async function launchOnStubFixture(remainingMs: number) {
       BOOKMARKS_LIST_ID: "scheduler-smoke",
       BOOKMARK_BEARER_TOKEN: fixtureToken,
     },
-    redact: (text) => text,
+    redact: (text) => text.replaceAll(fixtureToken, "[redacted]"),
     remainingMs: () => remainingMs,
     listLogos: async () => [],
     readLogo: async () => Buffer.alloc(0),
@@ -86,27 +92,34 @@ async function launchOnStubFixture(remainingMs: number) {
     const launcher = await import("../../config/vitest/scheduler-smoke");
     vi.stubEnv("S3_TEST_MODE", "NORMAL");
     launcher.isolateSchedulerSmokeInputs(schedulerSmokePath);
-    process.execPath = join(recorder, "node");
-    const failure = await launcher.runNormalSchedulerSmoke(1).then(
-      () => undefined,
-      (error: unknown) => (error instanceof Error ? error.message : String(error)),
-    );
-    const childEnv = existsSync(childEnvFile)
-      ? Object.fromEntries(
-          readFileSync(childEnvFile, "utf8")
-            .split("\0")
-            .filter(Boolean)
-            .map((entry) => [
-              entry.slice(0, entry.indexOf("=")),
-              entry.slice(entry.indexOf("=") + 1),
-            ]),
-        )
-      : undefined;
+    if (recorder) {
+      process.execPath = join(recorder, "node");
+    }
+    const failure = await launcher
+      .runNormalSchedulerSmoke(1, runFile ? { runFile } : undefined)
+      .then(
+        () => undefined,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+    const childEnv =
+      childEnvFile && existsSync(childEnvFile)
+        ? Object.fromEntries(
+            readFileSync(childEnvFile, "utf8")
+              .split("\0")
+              .filter(Boolean)
+              .map((entry) => [
+                entry.slice(0, entry.indexOf("=")),
+                entry.slice(entry.indexOf("=") + 1),
+              ]),
+          )
+        : undefined;
     return { failure, handedToFixture, childEnv };
   } finally {
     process.execPath = execPath;
     vi.doUnmock("../../config/vitest/scheduler-smoke-fixture");
-    rmSync(recorder, { recursive: true, force: true });
+    if (recorder) {
+      rmSync(recorder, { recursive: true, force: true });
+    }
   }
 }
 
@@ -168,7 +181,7 @@ esac
 `,
     { mode: 0o755 },
   );
-  vi.stubEnv("PATH", `${bin}:/usr/bin:/bin`);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`);
   try {
     await expect(
       withSchedulerSmokeFixture(resolve(import.meta.dirname, "../.."), async () => "unreached"),
@@ -227,3 +240,67 @@ it.each([
     expect(isS3ReadOnly()).toBe(readOnly);
   },
 );
+
+it("uses an injected child runner directly from the static import without vi.doMock", async () => {
+  const captured: Array<{
+    file: string;
+    args: string[];
+    options: {
+      cwd: string;
+      env: NodeJS.ProcessEnv;
+      encoding: "utf8";
+      timeout: number;
+      killSignal: "SIGKILL";
+      maxBuffer: number;
+    };
+  }> = [];
+  const dryResult = await runDrySchedulerSmoke({
+    runFile: async (file, args, options) => {
+      captured.push({ file, args, options });
+      return { stdout: "dry-ok", stderr: "" };
+    },
+  });
+
+  expect(dryResult).toEqual({ stdout: "dry-ok", stderr: "" });
+  expect(captured).toHaveLength(1);
+  expect(captured[0]?.file).toBe(process.execPath);
+  expect(captured[0]?.args).toEqual(["--import", "tsx", "scheduler/data-updater.ts"]);
+  expect(captured[0]?.options.env).toEqual({
+    NODE_ENV: "test",
+    VERBOSE: "true",
+    DRY_RUN: "true",
+  });
+  expect(captured[0]?.options.timeout).toBe(45_000);
+  expect(captured[0]?.options.killSignal).toBe("SIGKILL");
+
+  await expect(
+    runDrySchedulerSmoke({
+      runFile: async () => {
+        const failure = Object.assign(new Error("spawn failed"), {
+          code: 7,
+          stdout: "out-line",
+          stderr: "err-line",
+        });
+        throw failure;
+      },
+    }),
+  ).rejects.toThrow("Scheduler child did not exit successfully (7).\nout-line\nerr-line");
+});
+
+it("redacts fixture secrets and clamps child timeout when an injected NORMAL runner fails", async () => {
+  const observed: Array<{ timeout: number; args: string[]; env: NodeJS.ProcessEnv }> = [];
+  const { failure } = await launchOnStubFixture(12_345, async (_file, args, options) => {
+    observed.push({ timeout: options.timeout, args, env: options.env });
+    throw Object.assign(new Error("child failed"), {
+      code: 2,
+      stdout: "out",
+      stderr: `leaked ${fixtureToken}`,
+    });
+  });
+
+  expect(failure).toBe("Scheduler child did not exit successfully (2).\nout\nleaked [redacted]");
+  expect(observed).toHaveLength(1);
+  expect(observed[0]?.timeout).toBe(12_345);
+  expect(observed[0]?.args).toContain("--testLimit=1");
+  expect(observed[0]?.env.S3_TEST_MODE).toBe("NORMAL");
+});

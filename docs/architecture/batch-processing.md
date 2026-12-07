@@ -145,9 +145,7 @@ pnpm run update-data -- --force --bookmarks
 
 `pnpm run prefetch` runs a one-shot refresh for bookmarks, GitHub activity, and logos. During a Next.js production build, `scheduler/data-updater.ts` refuses writes unless explicitly passed `--allow-build-writes`; recurring updates belong to the scheduler or an explicit manual command.
 
-At scheduler-container startup, the scheduler registers cron and starts its heartbeat, then runs the
-no-flag data updater through Node.js, followed by cache revalidation and sitemap submission, as a
-tracked child. It logs the outcome and stays running; it does not launch a polling background process.
+At scheduler-container startup, the scheduler registers cron and starts its heartbeat, then consults `scheduler/lib/bootstrap-staleness.ts` to run only stale dataset flags via Node.js (skipping fresh datasets and active PostgreSQL `rate-limit-cooldown` windows unless `--force` is passed; failing open to a full update if `DATABASE_URL` is absent or unreachable), followed by targeted cache revalidation and sitemap submission, as a tracked child. It logs the outcome and stays running; it does not launch a polling background process.
 
 **Background Updates (via scheduler):**
 

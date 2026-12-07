@@ -215,8 +215,7 @@ describe("GitHub data access", () => {
             dataComplete: true,
             hasAllTimeData: false,
           });
-          expect(readRepoWeeklyStatsRecord).not.toHaveBeenCalled();
-          expect(writeRepoWeeklyStatsRecord).toHaveBeenCalledExactlyOnceWith("owner", "repo", {
+          expect(writeRepoWeeklyStatsRecord).toHaveBeenCalledWith("owner", "repo", {
             repoOwnerLogin: "owner",
             repoName: "repo",
             lastFetched: "2026-06-10T00:00:00.000Z",
