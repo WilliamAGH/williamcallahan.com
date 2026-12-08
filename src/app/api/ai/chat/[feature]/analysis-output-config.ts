@@ -89,9 +89,9 @@ export const ANALYSIS_FIELD_CONFIG: Record<
  * formats (e.g. `opencode.jsonc`, `json5`), markdown fences, or ordinary English.
  */
 export const PROMPT_LEAKAGE_PATTERNS: readonly RegExp[] = [
-  /\bthe user wants (?:me to|us to|(?:a |an |strict )?json)\b/i,
+  /\bthe user wants (?:me to|us to|(?:strict|valid|only|structured)\s+json|json\s+only|(?:a|an)\s+json\s+(?:object|response|payload|output))\b/i,
   /\bprovide strict json\b/i,
   /\bplaceholder for the final answer\b/i,
   /```(?:json(?:c|5)?)?\s*[[{]/i,
-  /<\/(?:think|thought|reasoning|analysis|final|assistant|system|user|channel)\s*>/i,
+  /<\/(?:think|thinking|thought|reasoning|analysis|final|assistant|system|user)\s*>/i,
 ];

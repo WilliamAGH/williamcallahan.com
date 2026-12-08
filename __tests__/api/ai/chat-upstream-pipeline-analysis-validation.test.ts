@@ -329,13 +329,13 @@ describe("AI Chat Upstream Pipeline Analysis Validation", () => {
     );
   });
 
-  it("accepts legitimate technical terms such as opencode.jsonc, json5, markdown fences, and ordinary English without triggering prompt-leakage repair", async () => {
+  it("accepts legitimate technical terms, closed code fences, RSS tags, and ordinary English without triggering repair", async () => {
     const validTechnicalAnalysis = buildAnalysisJson({
       summary:
-        "OpenCode skill that optimizes tool permissions and writes approved changes to opencode.jsonc or json5 when the user wants safer defaults.",
+        "OpenCode skill that writes opencode.jsonc or json5 unless the user wants YAML and formats ```bash\necho ok\n``` snippets cleanly.",
       highlights: [
-        "Audits command usage and formats ```bash snippets",
-        "Escapes </script> tags and React </> fragments cleanly",
+        "```bash\necho ok\n```",
+        "Parses RSS </channel>, HTML </script>, and React </> fragments cleanly",
       ],
       relatedResources: ["opencode.jsonc", "json5"],
       targetAudience: "Developers using OpenCode and JSONC configs",
@@ -348,15 +348,42 @@ describe("AI Chat Upstream Pipeline Analysis Validation", () => {
     const reply = await runBookmarkAnalysisPipeline();
     const parsed = parseBookmarkAnalysis(reply);
     expect(parsed.summary).toContain("opencode.jsonc");
-    expect(parsed.highlights).toContain("Audits command usage and formats ```bash snippets");
+    expect(parsed.summary).toContain("```bash\necho ok\n```");
+    expect(parsed.highlights[0]).toBe("```bash\necho ok\n```");
     expect(parsed.relatedResources).toEqual(["opencode.jsonc", "json5"]);
     expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects leaked reasoning closing tags and fenced JSON blocks inside fields and retries", async () => {
-    const leakedAnalysis = buildAnalysisJson({
-      summary: '</think> Here is the output ```jsonc {"summary":"nested"} ```',
-    });
+  it.each(["JSONC", "json5"])(
+    "unwraps outer %s markdown fences even when inner string fields contain closed code fences",
+    async (fenceLang) => {
+      const inner = buildAnalysisJson({
+        summary: "Handles ```bash\necho {hello}\n``` inside outer fenced output.",
+      });
+      mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
+        choices: [
+          { message: { role: "assistant", content: `\`\`\`${fenceLang}\n${inner}\n\`\`\`` } },
+        ],
+      });
+
+      const reply = await runBookmarkAnalysisPipeline();
+      expect(parseBookmarkAnalysis(reply).summary).toBe(
+        "Handles ```bash\necho {hello}\n``` inside outer fenced output.",
+      );
+      expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    {
+      label: "field-initial fenced JSON without leading prose",
+      summary: '```jsonc {"summary":"nested"} ```',
+    },
+    { label: "closing </thinking> reasoning tag", summary: "Draft analysis </thinking>" },
+    { label: "closing </think> reasoning tag", summary: "Draft analysis </think>" },
+    { label: "meta-instruction phrase for valid json", summary: "The user wants valid json." },
+  ])("rejects isolated prompt leakage ($label) and retries", async ({ summary }) => {
+    const leakedAnalysis = buildAnalysisJson({ summary });
     const validAnalysis = buildAnalysisJson();
 
     mockCallOpenAiCompatibleChatCompletions

@@ -133,9 +133,9 @@ describe("analysis execution correlation", () => {
     mockStreamOpenAiCompatibleChatCompletions
       .mockImplementationOnce(async () => {
         await upstreamGate;
-        return upstreamResponse('{"summary":"timeout only"}');
+        return upstreamResponse('timeout {"summary":');
       })
-      .mockResolvedValue(upstreamResponse('{"summary":"timeout only"}'));
+      .mockResolvedValue(upstreamResponse('timeout {"summary":'));
 
     const response = startAnalysis(controller, true);
     const reader = response.body?.getReader();
