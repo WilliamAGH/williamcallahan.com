@@ -329,6 +329,78 @@ describe("AI Chat Upstream Pipeline Analysis Validation", () => {
     );
   });
 
+  it("accepts legitimate technical terms, closed code fences, RSS tags, and ordinary English without triggering repair", async () => {
+    const validTechnicalAnalysis = buildAnalysisJson({
+      summary:
+        "OpenCode skill that writes opencode.jsonc or json5 unless the user wants YAML and formats ```bash\necho ok\n``` snippets cleanly.",
+      highlights: [
+        "```bash\necho ok\n```",
+        "Parses RSS </channel>, HTML </script>, and React </> fragments cleanly",
+      ],
+      relatedResources: ["opencode.jsonc", "json5"],
+      targetAudience: "Developers using OpenCode and JSONC configs",
+    });
+
+    mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
+      choices: [{ message: { role: "assistant", content: validTechnicalAnalysis } }],
+    });
+
+    const reply = await runBookmarkAnalysisPipeline();
+    const parsed = parseBookmarkAnalysis(reply);
+    expect(parsed.summary).toContain("opencode.jsonc");
+    expect(parsed.summary).toContain("```bash\necho ok\n```");
+    expect(parsed.highlights[0]).toBe("```bash\necho ok\n```");
+    expect(parsed.relatedResources).toEqual(["opencode.jsonc", "json5"]);
+    expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["JSONC", "json5"])(
+    "unwraps outer %s markdown fences even when inner string fields contain closed code fences",
+    async (fenceLang) => {
+      const inner = buildAnalysisJson({
+        summary: "Handles ```bash\necho {hello}\n``` inside outer fenced output.",
+      });
+      mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
+        choices: [
+          { message: { role: "assistant", content: `\`\`\`${fenceLang}\n${inner}\n\`\`\`` } },
+        ],
+      });
+
+      const reply = await runBookmarkAnalysisPipeline();
+      expect(parseBookmarkAnalysis(reply).summary).toBe(
+        "Handles ```bash\necho {hello}\n``` inside outer fenced output.",
+      );
+      expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    {
+      label: "field-initial fenced JSON without leading prose",
+      summary: '```jsonc {"summary":"nested"} ```',
+    },
+    { label: "closing </thinking> reasoning tag", summary: "Draft analysis </thinking>" },
+    { label: "closing </think> reasoning tag", summary: "Draft analysis </think>" },
+    { label: "meta-instruction phrase for valid json", summary: "The user wants valid json." },
+  ])("rejects isolated prompt leakage ($label) and retries", async ({ summary }) => {
+    const leakedAnalysis = buildAnalysisJson({ summary });
+    const validAnalysis = buildAnalysisJson();
+
+    mockCallOpenAiCompatibleChatCompletions
+      .mockResolvedValueOnce({
+        choices: [{ message: { role: "assistant", content: leakedAnalysis } }],
+      })
+      .mockResolvedValueOnce({
+        choices: [{ message: { role: "assistant", content: validAnalysis } }],
+      });
+
+    const reply = await runBookmarkAnalysisPipeline();
+    expect(parseBookmarkAnalysis(reply).summary).toBe(
+      "z-agent-browser is a Rust-based browser automation CLI.",
+    );
+    expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(2);
+  });
+
   it("normalizes coercible analysis field shapes before validation", async () => {
     const coercibleAnalysis = buildAnalysisJson({
       summary: ["z-agent-browser is a Rust-based browser automation CLI."],

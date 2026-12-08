@@ -5,6 +5,8 @@ import {
   isModelLoadFailure,
   isAbortError,
   isTimeoutError,
+  ANALYSIS_OUTPUT_VALIDATION_ERROR_CODE,
+  AnalysisOutputValidationError,
   MODEL_LOAD_FAILURE_PATTERN,
   UNPRESERVABLE_REASONING_INTENT_PATTERN,
 } from "@/app/api/ai/chat/[feature]/upstream-error";
@@ -205,6 +207,15 @@ describe("resolveErrorResponse", () => {
     expect(numberResult.kind).toBe("upstream");
   });
 
+  it("maps AnalysisOutputValidationError to 502 upstream even when its preview mentions timeout", () => {
+    const err = new AnalysisOutputValidationError(
+      '[upstream-pipeline] Analysis response validation failed for bookmark-analysis: Preview: {"summary":"Request timeout"}',
+    );
+    const result = resolveErrorResponse(err);
+    expect(result.status).toBe(502);
+    expect(result.kind).toBe("upstream");
+  });
+
   it("never leaks 401/403/429 status codes to the client", () => {
     for (const status of [401, 403, 429]) {
       const error = Object.assign(new Error("upstream detail"), { status });
@@ -230,6 +241,17 @@ describe("extractUpstreamErrorInfo", () => {
       status: 503,
       code: "upstream busy",
       message: "503 Service temporarily unavailable",
+    });
+  });
+
+  it("preserves typed validation code without inventing an upstream HTTP status", () => {
+    const err = new AnalysisOutputValidationError(
+      "[upstream-pipeline] Analysis response validation failed for bookmark-analysis: invalid JSON",
+    );
+    expect(extractUpstreamErrorInfo(err)).toEqual({
+      code: ANALYSIS_OUTPUT_VALIDATION_ERROR_CODE,
+      message:
+        "[upstream-pipeline] Analysis response validation failed for bookmark-analysis: invalid JSON",
     });
   });
 

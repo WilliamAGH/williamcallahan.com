@@ -28,12 +28,19 @@ function containsLettersOrNumbers(value: string): boolean {
 }
 
 function stripLlmControlTokens(rawText: string): string {
-  let text = rawText.trim();
-  text = text.replaceAll(/<\|[^|]+\|>/g, "");
+  return rawText.replaceAll(/<\|[^|]+\|>/g, "").trim();
+}
+
+function stripOuterMarkdownFence(rawText: string): string {
+  let text = stripLlmControlTokens(rawText);
   if (text.startsWith("```")) {
-    text = text.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, "");
+    text = text.replace(/^```(?:json(?:c|5)?)?\s*\n?/i, "").replace(/\n?```\s*$/, "");
   }
   return text.trim();
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function findJsonStartIndex(text: string): number {
@@ -95,31 +102,45 @@ function extractBalancedJsonPayload(text: string): string | null {
 }
 
 function parseAnalysisJson(rawText: string): unknown {
-  const cleaned = stripLlmControlTokens(rawText);
-  const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(cleaned)?.[1]?.trim();
+  const cleaned = stripOuterMarkdownFence(rawText);
+  const jsonStart = findJsonStartIndex(cleaned);
+  const firstFenceStart = cleaned.indexOf("```");
+  const fenced = /```(?:json(?:c|5)?)?(?=[ \t]*(?:[\r\n]|[{[]))[ \t]*\r?\n?([\s\S]*?)\s*```/i
+    .exec(cleaned)?.[1]
+    ?.trim();
   const extractedFromFenced = fenced ? extractBalancedJsonPayload(fenced) : null;
   const extractedFromCleaned = extractBalancedJsonPayload(cleaned);
-  const candidates = [extractedFromFenced, fenced, extractedFromCleaned, cleaned].filter(
-    (candidate): candidate is string => typeof candidate === "string" && candidate.length > 0,
-  );
+  // Only prioritize fenced blocks when a fence opens before any top-level `{` or `[`.
+  const fenceBeforeJson =
+    firstFenceStart !== -1 && (jsonStart === -1 || firstFenceStart < jsonStart);
+  const rawCandidates = fenceBeforeJson
+    ? [extractedFromFenced, extractedFromCleaned, fenced, cleaned]
+    : [extractedFromCleaned, cleaned, extractedFromFenced];
+  const candidates: string[] = [];
+  for (const candidate of rawCandidates) {
+    const trimmed = candidate?.trim();
+    if (trimmed && !candidates.includes(trimmed)) candidates.push(trimmed);
+  }
   const errors: string[] = [];
+  let nonObjectFallback: { value: unknown } | null = null;
 
   for (const candidate of candidates) {
-    const trimmed = candidate.trim();
-    if (!trimmed) continue;
-
-    try {
-      return JSON.parse(trimmed);
-    } catch (error) {
-      errors.push(`direct: ${error instanceof Error ? error.message : String(error)}`);
-    }
-
-    try {
-      return JSON.parse(jsonrepair(trimmed));
-    } catch (error) {
-      errors.push(`repair: ${error instanceof Error ? error.message : String(error)}`);
+    for (const [label, parseInput] of [
+      ["direct", candidate],
+      ["repair", null],
+    ] as const) {
+      try {
+        const parsed: unknown =
+          parseInput !== null ? JSON.parse(parseInput) : JSON.parse(jsonrepair(candidate));
+        if (isPlainObject(parsed)) return parsed;
+        nonObjectFallback ??= { value: parsed };
+      } catch (error) {
+        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
   }
+
+  if (nonObjectFallback) return nonObjectFallback.value;
 
   throw new Error(
     `All JSON parse strategies exhausted (${rawText.length} chars). ` +
@@ -231,10 +252,7 @@ function normalizeAnalysisPayload(feature: AnalysisFeatureId, value: unknown): u
 }
 
 function hasPromptLeakage(value: string): boolean {
-  const lowered = value.toLowerCase();
-  return PROMPT_LEAKAGE_PATTERNS.some((pattern) =>
-    pattern === String.raw`<\/` ? lowered.includes("</") : lowered.includes(pattern),
-  );
+  return PROMPT_LEAKAGE_PATTERNS.some((pattern) => pattern.test(value));
 }
 
 function findSuspiciousAnalysisContent(feature: AnalysisFeatureId, value: unknown): string | null {

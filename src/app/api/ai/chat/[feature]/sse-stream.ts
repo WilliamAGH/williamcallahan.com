@@ -21,6 +21,14 @@ export function formatSseEvent(args: { event: string; data: unknown }): string {
   return `event: ${args.event}\ndata: ${JSON.stringify(args.data)}\n\n`;
 }
 
+function isStreamClosedError(error: unknown, signal: AbortSignal): boolean {
+  return (
+    error instanceof TypeError ||
+    (error instanceof Error && error.message.includes("close")) ||
+    isClientDisconnectError(error, signal)
+  );
+}
+
 /**
  * Create the SSE streaming response and expose the run's completion, which can
  * settle after the response (and the client connection) has closed.
@@ -67,11 +75,7 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
         } catch (enqueueError) {
           // Terminal: controller is broken, prevent further sends ([RC0b])
           controllerClosed = true;
-          const isClientDisconnect =
-            enqueueError instanceof TypeError ||
-            (enqueueError instanceof Error && enqueueError.message.includes("close")) ||
-            isClientDisconnectError(enqueueError, request.signal);
-          if (isClientDisconnect) {
+          if (isStreamClosedError(enqueueError, request.signal)) {
             console.debug("[SSE] Stream closed by client");
           } else {
             console.error("[SSE] Unexpected stream enqueue failure:", enqueueError);
@@ -87,11 +91,7 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
           controller.close();
         } catch (closeError) {
           // Race between abort handler and normal close — benign when already closed
-          const isAlreadyClosed =
-            closeError instanceof TypeError ||
-            (closeError instanceof Error && closeError.message.includes("close")) ||
-            isClientDisconnectError(closeError, request.signal);
-          if (isAlreadyClosed) {
+          if (isStreamClosedError(closeError, request.signal)) {
             console.debug("[SSE] Stream already closed (race with abort handler)");
           } else {
             // Unexpected close failure is a controller state bug ([RC0b])
@@ -227,9 +227,11 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
             upstreamErrorCode: rawUpstream.code,
           });
 
+          // Avoid the standalone word "error" in stdout debug lines so Loki's
+          // detected_level does not tag a normal disconnect as a second error.
           const wasAlreadyClosed = controllerClosed || request.signal.aborted;
           if (wasAlreadyClosed) {
-            console.debug("[SSE] Client disconnected before error event delivery");
+            console.debug("[SSE] Client disconnected before failure event delivery");
           } else if (
             !safeSend("error", {
               error: responseError.message,
@@ -237,9 +239,8 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
               kind: responseError.kind,
             })
           ) {
-            // safeSend already logs client disconnects at debug and unexpected enqueue/serialize
-            // failures at error, so avoid emitting a duplicate error log for one upstream failure.
-            console.debug("[SSE] Error event delivery stopped after stream close");
+            // safeSend already logs disconnects at debug and unexpected failures at error.
+            console.debug("[SSE] Failure event delivery stopped after stream close");
           }
           safeClose();
         })

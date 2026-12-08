@@ -50,6 +50,7 @@ function startAnalysis(controller = new AbortController(), finishAfterDisconnect
 }
 
 describe("analysis execution correlation", () => {
+  const debugCalls: unknown[][] = [];
   const warningCalls: unknown[][] = [];
   const terminalOutput: unknown[][] = [];
 
@@ -68,8 +69,12 @@ describe("analysis execution correlation", () => {
 
   beforeEach(() => {
     resetPipelineMocks();
+    debugCalls.length = 0;
     warningCalls.length = 0;
     terminalOutput.length = 0;
+    vi.spyOn(console, "debug").mockImplementation((...args: unknown[]) => {
+      debugCalls.push(args);
+    });
     vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
       warningCalls.push(args);
     });
@@ -116,6 +121,39 @@ describe("analysis execution correlation", () => {
     expect(errorLines[0]).toContain("upstreamCode=upstream_busy");
     expect(errorLines[0]).toContain('error="503 Service temporarily unavailable"');
     expect(errorLines[0]).not.toContain("Failed to deliver error event");
+  });
+
+  it("logs typed validation exhaustion without standalone 'error' words on stdout debug lines when disconnected", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const controller = new AbortController();
+    let releaseUpstream!: () => void;
+    const upstreamGate = new Promise<void>((resolve) => {
+      releaseUpstream = resolve;
+    });
+    mockStreamOpenAiCompatibleChatCompletions
+      .mockImplementationOnce(async () => {
+        await upstreamGate;
+        return upstreamResponse('timeout {"summary":');
+      })
+      .mockResolvedValue(upstreamResponse('timeout {"summary":'));
+
+    const response = startAnalysis(controller, true);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("Expected SSE stream reader");
+    await reader.cancel();
+    controller.abort();
+    releaseUpstream();
+
+    await vi.waitFor(() => expect(terminalLines()).toHaveLength(1));
+    const errorLines = terminalOutput.map(([line]) => String(line));
+    expect(errorLines).toHaveLength(1);
+    expect(errorLines[0]).toContain("status=502");
+    expect(errorLines[0]).toContain("upstreamCode=analysis_output_validation_failed");
+    expect(errorLines[0]).not.toContain("upstreamStatus=");
+    expect(debugCalls.length).toBeGreaterThan(0);
+    for (const args of debugCalls) {
+      expect(args.map(String).join(" ")).not.toMatch(/\berror\b/i);
+    }
   });
 
   it("handles ReadableStream.cancel() without signal abort without emitting a second error log", async () => {
