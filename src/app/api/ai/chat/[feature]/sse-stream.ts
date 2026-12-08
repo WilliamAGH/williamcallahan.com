@@ -12,6 +12,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 
 import type { SseStreamConfig, SseStreamResult } from "@/types/features/ai-chat";
+import { isClientDisconnectError } from "@/lib/utils/client-disconnect";
 import { logSuccessfulChat, logFailedChat } from "./chat-helpers";
 import { isAbortError, resolveErrorResponse } from "./upstream-error";
 
@@ -67,7 +68,8 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
           controllerClosed = true;
           const isClientDisconnect =
             enqueueError instanceof TypeError ||
-            (enqueueError instanceof Error && enqueueError.message.includes("close"));
+            (enqueueError instanceof Error && enqueueError.message.includes("close")) ||
+            isClientDisconnectError(enqueueError, request.signal);
           if (isClientDisconnect) {
             console.debug("[SSE] Stream closed by client");
           } else {
@@ -86,7 +88,8 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
           // Race between abort handler and normal close — benign when already closed
           const isAlreadyClosed =
             closeError instanceof TypeError ||
-            (closeError instanceof Error && closeError.message.includes("close"));
+            (closeError instanceof Error && closeError.message.includes("close")) ||
+            isClientDisconnectError(closeError, request.signal);
           if (isAlreadyClosed) {
             console.debug("[SSE] Stream already closed (race with abort handler)");
           } else {
@@ -209,15 +212,18 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
             statusCode: responseError.status,
           });
 
-          if (
+          const wasAlreadyClosed = controllerClosed || request.signal.aborted;
+          if (wasAlreadyClosed) {
+            console.debug("[SSE] Client disconnected before error event delivery");
+          } else if (
             !safeSend("error", {
               error: responseError.message,
               status: responseError.status,
               kind: responseError.kind,
             })
           ) {
-            // Controller is closed or broken — client will not receive
-            // this error. Log at error level for monitoring ([RC0b]).
+            // Controller was open when checked above, so failing to enqueue is an
+            // unexpected delivery failure rather than a pre-existing client close.
             console.error("[SSE] Failed to deliver error event to client:", {
               error: responseError.message,
               status: responseError.status,

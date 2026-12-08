@@ -109,6 +109,41 @@ describe("instrumentation register", () => {
       context,
     );
   });
+
+  it("skips Sentry only for ResponseAborted while keeping upstream AbortError and ECONNRESET", async () => {
+    const captureRequestError = vi.fn<typeof Sentry.captureRequestError>();
+    vi.doMock("@sentry/nextjs", () => ({ captureRequestError }));
+    mockRuntimeModules();
+
+    const { onRequestError } = await import("@/instrumentation");
+    const request = {
+      path: "/api/assets/abc",
+      method: "GET",
+      headers: { host: "williamcallahan.com" },
+    } as const;
+    const context = {
+      routerKind: "App Router",
+      routePath: "/api/assets/[assetId]",
+      routeType: "route",
+      revalidateReason: undefined,
+    } as const;
+
+    const responseAborted = new DOMException("Response aborted", "ResponseAborted");
+    const wrappedResponseAborted = new Error("downstream failed", { cause: responseAborted });
+    const upstreamReset = Object.assign(new Error("aborted"), { code: "ECONNRESET" });
+    const upstreamAbort = new DOMException("Aborted", "AbortError");
+
+    onRequestError(responseAborted, request, context);
+    onRequestError(wrappedResponseAborted, request, context);
+    expect(captureRequestError).not.toHaveBeenCalled();
+
+    onRequestError(upstreamReset, request, context);
+    onRequestError(upstreamAbort, request, context);
+
+    expect(captureRequestError).toHaveBeenCalledTimes(2);
+    expect(captureRequestError).toHaveBeenNthCalledWith(1, upstreamReset, request, context);
+    expect(captureRequestError).toHaveBeenNthCalledWith(2, upstreamAbort, request, context);
+  });
 });
 
 describe("node instrumentation register", () => {

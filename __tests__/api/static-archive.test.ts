@@ -115,3 +115,51 @@ it("does not cache an archive outage as a missing immutable asset", async () => 
   expect(response.status).toBe(503);
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
+
+it("treats client disconnect errors as 499 without logging an archive error", async () => {
+  const loggerModule = await import("@/lib/utils/logger");
+  const logger = loggerModule.default;
+  vi.mocked(logger.error).mockClear();
+  const controller = new AbortController();
+  controller.abort();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw Object.assign(new Error("aborted"), { code: "ECONNRESET" });
+    }),
+  );
+
+  const response = await GET(
+    new NextRequest("https://site.example.test/_next/static/media/inter.older.woff2", {
+      signal: controller.signal,
+    }),
+    { params: Promise.resolve({ path: ["media", "inter.older.woff2"] }) },
+  );
+
+  expect(response.status).toBe(499);
+  expect(logger.error).not.toHaveBeenCalled();
+});
+
+it("keeps upstream ECONNRESET errors as 503 and logs them when the client did not abort", async () => {
+  const loggerModule = await import("@/lib/utils/logger");
+  const logger = loggerModule.default;
+  vi.mocked(logger.error).mockClear();
+  const controller = new AbortController();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw Object.assign(new Error("upstream socket reset"), { code: "ECONNRESET" });
+    }),
+  );
+
+  const response = await GET(
+    new NextRequest("https://site.example.test/_next/static/media/inter.older.woff2", {
+      signal: controller.signal,
+    }),
+    { params: Promise.resolve({ path: ["media", "inter.older.woff2"] }) },
+  );
+
+  expect(response.status).toBe(503);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(logger.error).toHaveBeenCalledTimes(1);
+});
