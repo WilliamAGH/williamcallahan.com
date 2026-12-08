@@ -224,11 +224,11 @@ describe("extractUpstreamErrorInfo", () => {
     vi.stubEnv("NODE_ENV", "production");
     const err = Object.assign(new Error("503 Service\ntemporarily unavailable"), {
       status: 503,
-      error: { code: "upstream_busy" },
+      error: { code: "upstream\nbusy" },
     });
     expect(extractUpstreamErrorInfo(err)).toEqual({
       status: 503,
-      code: "upstream_busy",
+      code: "upstream busy",
       message: "503 Service temporarily unavailable",
     });
   });

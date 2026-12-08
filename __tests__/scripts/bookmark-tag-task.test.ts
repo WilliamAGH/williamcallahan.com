@@ -107,6 +107,31 @@ describe("bookmark tag alias persistence and transient retry", () => {
     expect(isTransientAliasAiError({ status: 503 })).toBe(true);
   });
 
+  it("fails fast to deferral when a 503 Retry-After exceeds maxDelayMs", async () => {
+    let attempts = 0;
+    const sleeps: number[] = [];
+    await expect(
+      withTransientAiRetry(
+        async () => {
+          attempts += 1;
+          throw Object.assign(new Error("503 Service temporarily unavailable"), {
+            status: 503,
+            headers: { "retry-after": "60" },
+          });
+        },
+        {
+          maxRetries: 2,
+          maxDelayMs: 15000,
+          sleep: async (ms: number) => {
+            sleeps.push(ms);
+          },
+        },
+      ),
+    ).rejects.toThrow("503 Service temporarily unavailable");
+    expect(attempts).toBe(1);
+    expect(sleeps).toEqual([]);
+  });
+
   it("defers persistent 503 at WARN in production runs instead of crashing", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {

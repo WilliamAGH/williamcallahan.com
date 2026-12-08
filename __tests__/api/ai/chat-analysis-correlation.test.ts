@@ -118,6 +118,35 @@ describe("analysis execution correlation", () => {
     expect(errorLines[0]).not.toContain("Failed to deliver error event");
   });
 
+  it("handles ReadableStream.cancel() without signal abort without emitting a second error log", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const controller = new AbortController();
+    let releaseUpstream!: () => void;
+    const upstreamGate = new Promise<void>((resolve) => {
+      releaseUpstream = resolve;
+    });
+    mockStreamOpenAiCompatibleChatCompletions.mockImplementationOnce(async () => {
+      await upstreamGate;
+      throw Object.assign(new Error("503 Service temporarily unavailable"), {
+        status: 503,
+        code: "upstream_busy",
+      });
+    });
+
+    const response = startAnalysis(controller, true);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("Expected SSE stream reader");
+    await reader.cancel();
+    expect(controller.signal.aborted).toBe(false);
+    releaseUpstream();
+
+    await vi.waitFor(() => expect(terminalLines()).toHaveLength(1));
+    const errorLines = terminalOutput.map(([line]) => String(line));
+    expect(errorLines).toHaveLength(1);
+    expect(errorLines[0]).toContain("upstreamStatus=503");
+    expect(errorLines[0]).not.toContain("Failed to deliver error event");
+  });
+
   it("keeps SSE client error events sanitized while logging raw upstream details in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
     mockStreamOpenAiCompatibleChatCompletions.mockRejectedValueOnce(

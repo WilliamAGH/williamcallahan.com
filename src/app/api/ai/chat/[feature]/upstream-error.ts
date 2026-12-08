@@ -89,8 +89,12 @@ export function extractUpstreamErrorInfo(error: unknown): {
           ? (nestedError as { code?: unknown }).code
           : undefined;
       const candidate = typeof directCode === "string" ? directCode : nestedCode;
-      if (typeof candidate === "string" && candidate.trim().length > 0) {
-        code = candidate.trim();
+      if (typeof candidate === "string") {
+        const sanitized = candidate
+          .replaceAll(/[\r\n]+/g, " ")
+          .replaceAll('"', "'")
+          .trim();
+        if (sanitized.length > 0) code = sanitized;
       }
     }
     current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;

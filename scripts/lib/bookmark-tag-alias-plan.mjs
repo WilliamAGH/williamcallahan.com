@@ -207,9 +207,8 @@ export async function withTransientAiRetry(operation, options = {}) {
       if (!isTransientAliasAiError(error) || attempt >= maxRetries) {
         throw error;
       }
-      const status = extractErrorStatus(error);
       const retryAfterMs = parseRetryAfterMilliseconds(error);
-      if (status === HTTP_RATE_LIMITED && retryAfterMs !== undefined && retryAfterMs > maxDelayMs) {
+      if (retryAfterMs !== undefined && retryAfterMs > maxDelayMs) {
         throw error;
       }
       attempt += 1;
