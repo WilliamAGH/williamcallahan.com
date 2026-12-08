@@ -1,6 +1,27 @@
 import { z } from "zod/v4";
 import { BOOKMARK_TAG_ALIAS_CTE } from "../../src/lib/db/bookmark-tag-aliases.mjs";
 
+const HTTP_RATE_LIMITED = 429;
+const HTTP_SERVER_ERROR_MIN = 500;
+const TRANSIENT_CONNECTION_ERROR_NAMES = new Set([
+  "APIConnectionError",
+  "APIConnectionTimeoutError",
+  "TimeoutError",
+]);
+const TRANSIENT_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+export const ALIAS_AI_RETRY_DEFAULTS = {
+  maxRetries: 2,
+  baseDelayMs: 1_000,
+  maxDelayMs: 15_000,
+  jitterFactor: 0.2,
+};
+
 const aliasEdgesSchema = z.array(
   z.object({ source_tag_slug: z.string(), target_tag_slug: z.string() }),
 );
@@ -57,6 +78,171 @@ export async function lockAliasWriters(tx) {
   // Same first lock as the refresh producer, avoiding inverted lock order.
   await tx`LOCK TABLE bookmarks IN SHARE ROW EXCLUSIVE MODE`;
   await tx`LOCK TABLE bookmarks_tags, bookmarks_tags_links IN SHARE ROW EXCLUSIVE MODE`;
+}
+
+/**
+ * Persist tag identities and alias edges inside an already-locked transaction
+ * using 3 set-based UNNEST upserts instead of per-row loops.
+ */
+export async function persistAliasPlan(tx, { now, tagUniverse, normalizedMappings }) {
+  const uniqueTags = new Map(tagUniverse);
+  if (uniqueTags.size > 0) {
+    const primarySlugs = [...uniqueTags.keys()];
+    const primaryNames = [...uniqueTags.values()];
+    await tx`
+      INSERT INTO bookmarks_tags (tag_slug, tag_name, tag_status, created_at, updated_at)
+      SELECT slug, name, 'primary', ${now}, ${now}
+      FROM UNNEST(${tx.array(primarySlugs)}::text[], ${tx.array(primaryNames)}::text[]) AS t(slug, name)
+      ON CONFLICT (tag_slug) DO UPDATE
+      SET tag_status = 'primary', updated_at = EXCLUDED.updated_at
+    `;
+  }
+
+  const uniqueMappings = [
+    ...new Map(normalizedMappings.map((mapping) => [mapping.aliasSlug, mapping])).values(),
+  ];
+  if (uniqueMappings.length === 0) return;
+
+  const aliasSlugs = uniqueMappings.map((mapping) => mapping.aliasSlug);
+  const aliasNames = uniqueMappings.map((mapping) => mapping.alias);
+  const canonicalSlugs = uniqueMappings.map((mapping) => mapping.canonicalSlug);
+
+  await tx`
+    INSERT INTO bookmarks_tags (tag_slug, tag_name, tag_status, created_at, updated_at)
+    SELECT slug, name, 'alias', ${now}, ${now}
+    FROM UNNEST(${tx.array(aliasSlugs)}::text[], ${tx.array(aliasNames)}::text[]) AS t(slug, name)
+    ON CONFLICT (tag_slug) DO UPDATE
+    SET tag_name = EXCLUDED.tag_name,
+        tag_status = 'alias',
+        updated_at = EXCLUDED.updated_at
+  `;
+
+  await tx`
+    INSERT INTO bookmarks_tags_links (source_tag_slug, target_tag_slug, link_type, created_at, updated_at)
+    SELECT source_slug, target_slug, 'alias', ${now}, ${now}
+    FROM UNNEST(${tx.array(aliasSlugs)}::text[], ${tx.array(canonicalSlugs)}::text[]) AS t(source_slug, target_slug)
+    ON CONFLICT (source_tag_slug) WHERE link_type = 'alias' DO UPDATE
+    SET target_tag_slug = EXCLUDED.target_tag_slug,
+        updated_at = EXCLUDED.updated_at
+  `;
+}
+
+export function extractErrorStatus(error) {
+  if (!error || typeof error !== "object") return undefined;
+  if ("status" in error && typeof error.status === "number" && Number.isInteger(error.status)) {
+    return error.status;
+  }
+  return undefined;
+}
+
+function readHeaderValue(headers, name) {
+  if (!headers || typeof headers !== "object") return null;
+  if (typeof headers.get === "function") return headers.get(name);
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lower && typeof value === "string") return value;
+  }
+  return null;
+}
+
+function parseRetryAfterMilliseconds(error) {
+  if (!error || typeof error !== "object" || !("headers" in error)) return undefined;
+  const raw = readHeaderValue(error.headers, "retry-after");
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) ? seconds * 1000 : undefined;
+  }
+  const retryAt = Date.parse(trimmed);
+  return Number.isNaN(retryAt) ? undefined : Math.max(retryAt - Date.now(), 0);
+}
+
+export function isTransientAliasAiError(error) {
+  const status = extractErrorStatus(error);
+  if (status !== undefined) {
+    return status === HTTP_RATE_LIMITED || status >= HTTP_SERVER_ERROR_MIN;
+  }
+  const visited = new Set();
+  let current = error;
+  while (typeof current === "object" && current !== null && !visited.has(current)) {
+    visited.add(current);
+    if (current instanceof Error && TRANSIENT_CONNECTION_ERROR_NAMES.has(current.name)) {
+      return true;
+    }
+    if (
+      "code" in current &&
+      typeof current.code === "string" &&
+      TRANSIENT_NETWORK_CODES.has(current.code)
+    ) {
+      return true;
+    }
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return false;
+}
+
+function computeJitteredBackoffMs(attempt, baseDelayMs, maxDelayMs, jitterFactor, random) {
+  const exponential = Math.min(baseDelayMs * 2 ** (attempt - 1), maxDelayMs);
+  const offset = (random() * 2 - 1) * jitterFactor;
+  return Math.max(0, Math.min(maxDelayMs, Math.round(exponential * (1 + offset))));
+}
+
+export async function withTransientAiRetry(operation, options = {}) {
+  const {
+    maxRetries = ALIAS_AI_RETRY_DEFAULTS.maxRetries,
+    baseDelayMs = ALIAS_AI_RETRY_DEFAULTS.baseDelayMs,
+    maxDelayMs = ALIAS_AI_RETRY_DEFAULTS.maxDelayMs,
+    jitterFactor = ALIAS_AI_RETRY_DEFAULTS.jitterFactor,
+    label = "request",
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    random = Math.random,
+  } = options;
+
+  let attempt = 0;
+  while (true) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isTransientAliasAiError(error) || attempt >= maxRetries) {
+        throw error;
+      }
+      const retryAfterMs = parseRetryAfterMilliseconds(error);
+      if (retryAfterMs !== undefined && retryAfterMs > maxDelayMs) {
+        throw error;
+      }
+      attempt += 1;
+      const fallbackDelayMs = computeJitteredBackoffMs(
+        attempt,
+        baseDelayMs,
+        maxDelayMs,
+        jitterFactor,
+        random,
+      );
+      const delayMs = Math.min(retryAfterMs ?? fallbackDelayMs, maxDelayMs);
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(
+        `[BookmarkTagIngestion] Transient AI error on ${label} (attempt ${attempt}/${maxRetries + 1}), retrying in ${delayMs}ms: ${message}`,
+      );
+      await sleep(delayMs);
+    }
+  }
+}
+
+export async function runAliasPlanWithDeferral({ dryRun, seedBookmarkId, requestPlan }) {
+  try {
+    return { deferred: false, aliasMappings: await requestPlan() };
+  } catch (error) {
+    if (!dryRun && isTransientAliasAiError(error)) {
+      const message = error instanceof Error ? error.message : String(error);
+      const status = extractErrorStatus(error);
+      console.warn(
+        `[BookmarkTagIngestion] Deferred ${seedBookmarkId} due to transient upstream error${status !== undefined ? ` (status=${status})` : ""}: ${message}`,
+      );
+      return { deferred: true, aliasMappings: [] };
+    }
+    throw error;
+  }
 }
 
 /** Choose one explicit canonical member per cycle; default is a read-only preview. */

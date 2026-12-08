@@ -9,6 +9,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import type { Instrumentation } from "next";
+import { isResponseAbortedError } from "@/lib/utils/client-disconnect";
 
 const SENSITIVE_REQUEST_HEADERS = new Set([
   "authorization",
@@ -38,6 +39,9 @@ export async function register() {
 }
 
 export const onRequestError: Instrumentation.onRequestError = (error, request, context) => {
+  if (isResponseAbortedError(error)) {
+    return;
+  }
   Sentry.captureRequestError(
     error,
     {

@@ -6,8 +6,9 @@ import {
 import { buildChatMessages } from "@/lib/ai/openai-compatible/chat-messages";
 import { UpstreamRequestQueue } from "@/lib/ai/openai-compatible/upstream-request-queue";
 import { parseLlmJson } from "@/lib/ai/analysis-client-utils";
+import { validateRequest } from "@/app/api/ai/chat/[feature]/chat-helpers";
 import { GET as getAiToken } from "@/app/api/ai/token/route";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import type * as Sentry from "@sentry/nextjs";
 import type { isOperationAllowed } from "@/lib/rate-limiter";
 
@@ -168,6 +169,56 @@ describe("OpenAI-Compatible AI Utilities", () => {
       await expect(result).rejects.toMatchObject({ name: "AbortError" });
       resolveRun("ok");
     });
+
+    it("tracks O(1) priority positions and notifies subscribers on transitions", async () => {
+      const queue = new UpstreamRequestQueue({ key: "test-priority-positions", maxParallel: 1 });
+      const { promise: p1, resolve: r1 } = Promise.withResolvers<string>();
+      const { promise: p2, resolve: r2 } = Promise.withResolvers<string>();
+      const { promise: p3, resolve: r3 } = Promise.withResolvers<string>();
+
+      const t1 = queue.enqueue({
+        priority: 0,
+        signal: new AbortController().signal,
+        run: () => p1,
+      });
+      const c2 = new AbortController();
+      const t2 = queue.enqueue({ priority: 0, signal: c2.signal, run: () => p2 });
+      const t3 = queue.enqueue({
+        priority: 0,
+        signal: new AbortController().signal,
+        run: () => p3,
+      });
+      const tHigh = queue.enqueue({
+        priority: 10,
+        signal: new AbortController().signal,
+        run: () => Promise.resolve("high"),
+      });
+
+      expect(queue.getPosition(t1.id)).toMatchObject({ inQueue: false, position: null });
+      expect(queue.getPosition(tHigh.id)).toMatchObject({ inQueue: true, position: 1, pending: 3 });
+      expect(queue.getPosition(t2.id)).toMatchObject({ inQueue: true, position: 2, pending: 3 });
+      expect(queue.getPosition(t3.id)).toMatchObject({ inQueue: true, position: 3, pending: 3 });
+
+      const updates: number[] = [];
+      const unsubscribe = queue.subscribePosition(t3.id, (pos) => {
+        if (pos.position !== null) updates.push(pos.position);
+      });
+
+      c2.abort();
+      await expect(t2.started).rejects.toMatchObject({ name: "AbortError" });
+      await expect(t2.result).rejects.toMatchObject({ name: "AbortError" });
+      await Promise.resolve();
+      expect(queue.getPosition(t3.id)).toMatchObject({ inQueue: true, position: 2, pending: 2 });
+      expect(updates).toEqual([2]);
+
+      unsubscribe();
+      r1("done-1");
+      await t1.result;
+      await tHigh.result;
+      r2("done-2");
+      r3("done-3");
+      await t3.result;
+    });
   });
 
   describe("analysis-client-utils JSON parsing", () => {
@@ -215,6 +266,60 @@ describe("OpenAI-Compatible AI Utilities", () => {
       expect(response.status).toBe(200);
       expect(setCookie).toContain("__Host-ai_gate_nonce=");
       expect(setCookie).toContain("Secure");
+    });
+
+    it.each([
+      "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+      "Mozilla/5.0 (compatible; Bytespider; https://zhanzhang.toutiao.com/)",
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)",
+      "Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ])("rejects known crawler User-Agent %s with 403 and no cookie", (userAgent) => {
+      const request = Object.assign(
+        new NextRequest("https://williamcallahan.com/api/ai/token", {
+          headers: {
+            origin: "https://williamcallahan.com",
+            "user-agent": userAgent,
+          },
+        }),
+        { nextUrl: new URL("https://williamcallahan.com/api/ai/token") },
+      );
+      const response = getAiToken(request);
+      expect(response.status).toBe(403);
+      expect(response.headers.get("set-cookie") ?? "").toBe("");
+    });
+
+    it("rejects known crawler User-Agents on /api/ai/chat validateRequest as well", async () => {
+      const request = new NextRequest("https://williamcallahan.com/api/ai/chat/bookmark-analysis", {
+        method: "POST",
+        headers: {
+          accept: "text/event-stream",
+          origin: "https://williamcallahan.com",
+          "user-agent":
+            "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+        },
+      });
+      const result = await validateRequest(request, "bookmark-analysis");
+      expect(result).toBeInstanceOf(NextResponse);
+      if (result instanceof NextResponse) {
+        expect(result.status).toBe(403);
+      }
+    });
+
+    it("allows standard browser User-Agents to mint tokens", () => {
+      const request = Object.assign(
+        new NextRequest("https://williamcallahan.com/api/ai/token", {
+          headers: {
+            origin: "https://williamcallahan.com",
+            "user-agent":
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          },
+        }),
+        { nextUrl: new URL("https://williamcallahan.com/api/ai/token") },
+      );
+      const response = getAiToken(request);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("set-cookie")).toContain("ai_gate_nonce=");
     });
   });
 });

@@ -4,13 +4,12 @@ import crypto from "node:crypto";
 import type {
   AiUpstreamQueuePosition,
   AiUpstreamQueueSnapshot,
+  UpstreamQueueDeferred,
+  UpstreamQueuePendingTask,
+  UpstreamQueuePositionListenerEntry,
 } from "@/types/ai-openai-compatible";
 
-function createDeferred<T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (error: unknown) => void;
-} {
+function createDeferred<T>(): UpstreamQueueDeferred<T> {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
   const promise = new Promise<T>((_resolve, _reject) => {
@@ -25,21 +24,22 @@ function coerceMaxParallel(value: number): number {
   return Math.max(1, Math.min(20, Math.trunc(value)));
 }
 
+function buildPositionKey(position: number, running: number, pending: number): string {
+  return `${position}|${running}|${pending}`;
+}
+
 export class UpstreamRequestQueue {
   private readonly maxParallel: number;
   private running = 0;
-  private readonly pendingByPriority = new Map<
-    number,
-    Array<{
-      id: string;
-      priority: number;
-      signal: AbortSignal;
-      started: ReturnType<typeof createDeferred<void>>;
-      result: ReturnType<typeof createDeferred<string>>;
-      run: () => Promise<string>;
-    }>
-  >();
-  private readonly runningTasks = new Map<string, ReturnType<typeof createDeferred<string>>>();
+  private pendingTotal = 0;
+  // Map insertion order gives O(1) FIFO enqueue, shift, and abort removal per priority.
+  private readonly pendingByPriority = new Map<number, Map<string, UpstreamQueuePendingTask>>();
+  private readonly pendingTaskPriority = new Map<string, number>();
+  private readonly positionByTaskId = new Map<string, number>();
+  private positionsDirty = false;
+  private readonly positionListeners = new Map<string, UpstreamQueuePositionListenerEntry>();
+  private notifyScheduled = false;
+  private readonly runningTasks = new Map<string, UpstreamQueueDeferred<string>>();
   private readonly prioritiesDesc: number[] = [];
   private draining = false;
 
@@ -50,32 +50,35 @@ export class UpstreamRequestQueue {
   public get snapshot(): AiUpstreamQueueSnapshot {
     return {
       running: this.running,
-      pending: this.pendingCount,
+      pending: this.pendingTotal,
       maxParallel: this.maxParallel,
     };
   }
 
-  private get pendingCount(): number {
-    let total = 0;
-    for (const tasks of this.pendingByPriority.values()) total += tasks.length;
-    return total;
+  private rebuildPositionsIfDirty(): void {
+    if (!this.positionsDirty) return;
+    this.positionByTaskId.clear();
+    let position = 1;
+    for (const priority of this.prioritiesDesc) {
+      const bucket = this.pendingByPriority.get(priority);
+      if (!bucket) continue;
+      for (const taskId of bucket.keys()) {
+        this.positionByTaskId.set(taskId, position);
+        position += 1;
+      }
+    }
+    this.positionsDirty = false;
   }
 
   public getPosition(taskId: string): AiUpstreamQueuePosition {
-    let offset = 0;
-
-    for (const priority of this.prioritiesDesc) {
-      const tasks = this.pendingByPriority.get(priority);
-      if (!tasks || tasks.length === 0) continue;
-      const index = tasks.findIndex((task) => task.id === taskId);
-      if (index !== -1) {
-        return {
-          ...this.snapshot,
-          inQueue: true,
-          position: offset + index + 1,
-        };
-      }
-      offset += tasks.length;
+    this.rebuildPositionsIfDirty();
+    const position = this.positionByTaskId.get(taskId);
+    if (position !== undefined) {
+      return {
+        ...this.snapshot,
+        inQueue: true,
+        position,
+      };
     }
 
     return {
@@ -83,6 +86,57 @@ export class UpstreamRequestQueue {
       inQueue: false,
       position: null,
     };
+  }
+
+  public subscribePosition(
+    taskId: string,
+    listener: (position: AiUpstreamQueuePosition) => void,
+  ): () => void {
+    this.rebuildPositionsIfDirty();
+    const initialPos = this.positionByTaskId.get(taskId);
+    if (initialPos === undefined) {
+      return () => undefined;
+    }
+
+    this.positionListeners.set(taskId, {
+      listener,
+      lastKey: buildPositionKey(initialPos, this.running, this.pendingTotal),
+    });
+
+    return () => {
+      this.positionListeners.delete(taskId);
+    };
+  }
+
+  private schedulePositionNotifications(): void {
+    if (this.notifyScheduled || this.positionListeners.size === 0) return;
+    this.notifyScheduled = true;
+    queueMicrotask(() => {
+      this.notifyScheduled = false;
+      this.flushPositionNotifications();
+    });
+  }
+
+  private flushPositionNotifications(): void {
+    if (this.positionListeners.size === 0) return;
+    this.rebuildPositionsIfDirty();
+    const snap = this.snapshot;
+
+    for (const [taskId, entry] of this.positionListeners) {
+      const position = this.positionByTaskId.get(taskId);
+      if (position === undefined) {
+        this.positionListeners.delete(taskId);
+        continue;
+      }
+      const key = buildPositionKey(position, snap.running, snap.pending);
+      if (key === entry.lastKey) continue;
+      entry.lastKey = key;
+      entry.listener({
+        ...snap,
+        inQueue: true,
+        position,
+      });
+    }
   }
 
   public enqueue(args: { priority?: number; signal: AbortSignal; run: () => Promise<string> }): {
@@ -104,7 +158,7 @@ export class UpstreamRequestQueue {
 
     const priority = Number.isFinite(args.priority) ? Math.trunc(args.priority ?? 0) : 0;
 
-    const task = {
+    const task: UpstreamQueuePendingTask = {
       id,
       priority,
       signal: args.signal,
@@ -116,6 +170,8 @@ export class UpstreamRequestQueue {
     const abortHandler = () => {
       const removed = this.removePendingTask(id);
       if (removed) {
+        this.positionListeners.delete(id);
+        this.schedulePositionNotifications();
         const abortError = new DOMException("Request aborted", "AbortError");
         started.reject(abortError);
         result.reject(abortError);
@@ -133,77 +189,65 @@ export class UpstreamRequestQueue {
 
     this.pushPendingTask(task);
     this.drain();
+    if (this.pendingTaskPriority.has(id)) {
+      this.schedulePositionNotifications();
+    }
 
     return { id, started: started.promise, result: result.promise };
   }
 
-  private pushPendingTask(task: {
-    id: string;
-    priority: number;
-    signal: AbortSignal;
-    started: ReturnType<typeof createDeferred<void>>;
-    result: ReturnType<typeof createDeferred<string>>;
-    run: () => Promise<string>;
-  }): void {
+  private pushPendingTask(task: UpstreamQueuePendingTask): void {
+    this.pendingTaskPriority.set(task.id, task.priority);
+    this.pendingTotal += 1;
+    this.positionsDirty = true;
+
     const existing = this.pendingByPriority.get(task.priority);
     if (existing) {
-      existing.push(task);
+      existing.set(task.id, task);
       return;
     }
 
-    this.pendingByPriority.set(task.priority, [task]);
+    const bucket = new Map<string, UpstreamQueuePendingTask>([[task.id, task]]);
+    this.pendingByPriority.set(task.priority, bucket);
     this.prioritiesDesc.push(task.priority);
     this.prioritiesDesc.sort((a, b) => b - a);
   }
 
   private removePendingTask(taskId: string): boolean {
-    let removed = false;
+    const priority = this.pendingTaskPriority.get(taskId);
+    if (priority === undefined) return false;
 
-    for (const priority of this.prioritiesDesc) {
-      const tasks = this.pendingByPriority.get(priority);
-      if (!tasks || tasks.length === 0) continue;
-      const next = tasks.filter((task) => task.id !== taskId);
-      if (next.length !== tasks.length) {
-        removed = true;
-        if (next.length === 0) {
-          this.pendingByPriority.delete(priority);
-        } else {
-          this.pendingByPriority.set(priority, next);
-        }
-        break;
-      }
+    const bucket = this.pendingByPriority.get(priority);
+    if (!bucket || !bucket.delete(taskId)) return false;
+
+    this.pendingTaskPriority.delete(taskId);
+    this.pendingTotal -= 1;
+    this.positionsDirty = true;
+
+    if (bucket.size === 0) {
+      this.pendingByPriority.delete(priority);
+      const idx = this.prioritiesDesc.indexOf(priority);
+      if (idx !== -1) this.prioritiesDesc.splice(idx, 1);
     }
 
-    if (removed) {
-      for (let i = this.prioritiesDesc.length - 1; i >= 0; i -= 1) {
-        const priority = this.prioritiesDesc[i];
-        if (priority === undefined) continue;
-        const tasks = this.pendingByPriority.get(priority);
-        if (!tasks || tasks.length === 0) {
-          this.prioritiesDesc.splice(i, 1);
-        }
-      }
-    }
-
-    return removed;
+    return true;
   }
 
-  private shiftNextTask(): {
-    id: string;
-    priority: number;
-    signal: AbortSignal;
-    started: ReturnType<typeof createDeferred<void>>;
-    result: ReturnType<typeof createDeferred<string>>;
-    run: () => Promise<string>;
-  } | null {
+  private shiftNextTask(): UpstreamQueuePendingTask | null {
     for (const priority of this.prioritiesDesc) {
-      const tasks = this.pendingByPriority.get(priority);
-      if (!tasks || tasks.length === 0) continue;
+      const bucket = this.pendingByPriority.get(priority);
+      if (!bucket || bucket.size === 0) continue;
 
-      const next = tasks.shift();
+      const next = bucket.values().next().value;
       if (!next) continue;
 
-      if (tasks.length === 0) {
+      bucket.delete(next.id);
+      this.pendingTaskPriority.delete(next.id);
+      this.positionListeners.delete(next.id);
+      this.pendingTotal -= 1;
+      this.positionsDirty = true;
+
+      if (bucket.size === 0) {
         this.pendingByPriority.delete(priority);
         const idx = this.prioritiesDesc.indexOf(priority);
         if (idx !== -1) this.prioritiesDesc.splice(idx, 1);
@@ -218,11 +262,13 @@ export class UpstreamRequestQueue {
   private drain(): void {
     if (this.draining) return;
     this.draining = true;
+    let stateChanged = false;
 
     try {
       while (this.running < this.maxParallel) {
         const task = this.shiftNextTask();
         if (!task) return;
+        stateChanged = true;
 
         if (task.signal.aborted) {
           const abortError = new DOMException("Request aborted", "AbortError");
@@ -248,10 +294,14 @@ export class UpstreamRequestQueue {
             this.runningTasks.delete(task.id);
             this.running -= 1;
             this.drain();
+            this.schedulePositionNotifications();
           });
       }
     } finally {
       this.draining = false;
+      if (stateChanged) {
+        this.schedulePositionNotifications();
+      }
     }
   }
 }

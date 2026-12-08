@@ -105,6 +105,12 @@ export const aiChatMessageLogSchema = z.object({
 
   /** Error message if the request failed */
   errorMessage: z.string().optional(),
+
+  /** Raw upstream HTTP status code when an upstream call failed */
+  upstreamStatus: z.number().int().optional(),
+
+  /** Raw upstream or transport error code when an upstream call failed */
+  upstreamErrorCode: z.string().optional(),
 });
 
 export type AiChatMessageLog = z.infer<typeof aiChatMessageLogSchema>;
@@ -157,6 +163,8 @@ export const logChatMessageParamsSchema = z.object({
   metrics: logChatMessageMetricsSchema,
   success: z.boolean(),
   errorMessage: z.string().optional(),
+  upstreamStatus: z.number().int().optional(),
+  upstreamErrorCode: z.string().optional(),
 });
 
 export type LogChatMessageParams = z.infer<typeof logChatMessageParamsSchema>;

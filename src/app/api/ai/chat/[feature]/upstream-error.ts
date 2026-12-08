@@ -60,6 +60,58 @@ export function formatErrorMessage(error: unknown): string {
     : `Upstream AI service error: ${errorMessage}`;
 }
 
+/** Extract unsanitized upstream status, error code, and single-line message for server logs. */
+export function extractUpstreamErrorInfo(error: unknown): {
+  status?: number;
+  code?: string;
+  message: string;
+} {
+  let status: number | undefined;
+  let code: string | undefined;
+  const visited = new Set<unknown>();
+  let current: unknown = error;
+
+  while (typeof current === "object" && current !== null && !visited.has(current)) {
+    visited.add(current);
+    if (
+      status === undefined &&
+      "status" in current &&
+      typeof (current as { status?: unknown }).status === "number" &&
+      Number.isInteger((current as { status: number }).status)
+    ) {
+      status = (current as { status: number }).status;
+    }
+    if (code === undefined) {
+      const directCode = "code" in current ? (current as { code?: unknown }).code : undefined;
+      const nestedError = "error" in current ? (current as { error?: unknown }).error : undefined;
+      const nestedCode =
+        typeof nestedError === "object" && nestedError !== null && "code" in nestedError
+          ? (nestedError as { code?: unknown }).code
+          : undefined;
+      const candidate = typeof directCode === "string" ? directCode : nestedCode;
+      if (typeof candidate === "string") {
+        const sanitized = candidate
+          .replaceAll(/[\r\n]+/g, " ")
+          .replaceAll('"', "'")
+          .trim();
+        if (sanitized.length > 0) code = sanitized;
+      }
+    }
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const singleLineMessage = rawMessage
+    .replaceAll(/[\r\n]+/g, " ")
+    .replaceAll('"', "'")
+    .trim();
+  return {
+    ...(status !== undefined && { status }),
+    ...(code !== undefined && { code }),
+    message: singleLineMessage || "Unknown upstream error",
+  };
+}
+
 /** Map upstream error to client-facing status + message + semantic kind.
  *  Auth failures (401/403) and rate limits (429) become 503 to avoid
  *  leaking upstream topology to the browser. Gateway 422

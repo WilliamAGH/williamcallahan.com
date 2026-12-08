@@ -6,7 +6,10 @@ import { z } from "zod/v4";
 import {
   lockAliasWriters,
   normalizeAliasMappings,
+  persistAliasPlan,
   repairAliasCycles,
+  runAliasPlanWithDeferral,
+  withTransientAiRetry,
 } from "./lib/bookmark-tag-alias-plan.mjs";
 import { BOOKMARK_TAG_ALIAS_CTE } from "../src/lib/db/bookmark-tag-aliases.mjs";
 import { gatewayClientHostHeaders } from "../src/lib/ai/openai-compatible/gateway-client-host.mjs";
@@ -281,22 +284,26 @@ async function requestAliasPlan(client, modelConfig, seedBookmarkId, bookmarks, 
     };
   });
 
-  const completion = await client.chat.completions.create({
-    model: modelConfig.model,
-    temperature: 0.1,
-    response_format: { type: "text" },
-    messages: [
-      {
-        role: "system",
-        content:
-          "You standardize bookmark tags. Return compact JSON only. Output alias mappings only when alias and canonical are truly equivalent.",
-      },
-      {
-        role: "user",
-        content: `Seed bookmark ID: ${seedBookmarkId}\nTask:\n1) Propose alias -> canonical tag mappings.\n2) Never map unrelated concepts.\n\nContext JSON:\n${JSON.stringify(context, null, 2)}\n\nReturn JSON: {"aliasMappings":[{"alias":"string","canonical":"string"}]}`,
-      },
-    ],
-  });
+  const completion = await withTransientAiRetry(
+    () =>
+      client.chat.completions.create({
+        model: modelConfig.model,
+        temperature: 0.1,
+        response_format: { type: "text" },
+        messages: [
+          {
+            role: "system",
+            content:
+              "You standardize bookmark tags. Return compact JSON only. Output alias mappings only when alias and canonical are truly equivalent.",
+          },
+          {
+            role: "user",
+            content: `Seed bookmark ID: ${seedBookmarkId}\nTask:\n1) Propose alias -> canonical tag mappings.\n2) Never map unrelated concepts.\n\nContext JSON:\n${JSON.stringify(context, null, 2)}\n\nReturn JSON: {"aliasMappings":[{"alias":"string","canonical":"string"}]}`,
+          },
+        ],
+      }),
+    { label: seedBookmarkId },
+  );
 
   const content = completion.choices[0]?.message?.content?.trim();
   if (!content) throw new Error("LLM returned empty tag alias response.");
@@ -358,33 +365,11 @@ async function applyPlan(sqlClient, seedBookmarkId, bookmarks, aliasMappings, op
         return;
       }
 
-      const now = Date.now();
-      for (const [tagSlug, tagName] of tagUniverse.entries()) {
-        await tx`
-        INSERT INTO bookmarks_tags (tag_slug, tag_name, tag_status, created_at, updated_at)
-        VALUES (${tagSlug}, ${tagName}, 'primary', ${now}, ${now})
-        ON CONFLICT (tag_slug) DO UPDATE
-        SET tag_status = 'primary', updated_at = EXCLUDED.updated_at
-      `;
-      }
-
-      for (const mapping of normalizedMappings) {
-        await tx`
-        INSERT INTO bookmarks_tags (tag_slug, tag_name, tag_status, created_at, updated_at)
-        VALUES (${mapping.aliasSlug}, ${mapping.alias}, 'alias', ${now}, ${now})
-        ON CONFLICT (tag_slug) DO UPDATE
-        SET tag_name = EXCLUDED.tag_name,
-            tag_status = 'alias',
-            updated_at = EXCLUDED.updated_at
-      `;
-        await tx`
-        INSERT INTO bookmarks_tags_links (source_tag_slug, target_tag_slug, link_type, created_at, updated_at)
-        VALUES (${mapping.aliasSlug}, ${mapping.canonicalSlug}, 'alias', ${now}, ${now})
-        ON CONFLICT (source_tag_slug) WHERE link_type = 'alias' DO UPDATE
-        SET target_tag_slug = EXCLUDED.target_tag_slug,
-            updated_at = EXCLUDED.updated_at
-      `;
-      }
+      await persistAliasPlan(tx, {
+        now: Date.now(),
+        tagUniverse,
+        normalizedMappings,
+      });
     },
   );
 }
@@ -414,7 +399,7 @@ async function main() {
         ...gatewayClientHostHeaders(),
       },
       timeout: DEFAULT_TIMEOUT_MS,
-      maxRetries: 1,
+      maxRetries: 0,
     });
 
     const candidateIds = await selectCandidateIds(sqlClient, options);
@@ -444,13 +429,14 @@ async function main() {
         ...new Set(bookmarks.flatMap((bookmark) => extractTagNames(bookmark.tags).map(slugifyTag))),
       ].filter(Boolean);
       const aliasBySlug = await readAliasMap(sqlClient, tagSlugs);
-      const aliasMappings = await requestAliasPlan(
-        aiClient,
-        modelConfig,
+      const planResult = await runAliasPlanWithDeferral({
+        dryRun: options.dryRun,
         seedBookmarkId,
-        bookmarks,
-        aliasBySlug,
-      );
+        requestPlan: () =>
+          requestAliasPlan(aiClient, modelConfig, seedBookmarkId, bookmarks, aliasBySlug),
+      });
+      if (planResult.deferred) continue;
+      const aliasMappings = planResult.aliasMappings;
       await applyPlan(sqlClient, seedBookmarkId, bookmarks, aliasMappings, options);
 
       console.log(

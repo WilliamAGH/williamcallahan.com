@@ -13,6 +13,7 @@
 
 import { NextResponse, connection, type NextRequest } from "next/server";
 import { getS3CdnUrl } from "@/lib/utils/cdn-utils";
+import { isClientDisconnectError } from "@/lib/utils/client-disconnect";
 import { getArchivedAssetContentType } from "@/lib/validators/static-archive";
 import logger from "@/lib/utils/logger";
 
@@ -36,7 +37,7 @@ function uncacheableResponse(status: number, message: string): NextResponse {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ): Promise<NextResponse> {
   // connection(): ensure this handler stays request-time under cacheComponents
@@ -53,9 +54,12 @@ export async function GET(
   try {
     upstream = await fetch(archiveUrl, {
       cache: "no-store",
-      signal: AbortSignal.timeout(ARCHIVE_FETCH_TIMEOUT_MS),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(ARCHIVE_FETCH_TIMEOUT_MS)]),
     });
   } catch (error) {
+    if (isClientDisconnectError(error, request.signal)) {
+      return uncacheableResponse(499, "Client Closed Request");
+    }
     logger.error(`[static-archive] Fetching ${archiveUrl} failed`, error);
     return uncacheableResponse(503, "Static archive unavailable");
   }

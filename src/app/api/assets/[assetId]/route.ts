@@ -25,6 +25,7 @@ import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getS3Client } from "@/lib/s3/client";
 import { getS3Config } from "@/lib/s3/config";
 import { getExtensionFromContentType, IMAGE_EXTENSIONS } from "@/lib/utils/content-type";
+import { isClientDisconnectError } from "@/lib/utils/client-disconnect";
 import { BOOKMARKS_API_CONFIG, IMAGE_S3_PATHS } from "@/lib/constants";
 import { assetIdSchema } from "@/types/schemas/url";
 import { IMAGE_SECURITY_HEADERS, IMAGE_CDN_CACHE_HEADERS } from "@/lib/validators/url";
@@ -344,6 +345,9 @@ export async function GET(
     try {
       response = await fetchUpstream();
     } catch (error) {
+      if (isClientDisconnectError(error, request.signal)) {
+        return new NextResponse(null, { status: 499 });
+      }
       if (error instanceof Error && error.name === "AbortError") {
         console.error(`[Assets API] Timeout fetching asset ${assetId} at the route deadline`);
         return NextResponse.json(
@@ -428,7 +432,9 @@ export async function GET(
       }
 
       const monitoredStream = createMonitoredStream(clientStream, assetId, (error) => {
-        console.error(`[Assets API] Streaming error for asset ${assetId}:`, error.message);
+        if (!isClientDisconnectError(error, request.signal)) {
+          console.error(`[Assets API] Streaming error for asset ${assetId}:`, error.message);
+        }
       });
 
       if (shouldPersist && persistStream) {

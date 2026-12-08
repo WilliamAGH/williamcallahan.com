@@ -1,6 +1,7 @@
 import {
   resolveErrorResponse,
   formatErrorMessage,
+  extractUpstreamErrorInfo,
   isModelLoadFailure,
   isAbortError,
   isTimeoutError,
@@ -211,5 +212,33 @@ describe("resolveErrorResponse", () => {
       expect(result.status).not.toBe(status);
       expect(result.message).not.toContain("upstream detail");
     }
+  });
+});
+
+describe("extractUpstreamErrorInfo", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("preserves raw status, code, and single-line message even in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const err = Object.assign(new Error("503 Service\ntemporarily unavailable"), {
+      status: 503,
+      error: { code: "upstream\nbusy" },
+    });
+    expect(extractUpstreamErrorInfo(err)).toEqual({
+      status: 503,
+      code: "upstream busy",
+      message: "503 Service temporarily unavailable",
+    });
+  });
+
+  it("extracts network error code from wrapped cause chains", () => {
+    const cause = Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+    const err = new Error("fetch failed", { cause });
+    expect(extractUpstreamErrorInfo(err)).toEqual({
+      code: "ECONNRESET",
+      message: "fetch failed",
+    });
   });
 });
