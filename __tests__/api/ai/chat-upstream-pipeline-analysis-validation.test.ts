@@ -329,6 +329,51 @@ describe("AI Chat Upstream Pipeline Analysis Validation", () => {
     );
   });
 
+  it("accepts legitimate technical terms such as opencode.jsonc, json5, markdown fences, and ordinary English without triggering prompt-leakage repair", async () => {
+    const validTechnicalAnalysis = buildAnalysisJson({
+      summary:
+        "OpenCode skill that optimizes tool permissions and writes approved changes to opencode.jsonc or json5 when the user wants safer defaults.",
+      highlights: [
+        "Audits command usage and formats ```bash snippets",
+        "Escapes </script> tags and React </> fragments cleanly",
+      ],
+      relatedResources: ["opencode.jsonc", "json5"],
+      targetAudience: "Developers using OpenCode and JSONC configs",
+    });
+
+    mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
+      choices: [{ message: { role: "assistant", content: validTechnicalAnalysis } }],
+    });
+
+    const reply = await runBookmarkAnalysisPipeline();
+    const parsed = parseBookmarkAnalysis(reply);
+    expect(parsed.summary).toContain("opencode.jsonc");
+    expect(parsed.highlights).toContain("Audits command usage and formats ```bash snippets");
+    expect(parsed.relatedResources).toEqual(["opencode.jsonc", "json5"]);
+    expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects leaked reasoning closing tags and fenced JSON blocks inside fields and retries", async () => {
+    const leakedAnalysis = buildAnalysisJson({
+      summary: '</think> Here is the output ```jsonc {"summary":"nested"} ```',
+    });
+    const validAnalysis = buildAnalysisJson();
+
+    mockCallOpenAiCompatibleChatCompletions
+      .mockResolvedValueOnce({
+        choices: [{ message: { role: "assistant", content: leakedAnalysis } }],
+      })
+      .mockResolvedValueOnce({
+        choices: [{ message: { role: "assistant", content: validAnalysis } }],
+      });
+
+    const reply = await runBookmarkAnalysisPipeline();
+    expect(parseBookmarkAnalysis(reply).summary).toBe(
+      "z-agent-browser is a Rust-based browser automation CLI.",
+    );
+    expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(2);
+  });
+
   it("normalizes coercible analysis field shapes before validation", async () => {
     const coercibleAnalysis = buildAnalysisJson({
       summary: ["z-agent-browser is a Rust-based browser automation CLI."],

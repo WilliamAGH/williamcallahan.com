@@ -29,7 +29,7 @@ import {
   buildAnalysisRepairPrompt,
   validateAnalysisOutput,
 } from "./analysis-output-validation";
-import { isModelLoadFailure } from "./upstream-error";
+import { AnalysisOutputValidationError, isModelLoadFailure } from "./upstream-error";
 import { executeChatCompletionsTurn, executeResponsesTurn } from "./upstream-turn";
 
 const MAX_TOOL_TURNS = 4;
@@ -350,7 +350,7 @@ async function handleContentOutcome(ctx: ContentOutcomeCtx): Promise<ContentOutc
         switchedModel: result.newModel,
       };
     }
-    throw new Error(result.message);
+    throw new AnalysisOutputValidationError(result.message);
   }
   if (ctx.result.text) return { done: true, text: ctx.done(ctx.result.text) };
   return { done: false, retry: false };

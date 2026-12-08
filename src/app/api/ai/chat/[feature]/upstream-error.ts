@@ -23,12 +23,27 @@ export const MODEL_LOAD_FAILURE_PATTERN = "Failed to load model";
  *  (deterministic, non-retryable; single source of truth). */
 export const UNPRESERVABLE_REASONING_INTENT_PATTERN = "unpreservable_reasoning_intent";
 
+/** Error code for upstream analysis responses that fail parsing or schema validation. */
+export const ANALYSIS_OUTPUT_VALIDATION_ERROR_CODE = "analysis_output_validation_failed";
+
 /** HTTP status codes for upstream error mapping */
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_RATE_LIMITED = 429;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNPROCESSABLE_ENTITY = 422;
+const HTTP_BAD_GATEWAY = 502;
+
+/** Typed error thrown when all bounded analysis repair attempts fail validation. */
+export class AnalysisOutputValidationError extends Error {
+  readonly code = ANALYSIS_OUTPUT_VALIDATION_ERROR_CODE;
+  readonly statusCode = HTTP_BAD_GATEWAY;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "AnalysisOutputValidationError";
+  }
+}
 
 /** Check whether an upstream error indicates the requested model could not be loaded. */
 export function isModelLoadFailure(error: unknown): boolean {
@@ -121,6 +136,14 @@ export function resolveErrorResponse(error: unknown): {
   message: string;
   kind: AiChatStreamErrorKind;
 } {
+  if (error instanceof AnalysisOutputValidationError) {
+    return {
+      status: error.statusCode,
+      kind: "upstream",
+      message: `${formatErrorMessage(error)}. Please try again.`,
+    };
+  }
+
   if (isTimeoutError(error)) {
     return {
       status: 504,
@@ -131,11 +154,15 @@ export function resolveErrorResponse(error: unknown): {
 
   const baseMessage = formatErrorMessage(error);
   if (!error || typeof error !== "object") {
-    return { status: 502, kind: "upstream", message: `${baseMessage}. Please try again.` };
+    return {
+      status: HTTP_BAD_GATEWAY,
+      kind: "upstream",
+      message: `${baseMessage}. Please try again.`,
+    };
   }
 
   const maybeStatus = "status" in error ? error.status : undefined;
-  const status = typeof maybeStatus === "number" ? maybeStatus : 502;
+  const status = typeof maybeStatus === "number" ? maybeStatus : HTTP_BAD_GATEWAY;
   const message = error instanceof Error ? error.message : baseMessage;
 
   if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN) {
@@ -167,7 +194,11 @@ export function resolveErrorResponse(error: unknown): {
     };
   }
 
-  return { status: 502, kind: "upstream", message: `${baseMessage}. Please try again.` };
+  return {
+    status: HTTP_BAD_GATEWAY,
+    kind: "upstream",
+    message: `${baseMessage}. Please try again.`,
+  };
 }
 
 /** Emit start/delta events after a turn resolves with final content. */

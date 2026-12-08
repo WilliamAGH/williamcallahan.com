@@ -31,7 +31,7 @@ function stripLlmControlTokens(rawText: string): string {
   let text = rawText.trim();
   text = text.replaceAll(/<\|[^|]+\|>/g, "");
   if (text.startsWith("```")) {
-    text = text.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, "");
+    text = text.replace(/^```(?:json(?:c|5)?)?\s*\n?/, "").replace(/\n?```\s*$/, "");
   }
   return text.trim();
 }
@@ -96,7 +96,7 @@ function extractBalancedJsonPayload(text: string): string | null {
 
 function parseAnalysisJson(rawText: string): unknown {
   const cleaned = stripLlmControlTokens(rawText);
-  const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(cleaned)?.[1]?.trim();
+  const fenced = /```(?:json(?:c|5)?)?\s*([\s\S]*?)\s*```/i.exec(cleaned)?.[1]?.trim();
   const extractedFromFenced = fenced ? extractBalancedJsonPayload(fenced) : null;
   const extractedFromCleaned = extractBalancedJsonPayload(cleaned);
   const candidates = [extractedFromFenced, fenced, extractedFromCleaned, cleaned].filter(
@@ -231,10 +231,7 @@ function normalizeAnalysisPayload(feature: AnalysisFeatureId, value: unknown): u
 }
 
 function hasPromptLeakage(value: string): boolean {
-  const lowered = value.toLowerCase();
-  return PROMPT_LEAKAGE_PATTERNS.some((pattern) =>
-    pattern === String.raw`<\/` ? lowered.includes("</") : lowered.includes(pattern),
-  );
+  return PROMPT_LEAKAGE_PATTERNS.some((pattern) => pattern.test(value));
 }
 
 function findSuspiciousAnalysisContent(feature: AnalysisFeatureId, value: unknown): string | null {

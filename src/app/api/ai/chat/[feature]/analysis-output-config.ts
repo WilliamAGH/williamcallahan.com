@@ -83,12 +83,15 @@ export const ANALYSIS_FIELD_CONFIG: Record<
   },
 };
 
-export const PROMPT_LEAKAGE_PATTERNS = [
-  "the user wants",
-  "provide strict json",
-  "placeholder for the final answer",
-  "```",
-  "jsonc",
-  "json5",
-  String.raw`<\/`,
-] as const;
+/**
+ * Patterns identifying leaked reasoning/meta-instructions or fenced JSON blocks
+ * inside parsed analysis string fields, without rejecting legitimate technical
+ * formats (e.g. `opencode.jsonc`, `json5`), markdown fences, or ordinary English.
+ */
+export const PROMPT_LEAKAGE_PATTERNS: readonly RegExp[] = [
+  /\bthe user wants (?:me to|us to|(?:a |an |strict )?json)\b/i,
+  /\bprovide strict json\b/i,
+  /\bplaceholder for the final answer\b/i,
+  /```(?:json(?:c|5)?)?\s*[[{]/i,
+  /<\/(?:think|thought|reasoning|analysis|final|assistant|system|user|channel)\s*>/i,
+];
