@@ -82,7 +82,63 @@ describe("analysis execution correlation", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it("logs raw upstream status and code once when a disconnected finishAfterDisconnect run fails", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const controller = new AbortController();
+    let releaseUpstream!: () => void;
+    const upstreamGate = new Promise<void>((resolve) => {
+      releaseUpstream = resolve;
+    });
+    mockStreamOpenAiCompatibleChatCompletions.mockImplementationOnce(async () => {
+      await upstreamGate;
+      throw Object.assign(new Error("503 Service temporarily unavailable"), {
+        status: 503,
+        code: "upstream_busy",
+      });
+    });
+
+    const response = startAnalysis(controller, true);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("Expected SSE stream reader");
+    await reader.cancel();
+    controller.abort();
+    releaseUpstream();
+
+    await vi.waitFor(() => expect(terminalLines()).toHaveLength(1));
+    const errorLines = terminalOutput.map(([line]) => String(line));
+    expect(errorLines).toHaveLength(1);
+    expect(errorLines[0]).toContain("status=502");
+    expect(errorLines[0]).toContain("upstreamStatus=503");
+    expect(errorLines[0]).toContain("upstreamCode=upstream_busy");
+    expect(errorLines[0]).toContain('error="503 Service temporarily unavailable"');
+    expect(errorLines[0]).not.toContain("Failed to deliver error event");
+  });
+
+  it("keeps SSE client error events sanitized while logging raw upstream details in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    mockStreamOpenAiCompatibleChatCompletions.mockRejectedValueOnce(
+      Object.assign(new Error("503 Service temporarily unavailable"), {
+        status: 503,
+        code: "upstream_busy",
+      }),
+    );
+
+    const body = await startAnalysis(new AbortController(), true).text();
+    await vi.waitFor(() => expect(terminalLines()).toHaveLength(1));
+
+    expect(body).toContain("event: error");
+    expect(body).toContain("Upstream AI service error. Please try again.");
+    expect(body).not.toContain("Service temporarily unavailable");
+    expect(body).not.toContain("upstream_busy");
+
+    const terminal = terminalLines()[0] ?? "";
+    expect(terminal).toContain("status=502");
+    expect(terminal).toContain("upstreamStatus=503");
+    expect(terminal).toContain("upstreamCode=upstream_busy");
   });
 
   it.each([

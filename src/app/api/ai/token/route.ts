@@ -10,6 +10,7 @@ import {
   getRequestOriginHostname,
   hashUserAgent,
   isAllowedAiGateHostname,
+  isKnownCrawlerUserAgent,
 } from "@/lib/ai/openai-compatible/gate-token";
 import { getClientIp } from "@/lib/utils/request-utils";
 import logger from "@/lib/utils/logger";
@@ -76,6 +77,11 @@ export function GET(request: NextRequest): NextResponse {
     return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE_HEADERS });
   }
 
+  const userAgent = request.headers.get("user-agent") ?? "";
+  if (isKnownCrawlerUserAgent(userAgent)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+
   const clientIp = getClientIp(request.headers, { fallback: "anonymous" });
   if (!isOperationAllowed("ai-token", clientIp, TOKEN_RATE_LIMIT)) {
     return buildApiRateLimitResponse({
@@ -96,7 +102,6 @@ export function GET(request: NextRequest): NextResponse {
   }
 
   const nonce = crypto.randomUUID();
-  const userAgent = request.headers.get("user-agent") ?? "";
 
   const now = Date.now();
   const token = createAiGateToken(secret, {

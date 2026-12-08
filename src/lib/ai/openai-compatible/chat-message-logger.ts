@@ -123,6 +123,8 @@ export function logChatMessage(params: LogChatMessageParams): AiChatMessageLog {
     bookmarkContext: extractBookmarkContext(params.messages, source),
     success: params.success,
     errorMessage: params.errorMessage,
+    upstreamStatus: params.upstreamStatus,
+    upstreamErrorCode: params.upstreamErrorCode,
   };
 
   // Structured log output
@@ -175,6 +177,14 @@ function formatLogLine(entry: AiChatMessageLog): string {
 
   if (entry.bookmarkContext?.bookmarkUrl) {
     parts.push(`bookmarkUrl=${entry.bookmarkContext.bookmarkUrl}`);
+  }
+
+  if (!entry.success && entry.upstreamStatus !== undefined) {
+    parts.push(`upstreamStatus=${entry.upstreamStatus}`);
+  }
+
+  if (!entry.success && entry.upstreamErrorCode) {
+    parts.push(`upstreamCode=${entry.upstreamErrorCode}`);
   }
 
   if (!entry.success && entry.errorMessage) {

@@ -14,7 +14,7 @@ import { NextResponse } from "next/server";
 import type { SseStreamConfig, SseStreamResult } from "@/types/features/ai-chat";
 import { isClientDisconnectError } from "@/lib/utils/client-disconnect";
 import { logSuccessfulChat, logFailedChat } from "./chat-helpers";
-import { isAbortError, resolveErrorResponse } from "./upstream-error";
+import { extractUpstreamErrorInfo, isAbortError, resolveErrorResponse } from "./upstream-error";
 
 /** Format an SSE event as a string ready for `TextEncoder.encode`. */
 export function formatSseEvent(args: { event: string; data: unknown }): string {
@@ -39,6 +39,7 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
   } = config;
   const encoder = new TextEncoder();
   let completion: Promise<string | null> = Promise.resolve(null);
+  let onStreamCancel: (() => void) | undefined;
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -131,17 +132,28 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
       const initialPosition = queue.getPosition(task.id);
       safeSend("queued", initialPosition);
 
-      const intervalMs = 350;
-      const interval = setInterval(() => {
-        const position = queue.getPosition(task.id);
-        if (!position.inQueue) return;
-        safeSend("queue", position);
-      }, intervalMs);
+      let unsubscribeQueue = initialPosition.inQueue
+        ? queue.subscribePosition(task.id, (position) => {
+            if (!position.inQueue) return;
+            safeSend("queue", position);
+          })
+        : undefined;
+
+      const stopQueueUpdates = () => {
+        unsubscribeQueue?.();
+        unsubscribeQueue = undefined;
+      };
+
+      onStreamCancel = () => {
+        controllerClosed = true;
+        stopQueueUpdates();
+        abortUpstreamOnDisconnect();
+      };
 
       request.signal.addEventListener(
         "abort",
         () => {
-          clearInterval(interval);
+          stopQueueUpdates();
           safeClose();
           abortUpstreamOnDisconnect();
         },
@@ -153,7 +165,7 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
       void task.started
         .then(() => {
           sseStartedAtMs = Date.now();
-          clearInterval(interval);
+          stopQueueUpdates();
           safeSend("started", {
             ...queue.snapshot,
             queueWaitMs: sseStartedAtMs - enqueuedAtMs,
@@ -161,7 +173,7 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
           return undefined;
         })
         .catch((startError: unknown) => {
-          clearInterval(interval);
+          stopQueueUpdates();
           if (isAbortError(startError)) {
             console.debug("[SSE] Task start aborted by client");
           } else {
@@ -203,13 +215,16 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
           }
 
           const responseError = resolveErrorResponse(error);
+          const rawUpstream = extractUpstreamErrorInfo(error);
 
           logFailedChat({
             ctx: logContext,
-            errorMessage: responseError.message,
+            errorMessage: rawUpstream.message,
             durationMs,
             queueWaitMs,
             statusCode: responseError.status,
+            upstreamStatus: rawUpstream.status,
+            upstreamErrorCode: rawUpstream.code,
           });
 
           const wasAlreadyClosed = controllerClosed || request.signal.aborted;
@@ -222,19 +237,18 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
               kind: responseError.kind,
             })
           ) {
-            // Controller was open when checked above, so failing to enqueue is an
-            // unexpected delivery failure rather than a pre-existing client close.
-            console.error("[SSE] Failed to deliver error event to client:", {
-              error: responseError.message,
-              status: responseError.status,
-              kind: responseError.kind,
-            });
+            // safeSend already logs client disconnects at debug and unexpected enqueue/serialize
+            // failures at error, so avoid emitting a duplicate error log for one upstream failure.
+            console.debug("[SSE] Error event delivery stopped after stream close");
           }
           safeClose();
         })
         .finally(() => {
-          clearInterval(interval);
+          stopQueueUpdates();
         });
+    },
+    cancel() {
+      onStreamCancel?.();
     },
   });
 

@@ -18,6 +18,7 @@ import {
   getRequestPagePath,
   hashUserAgent,
   isAllowedAiGateHostname,
+  isKnownCrawlerUserAgent,
   verifyAiGateToken,
 } from "@/lib/ai/openai-compatible/gate-token";
 import { logChatMessage } from "@/lib/ai/openai-compatible/chat-message-logger";
@@ -98,6 +99,11 @@ export async function validateRequest(
 
   const originHost = getRequestOriginHostname(request);
   if (!originHost || !isAllowedAiGateHostname(originHost)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE_HEADERS });
+  }
+
+  const rawUserAgent = request.headers.get("user-agent") ?? "";
+  if (isKnownCrawlerUserAgent(rawUserAgent)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE_HEADERS });
   }
 
@@ -299,13 +305,25 @@ export function logFailedChat(params: {
   durationMs: number;
   queueWaitMs: number;
   statusCode?: number;
+  upstreamStatus?: number;
+  upstreamErrorCode?: string;
 }): void {
-  const { ctx, errorMessage, durationMs, queueWaitMs, statusCode = 502 } = params;
+  const {
+    ctx,
+    errorMessage,
+    durationMs,
+    queueWaitMs,
+    statusCode = 502,
+    upstreamStatus,
+    upstreamErrorCode,
+  } = params;
   const base = buildBaseLogPayload(ctx, durationMs, queueWaitMs);
   logChatMessage({
     ...base,
     metrics: { ...base.metrics, statusCode },
     success: false,
     errorMessage,
+    upstreamStatus,
+    upstreamErrorCode,
   });
 }

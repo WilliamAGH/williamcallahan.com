@@ -209,4 +209,48 @@ describe("AI analysis generation after client disconnect", () => {
     expect(await getCachedAnalysis("bookmarks", "bookmark-1")).toBeNull();
     expect(queue.snapshot.pending).toBe(0);
   });
+
+  it("pushes event-driven queue position updates as earlier tasks finish without polling", async () => {
+    const releaseFirst = createGate();
+    const releaseSecond = createGate();
+    const queue = new UpstreamRequestQueue({ key: "event-driven-queue", maxParallel: 1 });
+    const first = queue.enqueue({
+      signal: new AbortController().signal,
+      run: async () => {
+        await releaseFirst.promise;
+        return "first";
+      },
+    });
+    const second = queue.enqueue({
+      signal: new AbortController().signal,
+      run: async () => {
+        await releaseSecond.promise;
+        return "second";
+      },
+    });
+
+    const { response } = startAnalysisRequest({
+      queue,
+      runUpstream: async () => JSON.stringify(bookmarkAnalysis),
+    });
+
+    await Promise.resolve();
+    releaseFirst.open();
+    await first.result;
+    await second.started;
+    releaseSecond.open();
+    await second.result;
+
+    const sseBody = await response.text();
+    await runAfterCallbacks();
+
+    expect(sseBody).toContain(
+      'event: queued\ndata: {"running":1,"pending":2,"maxParallel":1,"inQueue":true,"position":2}',
+    );
+    expect(sseBody).toContain(
+      'event: queue\ndata: {"running":1,"pending":1,"maxParallel":1,"inQueue":true,"position":1}',
+    );
+    expect(sseBody).toContain("event: started");
+    expect(sseBody).toContain("event: done");
+  });
 });

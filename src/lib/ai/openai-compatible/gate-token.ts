@@ -10,6 +10,15 @@ import type { AiGateTokenVerificationResult } from "@/types/ai-openai-compatible
 export const AI_GATE_HTTPS_COOKIE_NAME = "__Host-ai_gate_nonce";
 export const AI_GATE_HTTP_COOKIE_NAME = "ai_gate_nonce";
 
+const KNOWN_CRAWLER_USER_AGENT_PATTERN =
+  /\b(meta-externalagent|meta-externalfetcher|facebookexternalhit|facebot|bytespider|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-web|anthropic-ai|googlebot|googleother|google-extended|bingbot|msnbot|bingpreview|duckduckbot|yandexbot|baiduspider|applebot|slurp|perplexitybot|ccbot|semrushbot|ahrefsbot|mj12bot|dotbot|petalbot|amazonbot|cohere-ai|youbot|twitterbot|linkedinbot|slackbot|discordbot|whatsapp|telegrambot|scrapy)\b/i;
+
+export function isKnownCrawlerUserAgent(userAgent: string): boolean {
+  const trimmed = userAgent.trim();
+  if (!trimmed) return false;
+  return KNOWN_CRAWLER_USER_AGENT_PATTERN.test(trimmed);
+}
+
 export function isAllowedAiGateHostname(hostname: string): boolean {
   const lower = normalizeString(hostname);
   if (lower === "williamcallahan.com" || lower.endsWith(".williamcallahan.com")) return true;
