@@ -52,6 +52,38 @@ describe("Cloudflare header enforcement", () => {
     expect(validation.isValid).toBe(true);
     expect(validation.reasons).toEqual([]);
   });
+  describe("tunnel connector peers", () => {
+    const tunnelHeaders = () =>
+      new Headers({
+        "cf-ray": "1234abcd",
+        "cf-connecting-ip": "203.0.113.5",
+        "x-forwarded-for": "173.245.48.1, 192.0.2.10",
+      });
+
+    it("rejects a connector as the last hop when no connector peers are configured", () => {
+      vi.stubEnv("CLOUDFLARE_TUNNEL_CONNECTOR_IPS", "");
+      const validation = validateCloudflareHeaders(tunnelHeaders());
+      expect(validation.reasons).toContain("untrusted_proxy");
+    });
+
+    it("skips configured connector IPs and CIDRs, then judges the next hop", () => {
+      for (const configured of ["192.0.2.10", "198.51.100.1, 192.0.2.0/28"]) {
+        vi.stubEnv("CLOUDFLARE_TUNNEL_CONNECTOR_IPS", configured);
+        expect(validateCloudflareHeaders(tunnelHeaders()).isValid).toBe(true);
+        expect(getClientIp(tunnelHeaders())).toBe("203.0.113.5");
+      }
+    });
+
+    it("still rejects when the hop behind the connector is not Cloudflare", () => {
+      vi.stubEnv("CLOUDFLARE_TUNNEL_CONNECTOR_IPS", "192.0.2.10");
+      const headers = new Headers({
+        "cf-ray": "1234abcd",
+        "cf-connecting-ip": "203.0.113.5",
+        "x-forwarded-for": "198.51.100.77, 192.0.2.10",
+      });
+      expect(validateCloudflareHeaders(headers).reasons).toContain("untrusted_proxy");
+    });
+  });
   it("prefers and normalizes the Cloudflare connecting IP", () => {
     const headers = new Headers({
       "cf-connecting-ip": "203.0.113.5, 10.0.0.1",

@@ -56,9 +56,37 @@ function getValidIp(value: string | undefined): string | undefined {
   return candidate && (isIPv4(candidate) || isIPv6(candidate)) ? candidate : undefined;
 }
 
+const TUNNEL_CONNECTOR_ENV = "CLOUDFLARE_TUNNEL_CONNECTOR_IPS";
+let tunnelConnectorCache: { raw: string; networks: BlockList } | undefined;
+
+/** Parses the comma-separated IP/CIDR list of Cloudflare Tunnel connector peers from deployment config. */
+function getTunnelConnectorNetworks(): BlockList | undefined {
+  const raw = process.env[TUNNEL_CONNECTOR_ENV]?.trim();
+  if (!raw) return undefined;
+  if (tunnelConnectorCache?.raw === raw) return tunnelConnectorCache.networks;
+  const networks = new BlockList();
+  for (const entry of raw.split(",")) {
+    const [address, prefix] = entry.trim().split("/");
+    const ip = getValidIp(address);
+    if (!ip) continue;
+    const family = isIPv4(ip) ? "ipv4" : "ipv6";
+    if (prefix === undefined) networks.addAddress(ip, family);
+    else if (/^\d+$/.test(prefix)) networks.addSubnet(ip, Number(prefix), family);
+  }
+  tunnelConnectorCache = { raw, networks };
+  return networks;
+}
+
+function isTunnelConnectorIp(ip: string, connectors: BlockList | undefined): boolean {
+  return connectors?.check(ip, isIPv4(ip) ? "ipv4" : "ipv6") ?? false;
+}
+
 function getProxyPeerIp(headers: Headers): string | undefined {
+  const connectors = getTunnelConnectorNetworks();
   const forwardedChain = headers.get("x-forwarded-for")?.split(",").toReversed();
-  const forwardedPeer = forwardedChain?.map((value) => getValidIp(value)).find(Boolean);
+  const forwardedPeer = forwardedChain
+    ?.map((value) => getValidIp(value))
+    .find((ip) => ip && !isTunnelConnectorIp(ip, connectors));
   return forwardedPeer ?? getValidIp(headers.get("x-real-ip") ?? undefined);
 }
 

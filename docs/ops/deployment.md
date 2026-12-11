@@ -127,6 +127,15 @@ request returned `404` and the page rendered unstyled until a reload.
 Next's built-in skew protection (`deploymentId` routing) needs a version-pinned router; Traefik
 routes by service, not by the `dpl` query, so it is not used here [IO0e].
 
+## Cloudflare Tunnel Connector Peers
+
+When the site is reached through a Cloudflare Tunnel, the last `x-forwarded-for` hop is the
+connector, not a Cloudflare edge address, and `validateCloudflareHeaders` would answer 403
+`untrusted_proxy`. Set `CLOUDFLARE_TUNNEL_CONNECTOR_IPS` on the hosting application to a
+comma-separated list of connector IPs or CIDRs (for example `192.0.2.10,198.51.100.0/24`). Those
+hops are skipped from the right and the next hop is checked against the Cloudflare ranges.
+Unset, the last hop is judged directly.
+
 ## Cloudflare Cache Rules
 
 The optimized-image rule keys raw `Accept` variants whenever Next emits `Vary: Accept`,
