@@ -1,12 +1,11 @@
 import { execFile } from "node:child_process";
-import { resolve } from "node:path";
-import { promisify } from "node:util";
+import { resolve as resolvePath } from "node:path";
 import { DATA_UPDATER_FLAGS } from "../../src/lib/constants/cli-flags";
 import { bookmarkApiEnvSchema, schedulerSmokeModeSchema } from "../../src/types/schemas/env";
 
-const checkout = resolve(import.meta.dirname, "../..");
-const schedulerSmokeFile = resolve(checkout, "__tests__/smoke/update-data.smoke.test.ts");
-const bookmarksApiSmokeFile = resolve(checkout, "__tests__/smoke/bookmarks-api.smoke.test.ts");
+const checkout = resolvePath(import.meta.dirname, "../..");
+const schedulerSmokeFile = resolvePath(checkout, "__tests__/smoke/update-data.smoke.test.ts");
+const bookmarksApiSmokeFile = resolvePath(checkout, "__tests__/smoke/bookmarks-api.smoke.test.ts");
 const strippedKeys = [
   ...Object.keys(bookmarkApiEnvSchema.shape),
   "DATABASE_URL",
@@ -59,7 +58,6 @@ export function schedulerSmokeMode() {
   return parsed.data;
 }
 
-const runExecFile = promisify(execFile);
 const updater = "scheduler/data-updater.ts";
 const testEnv: NodeJS.ProcessEnv = { NODE_ENV: "test", VERBOSE: "true" };
 
@@ -75,7 +73,14 @@ function defaultRunFile(
     maxBuffer: number;
   },
 ): Promise<{ stdout: string; stderr: string }> {
-  return runExecFile(file, args, options);
+  // Not util.promisify(execFile): under Vitest the builtin loses its custom promisify hook,
+  // so the promise resolves to the bare stdout string instead of { stdout, stderr }.
+  return new Promise((resolve, reject) => {
+    execFile(file, args, options, (error, stdout, stderr) => {
+      if (error) reject(Object.assign(error, { stdout, stderr }));
+      else resolve({ stdout, stderr });
+    });
+  });
 }
 
 async function runChild(
