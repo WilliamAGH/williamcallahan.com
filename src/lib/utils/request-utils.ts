@@ -138,6 +138,15 @@ export function validateCloudflareHeaders(headers: Headers): CloudflareHeaderVal
       cfConnectingIp,
       trueClientIp,
       forwardedProto,
+      peerIp,
+      // Hops the proxies appended after the client's own entry; names the peer a rejected
+      // request was judged on. The first entry is the client and stays out of logs.
+      forwardedHops: headers
+        .get("x-forwarded-for")
+        ?.split(",")
+        .slice(1)
+        .map((hop) => hop.trim())
+        .join(","),
     },
   };
 }

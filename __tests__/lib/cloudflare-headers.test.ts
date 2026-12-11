@@ -148,3 +148,18 @@ describe("Cloudflare header enforcement", () => {
     expect(response.status).toBe(410);
   });
 });
+
+describe("Cloudflare header rejection details", () => {
+  it("names the peer and the proxy hops the rejection was judged on", () => {
+    const validation = validateCloudflareHeaders(
+      new Headers({
+        "cf-ray": "1234abcd",
+        "cf-connecting-ip": "203.0.113.5",
+        "x-forwarded-for": "203.0.113.5, 173.245.48.1, 10.0.0.9",
+      }),
+    );
+    expect(validation.reasons).toEqual(["untrusted_proxy"]);
+    expect(validation.details.peerIp).toBe("10.0.0.9");
+    expect(validation.details.forwardedHops).toBe("173.245.48.1,10.0.0.9");
+  });
+});
