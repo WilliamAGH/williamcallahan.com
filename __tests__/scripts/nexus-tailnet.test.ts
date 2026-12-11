@@ -1,0 +1,218 @@
+// @vitest-environment node
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const PEER_STATUS = JSON.stringify({
+  Peer: {
+    nodekey1: {
+      HostName: "ingress-node",
+      DNSName: "ingress-node.example.test.",
+      TailscaleIPs: ["100.64.9.9", "fd7a::9"],
+    },
+  },
+});
+
+const stub = (body: string) => `#!/usr/bin/env bash\nset -u\n${body}\n`;
+
+interface Fixture {
+  dir: string;
+  bin: string;
+  log: string;
+  socket: string;
+  socketServer: Server;
+}
+
+interface Probe {
+  challenge?: string;
+  uiStatus?: string;
+}
+
+async function makeFixture(probe: Probe = {}): Promise<Fixture> {
+  const dir = await mkdtemp(join(tmpdir(), "nexus-tailnet-"));
+  const bin = join(dir, "bin");
+  const log = join(dir, "calls.log");
+  const socket = join(dir, "tailscaled.sock");
+  await mkdir(bin);
+  await writeFile(log, "");
+  const challenge =
+    probe.challenge ?? "HTTP/2 401\\r\\ndocker-distribution-api-version: registry/2.0\\r\\n";
+  const uiStatus = probe.uiStatus ?? "404";
+  const stubs: Record<string, string> = {
+    sudo: stub('[ "$1" = "-n" ] && shift\nexec "$@"'),
+    tailscale: stub(
+      `printf 'tailscale %s\\n' "$*" >> "$CALL_LOG"\ncase "$*" in *"status --json"*) printf '%s' "$PEER_STATUS" ;; esac`,
+    ),
+    tailscaled: stub("exit 0"),
+    timeout: stub("exit 0"),
+    iptables: stub(
+      `printf 'iptables %s\\n' "$*" >> "$CALL_LOG"
+case "$*" in *"-L NEXUS_TAILNET"*) printf 'pkts bytes target\\n   12   3000 DNAT\\n' ;; esac
+case "$*" in *"-D POSTROUTING -o tailscale0"*) exit 1 ;; esac`,
+    ),
+    ip6tables: stub(`printf 'ip6tables %s\\n' "$*" >> "$CALL_LOG"`),
+    getent: stub(`case "$1" in ahostsv4) printf '203.0.113.7 STREAM %s\\n' "$2" ;; esac`),
+    curl: stub(
+      `printf 'curl %s\\n' "$*" >> "$CALL_LOG"
+case "$*" in
+  *--config*) cat >> "$CALL_LOG.stdin"; printf '{"value":"jwt-canary"}' ;;
+  *--dump-header*) printf '${challenge}' ;;
+  *) printf '${uiStatus}' ;;
+esac`,
+    ),
+  };
+  for (const [name, body] of Object.entries(stubs)) {
+    await writeFile(join(bin, name), body);
+    await chmod(join(bin, name), 0o755);
+  }
+  const socketServer = createServer();
+  socketServer.listen(socket);
+  await once(socketServer, "listening");
+  return { dir, bin, log, socket, socketServer };
+}
+
+async function run(fixture: Fixture, args: string[], env: Record<string, string> = {}) {
+  const child = spawn("bash", ["scripts/nexus-tailnet.sh", ...args], {
+    env: {
+      PATH: `${fixture.bin}:${process.env.PATH}`,
+      NODE_ENV: "test",
+      RUNNER_TEMP: fixture.dir,
+      CALL_LOG: fixture.log,
+      PEER_STATUS,
+      NEXUS_TAILNET_SOCKET: fixture.socket,
+      ACTIONS_ID_TOKEN_REQUEST_URL: "https://token.example/oidc?api-version=2",
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "request-bearer-canary",
+      GITHUB_RUN_ID: "42",
+      GITHUB_JOB: "build",
+      ...env,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  const [code] = await once(child, "close");
+  return { code: code as number, output, calls: await readFile(fixture.log, "utf8") };
+}
+
+async function dispose(fixture: Fixture) {
+  fixture.socketServer.close();
+  await rm(fixture.dir, { recursive: true, force: true });
+}
+
+describe("nexus-tailnet.sh", () => {
+  it("joins with the token in a file, keeps credentials out of arguments, and removes the file", async () => {
+    const fixture = await makeFixture();
+    try {
+      const result = await run(fixture, ["join"], {
+        NEXUS_TAILNET_CLIENT_ID: "client-id-value",
+        NEXUS_TAILNET_AUDIENCE: "api.example/audience",
+        NEXUS_TAILNET_TAGS: "tag:ci-registry",
+      });
+      expect(result.code).toBe(0);
+      expect(result.calls).toContain(
+        "--client-id=client-id-value?ephemeral=true&preauthorized=true",
+      );
+      expect(result.calls).toContain(`--id-token=file:${fixture.dir}/nexus-tailnet-id-token`);
+      expect(result.calls).toContain("--advertise-tags=tag:ci-registry");
+      expect(result.calls).toContain("--accept-dns=false");
+      expect(result.calls).not.toMatch(/jwt-canary|request-bearer-canary/);
+      expect(result.output).toContain("::add-mask::jwt-canary");
+      await expect(readFile(join(fixture.dir, "nexus-tailnet-id-token"))).rejects.toThrow();
+      const stdin = await readFile(`${fixture.log}.stdin`, "utf8");
+      expect(stdin).toContain("audience=api.example%2Faudience");
+      expect(stdin).toContain("Authorization: bearer request-bearer-canary");
+    } finally {
+      await dispose(fixture);
+    }
+  });
+
+  it("refuses to join without a trust credential for the event", async () => {
+    const fixture = await makeFixture();
+    try {
+      const result = await run(fixture, ["join"], {
+        NEXUS_TAILNET_CLIENT_ID: "",
+        NEXUS_TAILNET_AUDIENCE: "",
+        NEXUS_TAILNET_TAGS: "tag:ci-registry",
+      });
+      expect(result.code).toBe(1);
+      expect(result.output).toContain("no tailnet trust credential");
+      expect(result.calls).not.toContain("tailscale up");
+    } finally {
+      await dispose(fixture);
+    }
+  });
+
+  it("sends registry HTTPS to the peer's listener and rejects any path that skips the redirect", async () => {
+    const fixture = await makeFixture();
+    try {
+      const result = await run(fixture, ["redirect", "ingress-node", "registry.example.test"]);
+      expect(result.code).toBe(0);
+      expect(result.calls).toContain(
+        "-t nat -A NEXUS_TAILNET -d 203.0.113.7 -p tcp --dport 443 -j DNAT --to-destination 100.64.9.9:8443",
+      );
+      expect(result.calls).toContain("-I FORWARD 1 -d 203.0.113.7 -p tcp --dport 443 -j REJECT");
+      expect(result.calls).toContain("-I OUTPUT 1 -d 203.0.113.7 -p tcp --dport 443 -j REJECT");
+      expect(result.calls).toContain("-t nat -I PREROUTING 1 -j NEXUS_TAILNET");
+      expect(result.calls).toContain("-t mangle -I POSTROUTING 1 -o tailscale0");
+    } finally {
+      await dispose(fixture);
+    }
+  });
+
+  it("fails when the tailnet shows no such peer", async () => {
+    const fixture = await makeFixture();
+    try {
+      const result = await run(fixture, ["redirect", "missing-node", "registry.example.test"], {
+        PEER_STATUS: '{"Peer":{}}',
+      });
+      expect(result.code).toBe(1);
+      expect(result.output).toContain("shows no peer named missing-node");
+      expect(result.calls).not.toContain("DNAT");
+    } finally {
+      await dispose(fixture);
+    }
+  }, 60_000);
+
+  it.each([
+    {
+      name: "a registry that does not challenge",
+      probe: { challenge: "HTTP/2 403\\r\\n" },
+      message: "did not answer its registry challenge",
+    },
+    {
+      name: "a listener that serves the UI",
+      probe: { uiStatus: "200" },
+      message: "served a page outside /v2",
+    },
+  ])("fails closed on $name", async ({ probe, message }) => {
+    const fixture = await makeFixture(probe);
+    try {
+      const result = await run(fixture, ["redirect", "ingress-node", "registry.example.test"]);
+      expect(result.code).toBe(1);
+      expect(result.output).toContain(message);
+    } finally {
+      await dispose(fixture);
+    }
+  });
+
+  it("removes exactly the recorded rules on leave and tolerates a second leave", async () => {
+    const fixture = await makeFixture();
+    try {
+      await run(fixture, ["redirect", "ingress-node", "registry.example.test"]);
+      const first = await run(fixture, ["leave"]);
+      expect(first.code).toBe(0);
+      expect(first.calls).toContain(
+        "-D FORWARD -d 203.0.113.7 -p tcp --dport 443 -j REJECT --reject-with tcp-reset",
+      );
+      expect(first.calls).toContain("-t nat -X NEXUS_TAILNET");
+      const second = await run(fixture, ["leave"]);
+      expect(second.code).toBe(0);
+    } finally {
+      await dispose(fixture);
+    }
+  });
+});

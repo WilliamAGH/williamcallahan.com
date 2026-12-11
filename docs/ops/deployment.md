@@ -192,6 +192,15 @@ image, so ARM64 hosts need this publisher.
   receives the pushed images and `BASE_REGISTRY` serves the base images, in both `dev` and
   `prod`. No repository file, GitHub secret, or GitHub variable holds a registry hostname.
 - Each job reads `INFISICAL_DOMAIN` from repository secrets and uses GitHub OIDC to read the Infisical environment bound to its GitHub environment.
+- The registries refuse GitHub-hosted runners' public addresses (HTTP 403 at `docker login`).
+  Each job that logs in or pulls joins the tailnet as an ephemeral node with its GitHub OIDC token
+  (`.github/actions/nexus-tailnet`, `scripts/nexus-tailnet.sh`; no stored credential) and sends only
+  HTTPS to the registry addresses to a registry-only listener on one tailnet peer, then leaves
+  (`.github/actions/nexus-tailnet/leave`). The token is written to a `0600` file and passed to
+  `tailscale up --id-token=file:...`, never as an argument. Each GitHub environment holds
+  `NEXUS_TAILNET_PEER` and, for `push` and for `workflow_dispatch`,
+  `NEXUS_TAILNET_CLIENT_ID_<EVENT>` and `NEXUS_TAILNET_AUDIENCE_<EVENT>` (variables; neither value is secret).
+  A job whose trust credential is missing fails with that message before any registry call.
 - Runtime bookmarks require `BOOKMARKS_API_URL` in Dokploy environment settings; Plausible analytics loads only when `NEXT_PUBLIC_PLAUSIBLE_URL` is configured at build time.
 - Each build reads `buildArgs` and `buildSecrets` from its Dokploy application. Only vault
   references assigned to that deployment environment are resolved; build secrets are not copied
