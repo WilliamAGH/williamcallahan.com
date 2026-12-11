@@ -154,9 +154,16 @@ verify() {
 # a rule whose arguments all match. Read each installed rule back and delete exactly that rule, so cleanup does
 # not depend on knowing the peer address and cannot report success while the rule remains.
 forget_masquerade() {
-  local rule
+  local listing rule
   local -a spec
-  while rule=$(sudo -n iptables -t nat -S POSTROUTING | grep -E -- "^-A POSTROUTING .*-o tailscale0 .*--dport $PORT .*-j MASQUERADE\$" | head -n 1) && [ -n "$rule" ]; do
+  while :; do
+    # List separately so a failed listing is an error, never an empty list that reports the rule as gone.
+    listing=$(sudo -n iptables -t nat -S POSTROUTING) || {
+      echo "could not list the POSTROUTING rules to remove the masquerade rule" >&2
+      return 1
+    }
+    rule=$(grep -E -- "^-A POSTROUTING .*-o tailscale0 .*--dport $PORT .*-j MASQUERADE\$" <<<"$listing" | head -n 1) || true
+    [ -n "$rule" ] || return 0
     read -r -a spec <<<"${rule/#-A/-D}"
     sudo -n iptables -t nat "${spec[@]}" || {
       echo "could not delete the installed masquerade rule: $rule" >&2

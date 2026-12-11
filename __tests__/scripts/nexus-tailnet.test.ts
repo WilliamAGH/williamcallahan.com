@@ -56,8 +56,11 @@ RULE_STATE="$CALL_LOG.masquerade"
 RULE='-A POSTROUTING -d 100.64.9.9/32 -o tailscale0 -p tcp -m tcp --dport 8443 -j MASQUERADE'
 case "$*" in
   *"-I POSTROUTING 1 -o tailscale0 -d 100.64.9.9"*) printf '%s\n' "$RULE" > "$RULE_STATE" ;;
-  *"-S POSTROUTING"*) [ -f "$RULE_STATE" ] && cat "$RULE_STATE" ;;
+  *"-S POSTROUTING"*)
+    [ -f "$CALL_LOG.list-fails" ] && exit 4
+    [ -f "$RULE_STATE" ] && cat "$RULE_STATE" ;;
   *"-D POSTROUTING"*)
+    [ -f "$CALL_LOG.delete-refused" ] && exit 1
     if [ -f "$RULE_STATE" ] && [ "-t nat \${RULE/#-A/-D}" = "$*" ]; then rm "$RULE_STATE"; exit 0; fi
     exit 1 ;;
 esac
@@ -226,15 +229,30 @@ describe("nexus-tailnet.sh", () => {
     const fixture = await makeFixture();
     try {
       await run(fixture, ["redirect", "ingress-node", "registry.example.test"]);
-      // A rule listed with a different destination than the stub's delete accepts models a nonmatching delete.
-      await writeFile(
-        `${fixture.log}.masquerade`,
-        "-A POSTROUTING -d 100.64.8.8/32 -o tailscale0 -p tcp -m tcp --dport 8443 -j MASQUERADE\n",
-      );
+      // The listing and the delete stay consistent; only the delete is refused, as iptables does for a rule it cannot remove.
+      await writeFile(`${fixture.log}.delete-refused`, "");
       const result = await run(fixture, ["leave"]);
       expect(result.code).toBe(1);
       expect(result.output).toContain("could not delete the installed masquerade rule");
       expect(result.output).not.toContain("removed the registry redirect");
+      await expect(readFile(`${fixture.log}.masquerade`, "utf8")).resolves.toContain("MASQUERADE");
+    } finally {
+      await dispose(fixture);
+    }
+  });
+
+  it("fails cleanup when the POSTROUTING listing fails while the masquerade rule remains, and still logs out", async () => {
+    const fixture = await makeFixture();
+    try {
+      await run(fixture, ["redirect", "ingress-node", "registry.example.test"]);
+      await writeFile(`${fixture.log}.list-fails`, "");
+      const result = await run(fixture, ["leave"]);
+      expect(result.code).toBe(1);
+      expect(result.output).toContain("could not list the POSTROUTING rules");
+      expect(result.output).not.toContain("removed the registry redirect");
+      expect(result.calls).toContain("tailscale ");
+      expect(result.calls).toContain("logout");
+      await expect(readFile(`${fixture.log}.masquerade`, "utf8")).resolves.toContain("MASQUERADE");
     } finally {
       await dispose(fixture);
     }
