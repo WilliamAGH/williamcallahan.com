@@ -1,13 +1,9 @@
+import { APIConnectionError } from "openai";
 import { z } from "zod/v4";
 import { BOOKMARK_TAG_ALIAS_CTE } from "../../src/lib/db/bookmark-tag-aliases.mjs";
 
 const HTTP_RATE_LIMITED = 429;
 const HTTP_SERVER_ERROR_MIN = 500;
-const TRANSIENT_CONNECTION_ERROR_NAMES = new Set([
-  "APIConnectionError",
-  "APIConnectionTimeoutError",
-  "TimeoutError",
-]);
 const TRANSIENT_NETWORK_CODES = new Set([
   "ECONNRESET",
   "ECONNREFUSED",
@@ -167,7 +163,7 @@ export function isTransientAliasAiError(error) {
   let current = error;
   while (typeof current === "object" && current !== null && !visited.has(current)) {
     visited.add(current);
-    if (current instanceof Error && TRANSIENT_CONNECTION_ERROR_NAMES.has(current.name)) {
+    if (current instanceof APIConnectionError) {
       return true;
     }
     if (

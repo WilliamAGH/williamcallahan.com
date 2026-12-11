@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { APIConnectionTimeoutError } from "openai";
 import { runBookmarkTagTask } from "../../scheduler/lib/bookmark-tag-task";
 import {
   isTransientAliasAiError,
@@ -105,6 +106,29 @@ describe("bookmark tag alias persistence and transient retry", () => {
     expect(attempts).toBe(1);
     expect(isTransientAliasAiError({ status: 401 })).toBe(false);
     expect(isTransientAliasAiError({ status: 503 })).toBe(true);
+  });
+
+  it("retries the SDK request timeout and then defers it at WARN", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      let attempts = 0;
+      const deferred = await runAliasPlanWithDeferral({
+        dryRun: false,
+        seedBookmarkId: "bm-timeout",
+        requestPlan: () =>
+          withTransientAiRetry(
+            async () => {
+              attempts += 1;
+              throw new APIConnectionTimeoutError();
+            },
+            { sleep: async () => undefined },
+          ),
+      });
+      expect(attempts).toBe(3);
+      expect(deferred).toEqual({ deferred: true, aliasMappings: [] });
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("fails fast to deferral when a 503 Retry-After exceeds maxDelayMs", async () => {

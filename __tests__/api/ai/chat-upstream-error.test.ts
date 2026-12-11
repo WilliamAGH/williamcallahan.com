@@ -1,3 +1,4 @@
+import { APIConnectionTimeoutError } from "openai";
 import {
   resolveErrorResponse,
   formatErrorMessage,
@@ -52,10 +53,8 @@ describe("isAbortError", () => {
 });
 
 describe("isTimeoutError", () => {
-  it("returns true for APIConnectionTimeoutError by name", () => {
-    const error = new Error("Request timed out");
-    error.name = "APIConnectionTimeoutError";
-    expect(isTimeoutError(error)).toBe(true);
+  it("returns true for the SDK APIConnectionTimeoutError", () => {
+    expect(isTimeoutError(new APIConnectionTimeoutError())).toBe(true);
   });
 
   it("returns true for error with 'timed out' in message", () => {
@@ -103,9 +102,7 @@ describe("formatErrorMessage", () => {
 
 describe("resolveErrorResponse", () => {
   it("maps timeout errors to 504 with kind 'timeout'", () => {
-    const error = new Error("Request timed out");
-    error.name = "APIConnectionTimeoutError";
-    const result = resolveErrorResponse(error);
+    const result = resolveErrorResponse(new APIConnectionTimeoutError());
     expect(result.status).toBe(504);
     expect(result.kind).toBe("timeout");
     expect(result.message).toContain("took too long");
