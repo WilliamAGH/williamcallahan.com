@@ -3,8 +3,14 @@
 #
 # The registries refuse the runners' public addresses, so a Deploy job that logs in or pulls from them gets
 # HTTP 403. A job joins the tailnet as an ephemeral node with a GitHub OIDC token (workload identity
-# federation, no stored credential), then sends only its HTTPS connections for the registry addresses to a
+# federation, no stored credential), then sends HTTPS for the named registry hosts, and only those names, to a
 # registry-only listener on one tailnet peer. Names, certificates and logins do not change.
+#
+# Every Nexus name shares one public address, so redirecting that address would also strand a co-hosted name
+# such as the Nexus web UI. Each registry name instead maps in the runner's hosts file to its own address from
+# a range no real host uses, and only that address is redirected. The runner, the Docker daemon and a BuildKit
+# container on the host network (docker/setup-buildx-action driver-opts: network=host) read the hosts file;
+# every other name keeps its normal route.
 #
 # Usage, on a GitHub-hosted runner with `id-token: write`:
 #   nexus-tailnet.sh join                          needs NEXUS_TAILNET_CLIENT_ID, NEXUS_TAILNET_AUDIENCE, NEXUS_TAILNET_TAGS
@@ -19,7 +25,10 @@ PORT=8443
 CHAIN=NEXUS_TAILNET
 SOCKET=${NEXUS_TAILNET_SOCKET:-/var/run/tailscale/tailscaled.sock}
 TEMP=${RUNNER_TEMP:-/tmp}
-STATE=$TEMP/nexus-tailnet.rules
+HOSTS_FILE=/etc/hosts
+HOSTS_MARK="# nexus-tailnet"
+# RFC 2544 benchmarking addresses (198.18.0.0/15): never assigned to a real host or a GitHub-hosted runner network.
+SYNTHETIC_PREFIX=198.18.0
 
 die() {
   echo "::error::nexus-tailnet: $*" >&2
@@ -92,8 +101,10 @@ peer_address() {
   printf '%s' "$address"
 }
 
+forget_names() { sudo -n sed -i "/${HOSTS_MARK}\$/d" "$HOSTS_FILE"; }
+
 redirect() {
-  local peer=${1:?peer} target host address waited=0 ip
+  local peer=${1:?peer} target host waited=0 ip index
   shift
   [ "$#" -gt 0 ] || die "no registry host given"
   until target=$(peer_address "$peer"); do
@@ -103,21 +114,14 @@ redirect() {
   done
   timeout 10 bash -c "exec 3<>/dev/tcp/$target/$PORT" || die "the registry listener is unreachable over the tailnet"
   sudo -n iptables -t nat -N "$CHAIN" 2>/dev/null || sudo -n iptables -t nat -F "$CHAIN"
-  : >"$STATE"
+  forget_names
+  index=0
   for host in "$@"; do
-    for ip in $(getent ahostsv4 "$host" | awk '{ print $1 }' | sort -u); do
-      sudo -n iptables -t nat -A "$CHAIN" -d "$ip" -p tcp --dport 443 -j DNAT --to-destination "$target:$PORT"
-      # A connection that skips the redirect must fail instead of reaching the refusing public address.
-      sudo -n iptables -I FORWARD 1 -d "$ip" -p tcp --dport 443 -j REJECT --reject-with tcp-reset
-      sudo -n iptables -I OUTPUT 1 -d "$ip" -p tcp --dport 443 -j REJECT --reject-with tcp-reset
-      echo "iptables $ip" >>"$STATE"
-    done
-    # A name with an IPv6 address would bypass the IPv4 redirect, so its IPv6 HTTPS fails fast and clients fall back.
-    for ip in $(getent ahostsv6 "$host" 2>/dev/null | awk '{ print $1 }' | sort -u); do
-      sudo -n ip6tables -I OUTPUT 1 -d "$ip" -p tcp --dport 443 -j REJECT --reject-with tcp-reset
-      sudo -n ip6tables -I FORWARD 1 -d "$ip" -p tcp --dport 443 -j REJECT --reject-with tcp-reset
-      echo "ip6tables $ip" >>"$STATE"
-    done
+    index=$((index + 1))
+    ip=$SYNTHETIC_PREFIX.$index
+    sudo -n iptables -t nat -A "$CHAIN" -d "$ip" -p tcp --dport 443 -j DNAT --to-destination "$target:$PORT"
+    # A hosts entry without an IPv6 address makes the name resolve to the redirected IPv4 address alone.
+    printf '%s %s %s\n' "$ip" "$host" "$HOSTS_MARK" | sudo -n tee -a "$HOSTS_FILE" >/dev/null
   done
   sudo -n iptables -t nat -I OUTPUT 1 -j "$CHAIN"
   sudo -n iptables -t nat -I PREROUTING 1 -j "$CHAIN"
@@ -147,18 +151,11 @@ verify() {
 }
 
 leave() {
-  local tool ip
   sudo -n iptables -t nat -D OUTPUT -j "$CHAIN" 2>/dev/null || true
   sudo -n iptables -t nat -D PREROUTING -j "$CHAIN" 2>/dev/null || true
   sudo -n iptables -t nat -F "$CHAIN" 2>/dev/null || true
   sudo -n iptables -t nat -X "$CHAIN" 2>/dev/null || true
-  if [ -r "$STATE" ]; then
-    while read -r tool ip; do
-      sudo -n "$tool" -D FORWARD -d "$ip" -p tcp --dport 443 -j REJECT --reject-with tcp-reset 2>/dev/null || true
-      sudo -n "$tool" -D OUTPUT -d "$ip" -p tcp --dport 443 -j REJECT --reject-with tcp-reset 2>/dev/null || true
-    done <"$STATE"
-    rm -f "$STATE"
-  fi
+  forget_names
   while sudo -n iptables -t nat -D POSTROUTING -o tailscale0 -p tcp --dport "$PORT" -j MASQUERADE 2>/dev/null; do :; done
   sudo -n iptables -t mangle -D POSTROUTING -o tailscale0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
   ts logout 2>/dev/null || true

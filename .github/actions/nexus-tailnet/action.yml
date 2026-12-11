@@ -1,7 +1,9 @@
 name: Reach the private registries over the tailnet
 description: >-
   Joins an ephemeral tailnet node with this job's GitHub OIDC token and sends HTTPS connections for the
-  given registry hosts to the registry-only listener on one tailnet peer. The job needs id-token: write.
+  given registry hosts, and only those names, to the registry-only listener on one tailnet peer; a co-hosted name
+  keeps its normal route. A BuildKit builder must use the host network (`driver-opts: network=host`) to see the
+  redirect. The job needs id-token: write.
   Pair every use with the cleanup step (`uses: ./.github/actions/nexus-tailnet/leave`) under `if: always()`.
 inputs:
   client-id:

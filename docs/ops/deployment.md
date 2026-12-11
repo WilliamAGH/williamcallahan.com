@@ -194,8 +194,10 @@ image, so ARM64 hosts need this publisher.
 - Each job reads `INFISICAL_DOMAIN` from repository secrets and uses GitHub OIDC to read the Infisical environment bound to its GitHub environment.
 - The registries refuse GitHub-hosted runners' public addresses (HTTP 403 at `docker login`).
   Each job that logs in or pulls joins the tailnet as an ephemeral node with its GitHub OIDC token
-  (`.github/actions/nexus-tailnet`, `scripts/nexus-tailnet.sh`; no stored credential) and sends only
-  HTTPS to the registry addresses to a registry-only listener on one tailnet peer, then leaves
+  (`.github/actions/nexus-tailnet`, `scripts/nexus-tailnet.sh`; no stored credential) and sends HTTPS
+  for the registry names, and only those names, to a registry-only listener on one tailnet peer (each name maps in the runner's
+  hosts file to its own address that is redirected, so a co-hosted name keeps its normal route, and the BuildKit
+  builder runs on the host network to read that mapping), then leaves
   (`.github/actions/nexus-tailnet/leave`). The token is written to a `0600` file and passed to
   `tailscale up --id-token=file:...`, never as an argument. Each GitHub environment holds
   `NEXUS_TAILNET_PEER` and, for `push` and for `workflow_dispatch`,

@@ -164,7 +164,11 @@ jobs:
           peer: ${{ vars.NEXUS_TAILNET_PEER }}
           registries: ${{ env.IMAGE_REGISTRY }} ${{ env.BASE_REGISTRY }}
 
+      # The BuildKit container shares the runner's network and hosts file, so it resolves the registry names
+      # to the redirected addresses; a container on its own network would still reach the public address.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          driver-opts: network=host
 
       # IMAGE_REGISTRY receives the pushed images; BASE_REGISTRY serves the base images.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4

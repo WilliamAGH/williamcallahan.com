@@ -54,7 +54,8 @@ case "$*" in *"-L NEXUS_TAILNET"*) printf 'pkts bytes target\\n   12   3000 DNAT
 case "$*" in *"-D POSTROUTING -o tailscale0"*) exit 1 ;; esac`,
     ),
     ip6tables: stub(`printf 'ip6tables %s\\n' "$*" >> "$CALL_LOG"`),
-    getent: stub(`case "$1" in ahostsv4) printf '203.0.113.7 STREAM %s\\n' "$2" ;; esac`),
+    tee: stub(`printf 'tee %s\\n' "$*" >> "$CALL_LOG"\ncat >> "$CALL_LOG.hosts"`),
+    sed: stub(`printf 'sed %s\\n' "$*" >> "$CALL_LOG"`),
     curl: stub(
       `printf 'curl %s\\n' "$*" >> "$CALL_LOG"
 case "$*" in
@@ -146,18 +147,30 @@ describe("nexus-tailnet.sh", () => {
     }
   });
 
-  it("sends registry HTTPS to the peer's listener and rejects any path that skips the redirect", async () => {
+  it("redirects only an address mapped to each registry name, so a co-hosted name keeps its route", async () => {
     const fixture = await makeFixture();
     try {
-      const result = await run(fixture, ["redirect", "ingress-node", "registry.example.test"]);
+      const result = await run(fixture, [
+        "redirect",
+        "ingress-node",
+        "registry.example.test",
+        "dockerhub.example.test",
+      ]);
       expect(result.code).toBe(0);
       expect(result.calls).toContain(
-        "-t nat -A NEXUS_TAILNET -d 203.0.113.7 -p tcp --dport 443 -j DNAT --to-destination 100.64.9.9:8443",
+        "-t nat -A NEXUS_TAILNET -d 198.18.0.1 -p tcp --dport 443 -j DNAT --to-destination 100.64.9.9:8443",
       );
-      expect(result.calls).toContain("-I FORWARD 1 -d 203.0.113.7 -p tcp --dport 443 -j REJECT");
-      expect(result.calls).toContain("-I OUTPUT 1 -d 203.0.113.7 -p tcp --dport 443 -j REJECT");
+      expect(result.calls).toContain(
+        "-t nat -A NEXUS_TAILNET -d 198.18.0.2 -p tcp --dport 443 -j DNAT --to-destination 100.64.9.9:8443",
+      );
+      expect(result.calls).toContain("-t nat -I OUTPUT 1 -j NEXUS_TAILNET");
       expect(result.calls).toContain("-t nat -I PREROUTING 1 -j NEXUS_TAILNET");
       expect(result.calls).toContain("-t mangle -I POSTROUTING 1 -o tailscale0");
+      expect(await readFile(`${fixture.log}.hosts`, "utf8")).toBe(
+        "198.18.0.1 registry.example.test # nexus-tailnet\n198.18.0.2 dockerhub.example.test # nexus-tailnet\n",
+      );
+      // No rule touches the shared public address, which stays routable for every other name.
+      expect(result.calls).not.toMatch(/REJECT|ip6tables/);
     } finally {
       await dispose(fixture);
     }
@@ -199,15 +212,13 @@ describe("nexus-tailnet.sh", () => {
     }
   });
 
-  it("removes exactly the recorded rules on leave and tolerates a second leave", async () => {
+  it("removes the redirect chain and the host entries on leave and tolerates a second leave", async () => {
     const fixture = await makeFixture();
     try {
       await run(fixture, ["redirect", "ingress-node", "registry.example.test"]);
       const first = await run(fixture, ["leave"]);
       expect(first.code).toBe(0);
-      expect(first.calls).toContain(
-        "-D FORWARD -d 203.0.113.7 -p tcp --dport 443 -j REJECT --reject-with tcp-reset",
-      );
+      expect(first.calls).toContain("sed -i /# nexus-tailnet$/d /etc/hosts");
       expect(first.calls).toContain("-t nat -X NEXUS_TAILNET");
       const second = await run(fixture, ["leave"]);
       expect(second.code).toBe(0);
