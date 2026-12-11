@@ -59,35 +59,44 @@ function getValidIp(value: string | undefined): string | undefined {
 const TUNNEL_CONNECTOR_ENV = "CLOUDFLARE_TUNNEL_CONNECTOR_IPS";
 let tunnelConnectorCache: { raw: string; networks: BlockList } | undefined;
 
-/** Parses the comma-separated IP/CIDR list of Cloudflare Tunnel connector peers from deployment config. */
+function parseTunnelConnectorEntry(entry: string, networks: BlockList): void {
+  const parts = entry.trim().split("/");
+  if (parts.length > 2) return;
+  const ip = getValidIp(parts[0]);
+  if (!ip) return;
+  const family = isIPv4(ip) ? "ipv4" : "ipv6";
+  if (parts.length === 1) {
+    networks.addAddress(ip, family);
+    return;
+  }
+  const prefix = parts[1] ?? "";
+  const maxPrefix = family === "ipv4" ? 32 : 128;
+  if (/^\d{1,3}$/.test(prefix) && Number(prefix) <= maxPrefix) {
+    networks.addSubnet(ip, Number(prefix), family);
+  }
+}
+
+/** Parses the comma-separated IP/CIDR list of Cloudflare Tunnel connector peers from deployment config; invalid entries are ignored. */
 function getTunnelConnectorNetworks(): BlockList | undefined {
   const raw = process.env[TUNNEL_CONNECTOR_ENV]?.trim();
   if (!raw) return undefined;
   if (tunnelConnectorCache?.raw === raw) return tunnelConnectorCache.networks;
   const networks = new BlockList();
-  for (const entry of raw.split(",")) {
-    const [address, prefix] = entry.trim().split("/");
-    const ip = getValidIp(address);
-    if (!ip) continue;
-    const family = isIPv4(ip) ? "ipv4" : "ipv6";
-    if (prefix === undefined) networks.addAddress(ip, family);
-    else if (/^\d+$/.test(prefix)) networks.addSubnet(ip, Number(prefix), family);
-  }
+  for (const entry of raw.split(",")) parseTunnelConnectorEntry(entry, networks);
   tunnelConnectorCache = { raw, networks };
   return networks;
 }
 
-function isTunnelConnectorIp(ip: string, connectors: BlockList | undefined): boolean {
-  return connectors?.check(ip, isIPv4(ip) ? "ipv4" : "ipv6") ?? false;
+function getProxyPeerIp(headers: Headers): string | undefined {
+  const forwardedChain = headers.get("x-forwarded-for")?.split(",").toReversed();
+  const forwardedPeer = forwardedChain?.map((value) => getValidIp(value)).find(Boolean);
+  return forwardedPeer ?? getValidIp(headers.get("x-real-ip") ?? undefined);
 }
 
-function getProxyPeerIp(headers: Headers): string | undefined {
-  const connectors = getTunnelConnectorNetworks();
-  const forwardedChain = headers.get("x-forwarded-for")?.split(",").toReversed();
-  const forwardedPeer = forwardedChain
-    ?.map((value) => getValidIp(value))
-    .find((ip) => ip && !isTunnelConnectorIp(ip, connectors));
-  return forwardedPeer ?? getValidIp(headers.get("x-real-ip") ?? undefined);
+/** True when the proxy peer (last hop, before any skipping) is a configured tunnel connector. */
+function isTunnelConnectorPeer(peerIp: string | undefined): boolean {
+  if (!peerIp) return false;
+  return getTunnelConnectorNetworks()?.check(peerIp, isIPv4(peerIp) ? "ipv4" : "ipv6") ?? false;
 }
 
 function isCloudflareIp(ip: string): boolean {
@@ -123,7 +132,7 @@ function getCloudflareClientIp(headers: Headers): string | undefined {
 export function getClientIp(headers: Headers, options: { fallback?: string } = {}): string {
   const peerIp = getProxyPeerIp(headers);
   if (!peerIp) return options.fallback ?? "unknown";
-  if (!isCloudflareIp(peerIp)) return peerIp;
+  if (!isCloudflareIp(peerIp) && !isTunnelConnectorPeer(peerIp)) return peerIp;
   return getCloudflareClientIp(headers) ?? peerIp;
 }
 
@@ -147,7 +156,7 @@ export function validateCloudflareHeaders(headers: Headers): CloudflareHeaderVal
     reasons.push("missing_cf_ray");
   }
 
-  if (!peerIp || !isCloudflareIp(peerIp)) {
+  if (!peerIp || !(isCloudflareIp(peerIp) || isTunnelConnectorPeer(peerIp))) {
     reasons.push("untrusted_proxy");
   }
 
