@@ -78,6 +78,7 @@ async function run(fixture: Fixture, args: string[], env: Record<string, string>
   const child = spawn("bash", ["scripts/nexus-tailnet.sh", ...args], {
     env: {
       PATH: `${fixture.bin}:${process.env.PATH}`,
+      NODE_ENV: "test",
       RUNNER_TEMP: fixture.dir,
       CALL_LOG: fixture.log,
       PEER_STATUS,
