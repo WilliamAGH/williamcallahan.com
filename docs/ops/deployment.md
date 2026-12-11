@@ -130,11 +130,12 @@ routes by service, not by the `dpl` query, so it is not used here [IO0e].
 ## Cloudflare Tunnel Connector Peers
 
 When the site is reached through a Cloudflare Tunnel, the last `x-forwarded-for` hop is the
-connector, not a Cloudflare edge address, and `validateCloudflareHeaders` would answer 403
+connector, not a Cloudflare edge address, so `validateCloudflareHeaders` would answer 403
 `untrusted_proxy`. Set `CLOUDFLARE_TUNNEL_CONNECTOR_IPS` on the hosting application to a
-comma-separated list of connector IPs or CIDRs (for example `192.0.2.10,198.51.100.0/24`). Those
-hops are skipped from the right and the next hop is checked against the Cloudflare ranges.
-Unset, the last hop is judged directly.
+comma-separated list of connector IPs or CIDRs (for example `192.0.2.10,198.51.100.0/24`).
+A request whose last hop is a listed connector is accepted as Cloudflare-proxied when `cf-ray`
+and `cf-connecting-ip` are present, and its client IP is `CF-Connecting-IP`. Invalid entries are
+ignored. Unset, the last hop must be a Cloudflare edge address.
 
 ## Cloudflare Cache Rules
 
