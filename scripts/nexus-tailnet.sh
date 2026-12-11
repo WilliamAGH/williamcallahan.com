@@ -150,15 +150,32 @@ verify() {
   echo "Registry connections reach the tailnet listener on port $PORT; other paths are refused"
 }
 
+# redirect() installs the masquerade rule with a destination match (-d <peer address>), and iptables deletes only
+# a rule whose arguments all match. Read each installed rule back and delete exactly that rule, so cleanup does
+# not depend on knowing the peer address and cannot report success while the rule remains.
+forget_masquerade() {
+  local rule
+  local -a spec
+  while rule=$(sudo -n iptables -t nat -S POSTROUTING | grep -E -- "^-A POSTROUTING .*-o tailscale0 .*--dport $PORT .*-j MASQUERADE\$" | head -n 1) && [ -n "$rule" ]; do
+    read -r -a spec <<<"${rule/#-A/-D}"
+    sudo -n iptables -t nat "${spec[@]}" || {
+      echo "could not delete the installed masquerade rule: $rule" >&2
+      return 1
+    }
+  done
+}
+
 leave() {
+  local status=0
   sudo -n iptables -t nat -D OUTPUT -j "$CHAIN" 2>/dev/null || true
   sudo -n iptables -t nat -D PREROUTING -j "$CHAIN" 2>/dev/null || true
   sudo -n iptables -t nat -F "$CHAIN" 2>/dev/null || true
   sudo -n iptables -t nat -X "$CHAIN" 2>/dev/null || true
   forget_names
-  while sudo -n iptables -t nat -D POSTROUTING -o tailscale0 -p tcp --dport "$PORT" -j MASQUERADE 2>/dev/null; do :; done
+  forget_masquerade || status=1
   sudo -n iptables -t mangle -D POSTROUTING -o tailscale0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
   ts logout 2>/dev/null || true
+  [ "$status" -eq 0 ] || return "$status"
   echo "Left the tailnet and removed the registry redirect"
 }
 

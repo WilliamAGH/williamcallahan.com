@@ -51,7 +51,17 @@ async function makeFixture(probe: Probe = {}): Promise<Fixture> {
     iptables: stub(
       `printf 'iptables %s\\n' "$*" >> "$CALL_LOG"
 case "$*" in *"-L NEXUS_TAILNET"*) printf 'pkts bytes target\\n   12   3000 DNAT\\n' ;; esac
-case "$*" in *"-D POSTROUTING -o tailscale0"*) exit 1 ;; esac`,
+# The masquerade rule stays installed until a delete names every argument it was inserted with, as iptables requires.
+RULE_STATE="$CALL_LOG.masquerade"
+RULE='-A POSTROUTING -d 100.64.9.9/32 -o tailscale0 -p tcp -m tcp --dport 8443 -j MASQUERADE'
+case "$*" in
+  *"-I POSTROUTING 1 -o tailscale0 -d 100.64.9.9"*) printf '%s\n' "$RULE" > "$RULE_STATE" ;;
+  *"-S POSTROUTING"*) [ -f "$RULE_STATE" ] && cat "$RULE_STATE" ;;
+  *"-D POSTROUTING"*)
+    if [ -f "$RULE_STATE" ] && [ "-t nat \${RULE/#-A/-D}" = "$*" ]; then rm "$RULE_STATE"; exit 0; fi
+    exit 1 ;;
+esac
+exit 0`,
     ),
     ip6tables: stub(`printf 'ip6tables %s\\n' "$*" >> "$CALL_LOG"`),
     tee: stub(`printf 'tee %s\\n' "$*" >> "$CALL_LOG"\ncat >> "$CALL_LOG.hosts"`),
@@ -212,6 +222,24 @@ describe("nexus-tailnet.sh", () => {
     }
   });
 
+  it("fails cleanup when the installed masquerade rule cannot be deleted", async () => {
+    const fixture = await makeFixture();
+    try {
+      await run(fixture, ["redirect", "ingress-node", "registry.example.test"]);
+      // A rule listed with a different destination than the stub's delete accepts models a nonmatching delete.
+      await writeFile(
+        `${fixture.log}.masquerade`,
+        "-A POSTROUTING -d 100.64.8.8/32 -o tailscale0 -p tcp -m tcp --dport 8443 -j MASQUERADE\n",
+      );
+      const result = await run(fixture, ["leave"]);
+      expect(result.code).toBe(1);
+      expect(result.output).toContain("could not delete the installed masquerade rule");
+      expect(result.output).not.toContain("removed the registry redirect");
+    } finally {
+      await dispose(fixture);
+    }
+  });
+
   it("removes the redirect chain and the host entries on leave and tolerates a second leave", async () => {
     const fixture = await makeFixture();
     try {
@@ -220,6 +248,11 @@ describe("nexus-tailnet.sh", () => {
       expect(first.code).toBe(0);
       expect(first.calls).toContain("sed -i /# nexus-tailnet$/d /etc/hosts");
       expect(first.calls).toContain("-t nat -X NEXUS_TAILNET");
+      // The delete repeats the destination match the rule was installed with, and the rule is gone afterward.
+      expect(first.calls).toContain(
+        "-t nat -D POSTROUTING -d 100.64.9.9/32 -o tailscale0 -p tcp -m tcp --dport 8443 -j MASQUERADE",
+      );
+      await expect(readFile(`${fixture.log}.masquerade`)).rejects.toThrow();
       const second = await run(fixture, ["leave"]);
       expect(second.code).toBe(0);
     } finally {
