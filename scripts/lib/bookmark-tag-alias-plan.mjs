@@ -1,9 +1,13 @@
-import { APIConnectionError } from "openai";
+import { APIConnectionTimeoutError } from "openai";
 import { z } from "zod/v4";
 import { BOOKMARK_TAG_ALIAS_CTE } from "../../src/lib/db/bookmark-tag-aliases.mjs";
 
 const HTTP_RATE_LIMITED = 429;
 const HTTP_SERVER_ERROR_MIN = 500;
+// Loki labels a plain-text line by its earliest level word, and these lines say "error" in their
+// prose; the leading [WARN] keeps a retried or deferred upstream stall out of the scheduler's
+// error-level alert, while the terminal failure still logs through logger.error.
+const WARN_LEVEL_PREFIX = "[WARN]";
 const TRANSIENT_NETWORK_CODES = new Set([
   "ECONNRESET",
   "ECONNREFUSED",
@@ -163,7 +167,7 @@ export function isTransientAliasAiError(error) {
   let current = error;
   while (typeof current === "object" && current !== null && !visited.has(current)) {
     visited.add(current);
-    if (current instanceof APIConnectionError) {
+    if (current instanceof APIConnectionTimeoutError) {
       return true;
     }
     if (
@@ -218,7 +222,7 @@ export async function withTransientAiRetry(operation, options = {}) {
       const delayMs = Math.min(retryAfterMs ?? fallbackDelayMs, maxDelayMs);
       const message = error instanceof Error ? error.message : String(error);
       console.warn(
-        `[BookmarkTagIngestion] Transient AI error on ${label} (attempt ${attempt}/${maxRetries + 1}), retrying in ${delayMs}ms: ${message}`,
+        `${WARN_LEVEL_PREFIX} [BookmarkTagIngestion] Transient AI error on ${label} (attempt ${attempt}/${maxRetries + 1}), retrying in ${delayMs}ms: ${message}`,
       );
       await sleep(delayMs);
     }
@@ -233,7 +237,7 @@ export async function runAliasPlanWithDeferral({ dryRun, seedBookmarkId, request
       const message = error instanceof Error ? error.message : String(error);
       const status = extractErrorStatus(error);
       console.warn(
-        `[BookmarkTagIngestion] Deferred ${seedBookmarkId} due to transient upstream error${status !== undefined ? ` (status=${status})` : ""}: ${message}`,
+        `${WARN_LEVEL_PREFIX} [BookmarkTagIngestion] Deferred ${seedBookmarkId} due to transient upstream error${status !== undefined ? ` (status=${status})` : ""}: ${message}`,
       );
       return { deferred: true, aliasMappings: [] };
     }
