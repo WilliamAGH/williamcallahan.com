@@ -144,6 +144,25 @@ describe("nexus-tailnet.sh", () => {
     }
   });
 
+  it("names the node with a valid DNS label when the job id has underscores", async () => {
+    const fixture = await makeFixture();
+    try {
+      const result = await run(fixture, ["join"], {
+        NEXUS_TAILNET_CLIENT_ID: "client-id-value",
+        NEXUS_TAILNET_AUDIENCE: "api.example/audience",
+        NEXUS_TAILNET_TAGS: "tag:ci-registry",
+        GITHUB_JOB: "publish_and_deploy",
+        RUNNER_ARCH: "X64",
+      });
+      expect(result.code).toBe(0);
+      expect(result.calls.match(/--hostname=\S*/)?.[0]).toBe(
+        "--hostname=gh-42-publish-and-deploy-x64",
+      );
+    } finally {
+      await dispose(fixture);
+    }
+  });
+
   it("refuses to join without a trust credential for the event", async () => {
     const fixture = await makeFixture();
     try {

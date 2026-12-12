@@ -81,10 +81,17 @@ join() {
     sleep 1
   done
   fetch_id_token "$token_file"
+  # A node name must be one DNS label: lowercase letters, digits and hyphens, at most 63 characters.
+  # Job ids such as publish_and_deploy contain underscores, which tailscale up refuses.
+  local hostname
+  hostname=$(printf 'gh-%s-%s-%s' "${GITHUB_RUN_ID:-0}" "${GITHUB_JOB:-job}" "${RUNNER_ARCH:-x}" |
+    tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-')
+  hostname=${hostname:0:63}
+  while [ "${hostname%-}" != "$hostname" ]; do hostname=${hostname%-}; done
   # The audience binds the token to this identity; it is not a one-time credential, so the file is removed once used.
   ts up --client-id="${NEXUS_TAILNET_CLIENT_ID}?ephemeral=true&preauthorized=true" --id-token="file:$token_file" \
     --advertise-tags="$NEXUS_TAILNET_TAGS" --accept-dns=false --accept-routes=false --shields-up \
-    --hostname="gh-${GITHUB_RUN_ID:-0}-${GITHUB_JOB:-job}-${RUNNER_ARCH:-x}" --timeout=60s || {
+    --hostname="$hostname" --timeout=60s || {
     rm -f "$token_file"
     die "joining the tailnet failed"
   }
