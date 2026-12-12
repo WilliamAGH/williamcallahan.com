@@ -32,5 +32,7 @@ export interface CloudflareHeaderValidation {
     cfConnectingIp?: string;
     trueClientIp?: string;
     forwardedProto?: string;
+    peerIp?: string;
+    forwardedHops?: string;
   };
 }

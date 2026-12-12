@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { APIConnectionError, APIConnectionTimeoutError } from "openai";
 import { runBookmarkTagTask } from "../../scheduler/lib/bookmark-tag-task";
 import {
   isTransientAliasAiError,
@@ -105,6 +106,50 @@ describe("bookmark tag alias persistence and transient retry", () => {
     expect(attempts).toBe(1);
     expect(isTransientAliasAiError({ status: 401 })).toBe(false);
     expect(isTransientAliasAiError({ status: 503 })).toBe(true);
+  });
+
+  it("retries the SDK request timeout and then defers it at WARN", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      let attempts = 0;
+      const deferred = await runAliasPlanWithDeferral({
+        dryRun: false,
+        seedBookmarkId: "bm-timeout",
+        requestPlan: () =>
+          withTransientAiRetry(
+            async () => {
+              attempts += 1;
+              throw new APIConnectionTimeoutError();
+            },
+            { sleep: async () => undefined },
+          ),
+      });
+      expect(attempts).toBe(3);
+      expect(deferred).toEqual({ deferred: true, aliasMappings: [] });
+      // Loki picks the earliest level word on a plain-text line; "error" appears in the prose of
+      // both lines, so each must open with the WARN marker to stay out of the error-level alert.
+      const emittedLines = warnSpy.mock.calls.map(([line]) => String(line));
+      expect(emittedLines).toHaveLength(3);
+      expect(emittedLines.every((line) => line.startsWith("[WARN] [BookmarkTagIngestion] "))).toBe(
+        true,
+      );
+      expect(emittedLines[0]).toContain("Transient AI error");
+      expect(emittedLines[2]).toContain("Deferred bm-timeout");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("treats a non-timeout SDK connection failure with no network code as permanent", () => {
+    const unsupportedScheme = new APIConnectionError({ cause: new Error("unknown scheme") });
+    expect(isTransientAliasAiError(unsupportedScheme)).toBe(false);
+    expect(
+      isTransientAliasAiError(
+        new APIConnectionError({
+          cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+        }),
+      ),
+    ).toBe(true);
   });
 
   it("fails fast to deferral when a 503 Retry-After exceeds maxDelayMs", async () => {

@@ -107,6 +107,17 @@ while true; do
   sleep 5
 done
 echo "Dokploy deployment ${deployment_id} done"
+# A site behind Cloudflare Access (the development site) admits the release probe
+# only with the deploy's Access identity; a public site never receives it.
+probe_headers=""
+if [[ "${RELEASE_PROBE_ACCESS:-}" == true && -n "${site_url}" ]]; then
+  if [[ "${site_url}" != https://* || -z "${CF_ACCESS_CLIENT_ID:-}" || -z "${CF_ACCESS_CLIENT_SECRET:-}" ]]; then
+    echo "::error::the release probe for ${site_url} needs HTTPS and the Access identity" >&2
+    exit 1
+  fi
+  probe_headers="$(printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s' \
+    "${CF_ACCESS_CLIENT_ID}" "${CF_ACCESS_CLIENT_SECRET}")"
+fi
 unset CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET DOKPLOY_ACCESS_ORIGIN DOKPLOY_API_KEY
 
 [[ -z "${site_url}" ]] && exit 0
@@ -119,8 +130,9 @@ required_streak=8
 streak=0
 deadline=$((SECONDS + 900))
 while ((streak < required_streak)); do
-  served="$(curl -fsS --connect-timeout 10 --max-time 30 -H 'cache-control: no-cache' \
-    "${site_url%/}/?release-probe=${expected_release_id}-${SECONDS}" |
+  # Headers go on stdin so the Access secret never appears in process arguments.
+  served="$(printf '%s' "${probe_headers}" | curl -q -fsS --connect-timeout 10 --max-time 30 -H @- \
+    -H 'cache-control: no-cache' "${site_url%/}/?release-probe=${expected_release_id}-${SECONDS}" |
     grep -oE 'dpl=[A-Za-z0-9_-]+' | sort -u | tr '\n' ' ' || true)"
   # The RSC flight payload can split a chunk URL at a flush boundary, leaving a
   # truncated `dpl=` token; only a token that is not a prefix of the expected

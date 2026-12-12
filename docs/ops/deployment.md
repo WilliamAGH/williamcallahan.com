@@ -127,6 +127,16 @@ request returned `404` and the page rendered unstyled until a reload.
 Next's built-in skew protection (`deploymentId` routing) needs a version-pinned router; Traefik
 routes by service, not by the `dpl` query, so it is not used here [IO0e].
 
+## Cloudflare Tunnel Connector Peers
+
+When the site is reached through a Cloudflare Tunnel, the last `x-forwarded-for` hop is the
+connector, not a Cloudflare edge address, so `validateCloudflareHeaders` would answer 403
+`untrusted_proxy`. Set `CLOUDFLARE_TUNNEL_CONNECTOR_IPS` on the hosting application to a
+comma-separated list of connector IPs or CIDRs (for example `192.0.2.10,198.51.100.0/24`).
+A request whose last hop is a listed connector is accepted as Cloudflare-proxied when `cf-ray`
+and `cf-connecting-ip` are present, and its client IP is `CF-Connecting-IP`. Invalid entries are
+ignored. Unset, the last hop must be a Cloudflare edge address.
+
 ## Cloudflare Cache Rules
 
 The optimized-image rule keys raw `Accept` variants whenever Next emits `Vary: Accept`,
@@ -192,6 +202,17 @@ image, so ARM64 hosts need this publisher.
   receives the pushed images and `BASE_REGISTRY` serves the base images, in both `dev` and
   `prod`. No repository file, GitHub secret, or GitHub variable holds a registry hostname.
 - Each job reads `INFISICAL_DOMAIN` from repository secrets and uses GitHub OIDC to read the Infisical environment bound to its GitHub environment.
+- The registries refuse GitHub-hosted runners' public addresses (HTTP 403 at `docker login`).
+  Each job that logs in or pulls joins the tailnet as an ephemeral node with its GitHub OIDC token
+  (`.github/actions/nexus-tailnet`, `scripts/nexus-tailnet.sh`; no stored credential) and sends HTTPS
+  for the registry names, and only those names, to a registry-only listener on one tailnet peer (each name maps in the runner's
+  hosts file to its own address that is redirected, so a co-hosted name keeps its normal route, and the BuildKit
+  builder runs on the host network to read that mapping), then leaves
+  (`.github/actions/nexus-tailnet/leave`). The token is written to a `0600` file and passed to
+  `tailscale up --id-token=file:...`, never as an argument. Each GitHub environment holds
+  `NEXUS_TAILNET_PEER` and, for `push` and for `workflow_dispatch`,
+  `NEXUS_TAILNET_CLIENT_ID_<EVENT>` and `NEXUS_TAILNET_AUDIENCE_<EVENT>` (variables; neither value is secret).
+  A job whose trust credential is missing fails with that message before any registry call.
 - Runtime bookmarks require `BOOKMARKS_API_URL` in Dokploy environment settings; Plausible analytics loads only when `NEXT_PUBLIC_PLAUSIBLE_URL` is configured at build time.
 - Each build reads `buildArgs` and `buildSecrets` from its Dokploy application. Only vault
   references assigned to that deployment environment are resolved; build secrets are not copied

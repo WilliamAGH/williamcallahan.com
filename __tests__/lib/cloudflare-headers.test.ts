@@ -52,6 +52,63 @@ describe("Cloudflare header enforcement", () => {
     expect(validation.isValid).toBe(true);
     expect(validation.reasons).toEqual([]);
   });
+  describe("tunnel connector peers", () => {
+    const CF = { "cf-ray": "1234abcd", "cf-connecting-ip": "203.0.113.5" };
+    const make = (xff: string, extra: Record<string, string> = CF) =>
+      new Headers({ "x-forwarded-for": xff, ...extra });
+
+    beforeEach(() => {
+      vi.stubEnv("CLOUDFLARE_TUNNEL_CONNECTOR_IPS", "192.0.2.10, 198.51.100.0/28");
+    });
+
+    it("accepts 'visitor, connector' and 'connector' chains and returns CF-Connecting-IP", () => {
+      for (const xff of ["203.0.113.5, 192.0.2.10", "192.0.2.10", "203.0.113.5, 198.51.100.7"]) {
+        expect(validateCloudflareHeaders(make(xff)).isValid).toBe(true);
+        expect(getClientIp(make(xff))).toBe("203.0.113.5");
+      }
+    });
+
+    it("rejects a connector peer without Cloudflare headers", () => {
+      const validation = validateCloudflareHeaders(make("203.0.113.5, 192.0.2.10", {}));
+      expect(validation.isValid).toBe(false);
+      expect(validation.reasons).toEqual(
+        expect.arrayContaining(["missing_cf_ray", "missing_cf_ip"]),
+      );
+    });
+
+    it("rejects a private peer that is not a configured connector", () => {
+      expect(validateCloudflareHeaders(make("203.0.113.5, 192.0.2.99")).reasons).toContain(
+        "untrusted_proxy",
+      );
+    });
+
+    it("does not trust a client-supplied connector address earlier in the chain", () => {
+      expect(validateCloudflareHeaders(make("192.0.2.10, 192.0.2.99")).reasons).toContain(
+        "untrusted_proxy",
+      );
+    });
+
+    it("keeps judging a Cloudflare edge peer against the ranges", () => {
+      expect(validateCloudflareHeaders(make("173.245.48.1")).isValid).toBe(true);
+    });
+
+    it("rejects every request as untrusted when no connectors are configured", () => {
+      vi.stubEnv("CLOUDFLARE_TUNNEL_CONNECTOR_IPS", "");
+      expect(validateCloudflareHeaders(make("203.0.113.5, 192.0.2.10")).reasons).toContain(
+        "untrusted_proxy",
+      );
+    });
+
+    it("ignores malformed entries instead of throwing", () => {
+      vi.stubEnv(
+        "CLOUDFLARE_TUNNEL_CONNECTOR_IPS",
+        "192.0.2.10/33,2001:db8::/129,192.0.2.1/8/8,192.0.2.2/x,bogus,192.0.2.10",
+      );
+      expect(() => validateCloudflareHeaders(make("203.0.113.5, 192.0.2.10"))).not.toThrow();
+      expect(validateCloudflareHeaders(make("203.0.113.5, 192.0.2.10")).isValid).toBe(true);
+      expect(validateCloudflareHeaders(make("203.0.113.5, 192.0.2.77")).isValid).toBe(false);
+    });
+  });
   it("prefers and normalizes the Cloudflare connecting IP", () => {
     const headers = new Headers({
       "cf-connecting-ip": "203.0.113.5, 10.0.0.1",
@@ -146,5 +203,20 @@ describe("Cloudflare header enforcement", () => {
       createProxyRequest("https://williamcallahan.com/api/send?event=pageview", "POST"),
     );
     expect(response.status).toBe(410);
+  });
+});
+
+describe("Cloudflare header rejection details", () => {
+  it("names the peer and the proxy hops the rejection was judged on", () => {
+    const validation = validateCloudflareHeaders(
+      new Headers({
+        "cf-ray": "1234abcd",
+        "cf-connecting-ip": "203.0.113.5",
+        "x-forwarded-for": "203.0.113.5, 173.245.48.1, 10.0.0.9",
+      }),
+    );
+    expect(validation.reasons).toEqual(["untrusted_proxy"]);
+    expect(validation.details.peerIp).toBe("10.0.0.9");
+    expect(validation.details.forwardedHops).toBe("173.245.48.1,10.0.0.9");
   });
 });

@@ -9,6 +9,7 @@
 
 import "server-only";
 
+import { APIConnectionTimeoutError } from "openai";
 import type { StreamStartMeta } from "@/types/features/ai-chat";
 import type { AiUpstreamApiMode } from "@/types/schemas/ai-openai-compatible";
 import type {
@@ -54,7 +55,7 @@ export function isModelLoadFailure(error: unknown): boolean {
 /** Check whether an error is a connection timeout from the upstream AI service. */
 export function isTimeoutError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if (error.name === "APIConnectionTimeoutError") return true;
+  if (error instanceof APIConnectionTimeoutError) return true;
   const msg = error.message.toLowerCase();
   return msg.includes("timed out") || msg.includes("timeout");
 }

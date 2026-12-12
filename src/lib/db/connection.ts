@@ -168,6 +168,13 @@ const createClient = (): Sql<Record<string, unknown>> => {
     ssl: "require",
     connection: {
       application_name: `williamcallahan.com:${environment || "unknown"}`,
+      // The generated bookmarks.search_vector column makes PostgreSQL raise NOTICE
+      // "word is too long to be indexed" (ts_parse.c) whenever scraped page text holds a
+      // token over 2047 bytes (base64 blobs, minified data). The token is skipped by design,
+      // and postgres.js prints each notice as a multi-line console record. Dropping the column
+      // to filter such tokens is a structural migration, so notices are muted per connection;
+      // WARNING and ERROR still reach the log.
+      client_min_messages: "warning",
       default_transaction_read_only: !allowWrites,
     },
   });

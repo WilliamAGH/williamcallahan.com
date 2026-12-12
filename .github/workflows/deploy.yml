@@ -151,7 +151,24 @@ jobs:
             echo "SECRET_FILES_EOF"
           } >> "${GITHUB_OUTPUT}"
 
+      # The registries refuse GitHub-hosted runners' public addresses. The job joins the tailnet as an
+      # ephemeral node with its OIDC token and sends only registry HTTPS to a registry-only listener.
+      # One trust credential per GitHub environment and event: push and workflow_dispatch differ in the claim.
+      - &join-registry-tailnet
+        name: Reach the registries over the tailnet
+        uses: ./.github/actions/nexus-tailnet
+        with:
+          client-id: ${{ github.event_name == 'workflow_dispatch' && vars.NEXUS_TAILNET_CLIENT_ID_DISPATCH || vars.NEXUS_TAILNET_CLIENT_ID_PUSH }}
+          audience: ${{ github.event_name == 'workflow_dispatch' && vars.NEXUS_TAILNET_AUDIENCE_DISPATCH || vars.NEXUS_TAILNET_AUDIENCE_PUSH }}
+          tags: tag:ci-registry
+          peer: ${{ vars.NEXUS_TAILNET_PEER }}
+          registries: ${{ env.IMAGE_REGISTRY }} ${{ env.BASE_REGISTRY }}
+
+      # The BuildKit container shares the runner's network and hosts file, so it resolves the registry names
+      # to the redirected addresses; a container on its own network would still reach the public address.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          driver-opts: network=host
 
       # IMAGE_REGISTRY receives the pushed images; BASE_REGISTRY serves the base images.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -188,6 +205,10 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.image }}-${{ env.PLATFORM_PAIR }}
           cache-to: type=gha,scope=${{ matrix.image }}-${{ env.PLATFORM_PAIR }},mode=max
+
+      - name: Leave the tailnet
+        if: always()
+        uses: ./.github/actions/nexus-tailnet/leave
 
       - name: Record the digest
         env:
@@ -248,6 +269,8 @@ jobs:
           pattern: digests-${{ matrix.image }}-*
           merge-multiple: true
 
+      - *join-registry-tailnet
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -268,6 +291,10 @@ jobs:
           digest="$(docker buildx imagetools inspect "${tag}" --format '{{json .Manifest}}' | jq -er '.digest')"
           echo "image_ref=${IMAGE}:${GITHUB_REF_NAME}-${GITHUB_SHA}@${digest}" >> "${GITHUB_OUTPUT}"
 
+      - name: Leave the tailnet
+        if: always()
+        uses: ./.github/actions/nexus-tailnet/leave
+
       - name: Load Dokploy Access identity
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with: *dokploy_access
@@ -281,6 +308,8 @@ jobs:
           DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           IMAGE_REF: ${{ steps.index.outputs.image_ref }}
           SITE_URL: ${{ matrix.image == 'web' && (github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com') || '' }}
+          # The development site sits behind Cloudflare Access; the public site does not.
+          RELEASE_PROBE_ACCESS: ${{ github.ref_name != 'main' }}
         run: |
           printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
           : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
