@@ -308,6 +308,8 @@ jobs:
           DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           IMAGE_REF: ${{ steps.index.outputs.image_ref }}
           SITE_URL: ${{ matrix.image == 'web' && (github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com') || '' }}
+          # The development site sits behind Cloudflare Access; the public site does not.
+          RELEASE_PROBE_ACCESS: ${{ github.ref_name != 'main' }}
         run: |
           printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
           : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"

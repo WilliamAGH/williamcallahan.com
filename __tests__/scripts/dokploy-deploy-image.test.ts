@@ -309,3 +309,97 @@ it("reuses unchanged desired deployments but submits a new identity after runtim
     await once(server, "close");
   }
 });
+
+it("sends the Access identity to a protected site's release probe and never to a public one", async () => {
+  const fixture = await mkdtemp(join(tmpdir(), "dokploy-probe-"));
+  const callLog = join(fixture, "calls");
+  const image = `registry.example.com/web:reviewed@sha256:${"a".repeat(64)}`;
+  try {
+    await writeFile(
+      join(fixture, "curl"),
+      `#!/usr/bin/env bash
+set -eu
+printf '%s\\n' CALL "$@" >> "$CALL_LOG"
+headers="$(cat)"
+printf '%s\\n' "$headers" >> "$CALL_LOG"
+case "\${!#}" in
+  *application.one*) printf '%s\\n200\\tapplication/json\\t\\t%s' "$APPLICATION" "\${#APPLICATION}" ;;
+  *application.deploy*) printf '{"deploymentId":"deployment"}\\n200' ;;
+  *deployment.all*) printf '[{"deploymentId":"deployment","status":"done"}]\\n200\\tapplication/json\\t\\t47' ;;
+  *release-probe=*)
+    if [[ "$ACCESS_REQUIRED" == true && "$headers" != *"CF-Access-Client-Secret: access-secret-canary"* ]]; then exit 22; fi
+    printf '<script src="/_next/static/chunk.js?dpl=abc1234"></script>' ;;
+  *) exit 2 ;;
+esac
+`,
+      { mode: 0o700 },
+    );
+    await writeFile(join(fixture, "sleep"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o700 });
+    const run = async (site: string, overrides: Record<string, string>) => {
+      await writeFile(callLog, "");
+      const command =
+        'source scripts/dokploy-get.sh; dokploy_select_application; exec bash scripts/dokploy-deploy-image.sh "$1" "$2" abc1234';
+      const child = spawn("bash", ["-ec", command, "fixture", image, site], {
+        env: {
+          NODE_ENV: "test",
+          PATH: `${fixture}:${process.env.PATH}`,
+          HOME: fixture,
+          CALL_LOG: callLog,
+          ACCESS_REQUIRED: "false",
+          RELEASE_PROBE_ACCESS: "",
+          DOKPLOY_URL: "https://dokploy.example.test",
+          DOKPLOY_ACCESS_ORIGIN: "https://dokploy.example.test",
+          DOKPLOY_API_KEY: "dokploy-key-canary",
+          CF_ACCESS_CLIENT_ID: "access-id-canary",
+          CF_ACCESS_CLIENT_SECRET: "access-secret-canary",
+          DEPLOY_IMAGE_KIND: "web",
+          DOKPLOY_WEB_APPLICATION_ID: "web",
+          DOKPLOY_SCHEDULER_APPLICATION_ID: "",
+          GITHUB_SHA: "reviewed",
+          APPLICATION: JSON.stringify({
+            applicationId: "web",
+            sourceType: "docker",
+            dockerImage: image,
+            autoDeploy: false,
+            registryId: "registry",
+            labelsSwarm: { "otel.service.version": "reviewed" },
+          }),
+          ...overrides,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let output = "";
+      for (const stream of [child.stdout, child.stderr]) {
+        stream.on("data", (chunk: Buffer) => {
+          output += chunk.toString();
+        });
+      }
+      const [code] = await once(child, "close");
+      expect(output).not.toMatch(/access-(id|secret)-canary|dokploy-key-canary/);
+      const calls = (await readFile(callLog, "utf8")).split("CALL\n").filter(Boolean);
+      return { code, output, probes: calls.filter((call) => call.includes("release-probe=")) };
+    };
+
+    const protectedSite = await run("https://dev.example.test", {
+      ACCESS_REQUIRED: "true",
+      RELEASE_PROBE_ACCESS: "true",
+    });
+    assert.equal(protectedSite.code, 0, protectedSite.output);
+    expect(protectedSite.probes.length).toBeGreaterThan(0);
+    for (const probe of protectedSite.probes) {
+      expect(probe).toContain(
+        "CF-Access-Client-Id: access-id-canary\nCF-Access-Client-Secret: access-secret-canary",
+      );
+      // Arguments are logged before the stdin headers; the secret must not be among them.
+      expect(probe.slice(0, probe.indexOf("release-probe="))).not.toContain("canary");
+    }
+
+    const publicSite = await run("https://www.example.test", {});
+    assert.equal(publicSite.code, 0, publicSite.output);
+    for (const probe of publicSite.probes) {
+      expect(probe).not.toContain("canary");
+    }
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
