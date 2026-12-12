@@ -208,6 +208,26 @@ describe("nexus-tailnet.sh", () => {
     }
   });
 
+  it("maps and probes only the host name of a registry value that carries a namespace", async () => {
+    const fixture = await makeFixture();
+    try {
+      const result = await run(fixture, [
+        "redirect",
+        "ingress-node",
+        "registry.example.test",
+        "mirror.example.test/library",
+      ]);
+      expect(result.code).toBe(0);
+      expect(await readFile(`${fixture.log}.hosts`, "utf8")).toBe(
+        "198.18.0.1 registry.example.test # nexus-tailnet\n198.18.0.2 mirror.example.test # nexus-tailnet\n",
+      );
+      expect(result.calls).toContain("https://mirror.example.test/v2/");
+      expect(result.calls).not.toContain("/library");
+    } finally {
+      await dispose(fixture);
+    }
+  });
+
   it("fails when the tailnet shows no such peer", async () => {
     const fixture = await makeFixture();
     try {
