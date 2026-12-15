@@ -1,9 +1,8 @@
 name: Deploy
 
-# Publishes one linux/amd64 + linux/arm64 image per deployable and deploys it to
-# Dokploy by digest. dev deploys the web app to the development environment;
-# main deploys web and scheduler to production. docs/ops/deployment.md
-# "Multi-platform image pipeline" explains the design.
+# Deploys the Next.js web app to Cloudflare Workers via OpenNext on both dev and
+# main, and publishes + deploys the linux/amd64 + linux/arm64 Docker scheduler
+# image to Dokploy by digest on main.
 on:
   push:
     branches: [dev, main]
@@ -17,32 +16,36 @@ concurrency:
   group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
-# Registry hostnames are Infisical keys (project williamcallahan-com, envs dev and prod):
-# IMAGE_REGISTRY receives the published images and BASE_REGISTRY mirrors base images.
-# Each job reads them over OIDC with the identity bound to its GitHub environment.
+# Registry hostnames and Cloudflare credentials live in Infisical project
+# williamcallahan-com-zo0a (envs dev and prod). Each job reads them over OIDC
+# with the identity bound to its GitHub environment.
 jobs:
-  build:
+  deploy_web:
     if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
-    name: Build ${{ matrix.image }} (${{ matrix.platform }})
-    # Native runner per platform: a Next.js build under QEMU is too slow.
-    runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 60
-    environment: ${{ github.ref_name == 'main' && 'production' || 'development' }}
-    # id-token lets every leg authenticate to Infisical over OIDC.
+    name: Deploy web (Cloudflare Workers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+      url: ${{ github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com' }}
     permissions:
       contents: read
       id-token: write
-    strategy:
-      fail-fast: true
-      matrix:
-        image: ${{ fromJSON(github.ref_name == 'main' && '["web","scheduler"]' || '["web"]') }}
-        platform: [linux/amd64, linux/arm64]
-    env:
-      DOCKERFILE: ${{ matrix.image == 'web' && 'Dockerfile' || 'scheduler/Dockerfile' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - &mask-infisical-cloudflare-credentials
         name: Mask Infisical Cloudflare credential values
@@ -57,9 +60,8 @@ jobs:
             esac
           done <<< "$ACCESS_HEADERS"
 
-      # Loads Infisical project williamcallahan-com (prod for main, dev for dev): the
-      # registry hostnames and every value the Dokploy build references name. Each OIDC
-      # identity is bound to one GitHub environment of this repository and needs no stored credential.
+      # Loads Infisical project williamcallahan-com-zo0a (prod for main, dev for dev):
+      # CF_API_TOKEN for Wrangler/OpenNext deployment and NEXT_PUBLIC_* build-time settings.
       - name: Load Infisical secrets
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with:
@@ -70,7 +72,31 @@ jobs:
           project-slug: williamcallahan-com-zo0a
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
 
-      - name: Load Dokploy Access identity
+      - name: Build OpenNext Cloudflare Workers bundle
+        id: workers_build
+        env:
+          BUILD_SCRIPT: ${{ github.ref_name == 'main' && 'build:workers:production' || 'build:workers:dev' }}
+          API_BASE_URL: ${{ github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com' }}
+        run: |
+          release_id="$(git rev-parse --short HEAD)"
+          echo "release_id=${release_id}" >> "${GITHUB_OUTPUT}"
+          export NEXT_DEPLOYMENT_ID="${release_id}"
+          # Keep the static OpenNext build off tailnet DB, S3, and deploy credentials on GitHub-hosted runners.
+          unset CF_API_TOKEN DATABASE_URL INTERNAL_DATABASE_HOST INTERNAL_DATABASE_PORT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_SERVER_URL NODE_OPTIONS
+          pnpm run "${BUILD_SCRIPT}"
+
+      - name: Deploy Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ env.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 62c54d01e68bf03f2001c399a75fd631
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://local:local@127.0.0.1:5432/local
+          WRANGLER_ENV: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Missing CF_API_TOKEN from Infisical}"
+          ./node_modules/.bin/opennextjs-cloudflare deploy --env "${WRANGLER_ENV}" -- --keep-vars
+
+      - name: Load Cloudflare Access probe identity
+        if: github.ref_name != 'main'
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with: &dokploy_access
           method: oidc
@@ -81,10 +107,105 @@ jobs:
           env-slug: prod
           include-imports: false
 
-      # Each build reads the build arguments and BuildKit secrets stored on the
-      # Dokploy application it deploys to, BASE_REGISTRY included, so Dokploy stays
-      # their owner. A reference to this environment's Infisical provider resolves
-      # from the step above; any other vault reference fails the build.
+      - name: Verify deployed Cloudflare Worker release
+        env:
+          SITE_URL: ${{ github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com' }}
+          EXPECTED_RELEASE_ID: ${{ steps.workers_build.outputs.release_id }}
+          RELEASE_PROBE_ACCESS: ${{ github.ref_name != 'main' }}
+        run: |
+          printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
+          probe_headers=""
+          if [[ "${RELEASE_PROBE_ACCESS}" == true ]]; then
+            : "${CF_ACCESS_CLIENT_ID:?Missing Cloudflare Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Cloudflare Access credential}"
+            probe_headers="$(printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s' \
+              "${CF_ACCESS_CLIENT_ID}" "${CF_ACCESS_CLIENT_SECRET}")"
+          fi
+          unset CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET DOKPLOY_ACCESS_ORIGIN
+
+          required_streak=3
+          streak=0
+          deadline=$((SECONDS + 180))
+          headers_file="${RUNNER_TEMP}/workers-probe-headers.txt"
+          body_file="${RUNNER_TEMP}/workers-probe-body.html"
+          while ((streak < required_streak)); do
+            http_code="$(printf '%s' "${probe_headers}" | curl -q -sS --connect-timeout 10 --max-time 30 \
+              -H @- -H 'cache-control: no-cache' -D "${headers_file}" -o "${body_file}" \
+              -w '%{http_code}' "${SITE_URL%/}/?release-probe=${EXPECTED_RELEASE_ID}-${SECONDS}")" || http_code="000"
+            server_hdr="$(grep -i '^server:' "${headers_file}" | tail -n 1 | tr -d '\r' || true)"
+            served="$(grep -oE 'dpl=[A-Za-z0-9_-]+' "${body_file}" | sort -u | tr '\n' ' ' || true)"
+            converged=false
+            if [[ "${http_code}" == "200" && "${server_hdr,,}" == *cloudflare* && " ${served}" == *" dpl=${EXPECTED_RELEASE_ID} "* ]]; then
+              converged=true
+              for token in ${served}; do
+                [[ "${EXPECTED_RELEASE_ID}" == "${token#dpl=}"* ]] || converged=false
+              done
+            fi
+            if [[ "${converged}" == true ]]; then
+              streak=$((streak + 1))
+            else
+              streak=0
+            fi
+            ((streak >= required_streak)) && break
+            if ((SECONDS >= deadline)); then
+              echo "::error::${SITE_URL} probe failed (http=${http_code}, server='${server_hdr}', served='${served}', expected dpl=${EXPECTED_RELEASE_ID})" >&2
+              exit 1
+            fi
+            sleep 5
+          done
+
+          health_code="$(printf '%s' "${probe_headers}" | curl -q -sS --connect-timeout 10 --max-time 30 \
+            -H @- -H 'cache-control: no-cache' -D "${headers_file}" -o /dev/null \
+            -w '%{http_code}' "${SITE_URL%/}/api/health")"
+          health_server="$(grep -i '^server:' "${headers_file}" | tail -n 1 | tr -d '\r' || true)"
+          if [[ "${health_code}" != "200" || "${health_server,,}" != *cloudflare* ]]; then
+            echo "::error::${SITE_URL}/api/health failed (http=${health_code}, server='${health_server}')" >&2
+            exit 1
+          fi
+          echo "${SITE_URL} serves release ${EXPECTED_RELEASE_ID} over Cloudflare Workers (${required_streak} consecutive checks + /api/health 200)"
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    name: Build ${{ matrix.image }} (${{ matrix.platform }})
+    # Native runner per platform: building under QEMU is too slow.
+    runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    environment: production
+    # id-token lets every leg authenticate to Infisical over OIDC.
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [scheduler]
+        platform: [linux/amd64, linux/arm64]
+    env:
+      DOCKERFILE: scheduler/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - *mask-infisical-cloudflare-credentials
+
+      # Loads Infisical project williamcallahan-com-zo0a (prod): the registry hostnames
+      # and every value the Dokploy scheduler build references name.
+      - name: Load Infisical secrets
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: oidc
+          identity-id: 5816c153-bc1f-4b51-a879-995bffba176b
+          domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
+          project-slug: williamcallahan-com-zo0a
+          env-slug: prod
+
+      - name: Load Dokploy Access identity
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with: *dokploy_access
+
+      # Reads the build arguments and BuildKit secrets stored on the Dokploy scheduler
+      # application, BASE_REGISTRY included, so Dokploy stays their owner.
       - name: Read build configuration from Dokploy
         id: build_config
         env:
@@ -93,7 +214,7 @@ jobs:
           DEPLOY_IMAGE_KIND: ${{ matrix.image }}
           DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
           DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
-          VAULT_PROVIDER: ${{ github.ref_name == 'main' && 'infisical-wc-prod' || 'infisical-wc-dev' }}
+          VAULT_PROVIDER: infisical-wc-prod
         run: |
           printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
           : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
@@ -191,7 +312,6 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           IMAGE_NAME: ${{ matrix.image }}
 
-      # A path context keeps .git, which the web Dockerfile reads for the release id.
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -226,21 +346,21 @@ jobs:
           retention-days: 1
 
   publish_and_deploy:
+    if: github.ref == 'refs/heads/main'
     name: Publish and deploy ${{ matrix.image }}
     needs: build
     runs-on: ubuntu-24.04
-    # Dokploy completion budget (25m) plus the web release-convergence probe (15m).
-    timeout-minutes: 45
+    # Dokploy completion budget (25m) for scheduler rollout convergence.
+    timeout-minutes: 35
     environment:
-      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
-      url: ${{ github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com' }}
+      name: production
     permissions:
       contents: read
       id-token: write
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(github.ref_name == 'main' && '["web","scheduler"]' || '["web"]') }}
+        image: [scheduler]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -252,11 +372,11 @@ jobs:
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with:
           method: oidc
-          identity-id: ${{ github.ref_name == 'main' && '5816c153-bc1f-4b51-a879-995bffba176b' || 'ff932f6a-e086-443f-b27f-f884c91f37a7' }}
+          identity-id: 5816c153-bc1f-4b51-a879-995bffba176b
           domain: ${{ secrets.INFISICAL_DOMAIN }}
           extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-slug: williamcallahan-com-zo0a
-          env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+          env-slug: prod
           secret-name: IMAGE_REGISTRY
 
       - name: Name the image
@@ -308,13 +428,11 @@ jobs:
           DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
           DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           IMAGE_REF: ${{ steps.index.outputs.image_ref }}
-          SITE_URL: ${{ matrix.image == 'web' && (github.ref_name == 'main' && 'https://williamcallahan.com' || 'https://dev.williamcallahan.com') || '' }}
-          # The development site sits behind Cloudflare Access; the public site does not.
-          RELEASE_PROBE_ACCESS: ${{ github.ref_name != 'main' }}
+          SITE_URL: ""
+          RELEASE_PROBE_ACCESS: false
         run: |
           printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"
           : "${CF_ACCESS_CLIENT_ID:?Missing Dokploy Access identity}" "${CF_ACCESS_CLIENT_SECRET:?Missing Dokploy Access credential}"
           source scripts/dokploy-get.sh
           dokploy_select_application
-          # The web image's release id is the short HEAD hash (Dockerfile builder stage).
           bash scripts/dokploy-deploy-image.sh "${IMAGE_REF}" "${SITE_URL}" "$(git rev-parse --short HEAD)"
