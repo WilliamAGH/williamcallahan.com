@@ -31,6 +31,9 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true,
   "minify": true,
+  "limits": {
+    "cpu_ms": 30000,
+  },
   "observability": {
     "enabled": true,
   },
@@ -85,6 +88,9 @@
     "dev": {
       "name": "williamcallahan-web-dev",
       "workers_dev": true,
+      "limits": {
+        "cpu_ms": 30000,
+      },
       "routes": [
         {
           "pattern": "dev.williamcallahan.com/*",
@@ -132,6 +138,9 @@
     "production": {
       "name": "williamcallahan-web",
       "workers_dev": true,
+      "limits": {
+        "cpu_ms": 30000,
+      },
       "routes": [
         {
           "pattern": "williamcallahan.com/*",
