@@ -5,59 +5,62 @@
  * CV PDF API route tests
  */
 
-import type { ReactElement } from "react";
 import { NextRequest } from "next/server";
 import type logger from "@/lib/utils/logger";
 
-const renderToBufferMock = vi.fn<(element: ReactElement) => Promise<Buffer>>();
-const mockPdfComponent = vi.fn<() => null>(() => null);
-
-const mockedLogger = {
-  error: vi.fn<typeof logger.error>(),
-  info: vi.fn<typeof logger.info>(),
-  warn: vi.fn<typeof logger.warn>(),
-};
-
-vi.mock("@react-pdf/renderer", () => ({
-  __esModule: true,
-  renderToBuffer: (...args: Parameters<typeof renderToBufferMock>) => renderToBufferMock(...args),
+const mocks = vi.hoisted(() => ({
+  readFile: vi.fn<(filePath: string) => Promise<Buffer>>(),
+  readCloudflareContext: vi.fn<
+    () =>
+      | {
+          available: true;
+          context: { env: { ASSETS?: { fetch: (req: Request) => Promise<Response> } } };
+        }
+      | { available: false }
+  >(),
+  logger: {
+    error: vi.fn<typeof logger.error>(),
+    info: vi.fn<typeof logger.info>(),
+    warn: vi.fn<typeof logger.warn>(),
+  },
 }));
 
-vi.mock("@/components/features/cv/CvPdfDocument", () => ({
-  __esModule: true,
-  default: (...args: Parameters<typeof mockPdfComponent>) => mockPdfComponent(...args),
+vi.mock("node:fs/promises", () => ({
+  readFile: (...args: Parameters<typeof mocks.readFile>) => mocks.readFile(...args),
+}));
+
+vi.mock("@/lib/utils/cloudflare-runtime", () => ({
+  readCloudflareContext: () => mocks.readCloudflareContext(),
 }));
 
 vi.mock("@/lib/utils/logger", () => ({
   __esModule: true,
-  default: mockedLogger,
+  default: mocks.logger,
 }));
 
 describe("GET /api/cv/pdf", () => {
+  beforeEach(() => {
+    mocks.readCloudflareContext.mockReturnValue({ available: false });
+  });
+
   afterEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
     vi.useRealTimers();
-    renderToBufferMock.mockReset();
-    mockPdfComponent.mockReset();
-    mockedLogger.error.mockReset();
-    mockedLogger.info.mockReset();
-    mockedLogger.warn.mockReset();
   });
 
-  it("returns a PDF buffer with cache-control headers", async () => {
-    // Only fake Date.now() - keep other timers real for async operations
+  it("returns the pre-generated PDF buffer with cache-control headers on Node.js", async () => {
     vi.useFakeTimers({ now: new Date("2025-11-08T00:00:00Z") });
 
     const pdfPayload = Buffer.from("%PDF-1.4 test payload");
-    renderToBufferMock.mockResolvedValueOnce(pdfPayload);
+    mocks.readFile.mockResolvedValueOnce(pdfPayload);
 
     const request = new NextRequest("https://example.com/api/cv/pdf");
     const { GET } = await import("@/app/api/cv/pdf/route");
     const response = await GET(request);
 
-    expect(renderToBufferMock).toHaveBeenCalledTimes(1);
-    expect(renderToBufferMock.mock.calls[0]?.[0]).toBeTruthy();
+    expect(mocks.readFile).toHaveBeenCalledTimes(1);
+    expect(mocks.readFile.mock.calls[0]?.[0]).toMatch(/public\/cv\/william-callahan-cv\.pdf$/);
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/pdf");
@@ -70,9 +73,43 @@ describe("GET /api/cv/pdf", () => {
     expect(bodyBuffer.equals(pdfPayload)).toBe(true);
   });
 
-  it("returns an error response when PDF rendering fails", async () => {
-    const error = new Error("render failed");
-    renderToBufferMock.mockRejectedValueOnce(error);
+  it("serves the pre-generated PDF from Cloudflare ASSETS binding on Workers", async () => {
+    vi.useFakeTimers({ now: new Date("2025-11-08T00:00:00Z") });
+
+    const pdfPayload = Buffer.from("%PDF-1.4 workers asset payload");
+    const assetsFetch = vi
+      .fn<(req: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(
+        new Response(pdfPayload, { status: 200, headers: { "Content-Type": "application/pdf" } }),
+      );
+    mocks.readCloudflareContext.mockReturnValue({
+      available: true,
+      context: { env: { ASSETS: { fetch: assetsFetch } } },
+    });
+
+    const request = new NextRequest("https://dev.williamcallahan.com/api/cv/pdf");
+    const { GET } = await import("@/app/api/cv/pdf/route");
+    const response = await GET(request);
+
+    expect(assetsFetch).toHaveBeenCalledTimes(1);
+    expect(assetsFetch.mock.calls[0]?.[0]?.url).toBe(
+      "https://dev.williamcallahan.com/cv/william-callahan-cv.pdf",
+    );
+    expect(mocks.readFile).not.toHaveBeenCalled();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/pdf");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="william-callahan-cv-20251108.pdf"',
+    );
+
+    const bodyBuffer = Buffer.from(await response.arrayBuffer());
+    expect(bodyBuffer.equals(pdfPayload)).toBe(true);
+  });
+
+  it("returns an RFC 7807 error response when the pre-generated PDF cannot be loaded", async () => {
+    mocks.readFile.mockRejectedValueOnce(new Error("ENOENT: cv pdf missing"));
 
     const request = new NextRequest("https://example.com/api/cv/pdf");
     const { GET } = await import("@/app/api/cv/pdf/route");
@@ -85,14 +122,14 @@ describe("GET /api/cv/pdf", () => {
     expect(payload).toMatchObject({
       type: expect.stringContaining("cv-pdf-rendering"),
       title: "CV PDF rendering failed",
-      detail: "render failed",
+      detail: "ENOENT: cv pdf missing",
       status: 500,
       instance: "/api/cv/pdf",
     });
     expect(typeof payload.correlationId).toBe("string");
     expect(response.headers.get("X-Correlation-ID")).toBe(payload.correlationId);
 
-    expect(mockedLogger.error).toHaveBeenCalledWith(
+    expect(mocks.logger.error).toHaveBeenCalledWith(
       expect.stringContaining("[CV PDF] Rendering failure (status: 500"),
       expect.any(String),
     );

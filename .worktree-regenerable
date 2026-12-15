@@ -7,3 +7,10 @@
 tsconfig.tsbuildinfo
 # next dev and next build (pnpm run dev, pnpm run build)
 /.next/
+# scripts/generate-blog-data.ts (prebuild, prepare:workers-build)
+/generated/blog-posts.json
+# scripts/generate-cv-pdf.tsx (prebuild, prepare:workers-build)
+/public/cv/william-callahan-cv.pdf
+# opennextjs-cloudflare build
+/.open-next/
+/.wrangler/

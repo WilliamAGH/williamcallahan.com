@@ -29,7 +29,7 @@ vi.mock("@/lib/og-image/fetch-image", async (importOriginal) => {
 });
 
 // Mock @vercel/og to avoid actual image rendering
-vi.mock("@vercel/og", () => ({
+vi.mock("next/og", () => ({
   ImageResponse: class MockImageResponse extends Response {
     constructor(element: React.ReactElement, options?: { width?: number; height?: number }) {
       super(JSON.stringify({ element: "rendered", ...options }), {

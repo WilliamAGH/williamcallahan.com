@@ -92,3 +92,8 @@ config/csp-hashes.json
 
 # clerk configuration (can include secrets)
 /.clerk/
+
+# Cloudflare Workers / OpenNext build artifacts
+.open-next/
+.wrangler/
+public/cv/william-callahan-cv.pdf

@@ -207,9 +207,13 @@ const PUBLIC_ASSET_SOURCES = [
 ];
 
 function createNextConfig(releaseId: string | null) {
+  const openNextWorkerBuild = process.env.OPEN_NEXT_BUILD === "1";
   return {
+    ...(openNextWorkerBuild
+      ? { output: "standalone" as const, outputFileTracingRoot: process.cwd() }
+      : {}),
     typescript: { ignoreBuildErrors: true },
-    outputFileTracingIncludes: { "/": ["./data/**/*"] },
+    ...(openNextWorkerBuild ? {} : { outputFileTracingIncludes: { "/": ["./data/**/*"] } }),
     async headers() {
       // Development keeps Next's revalidate-everything behavior so in-place asset edits show up.
       if (process.env.NODE_ENV !== "production") return [];
@@ -236,10 +240,22 @@ function createNextConfig(releaseId: string | null) {
           "src/lib/edge-polyfills/opentelemetry.ts",
         );
       }
+      if (openNextWorkerBuild) {
+        webpackConfig.resolve.alias["sharp"] = false;
+        webpackConfig.resolve.alias["plaiceholder"] = false;
+        webpackConfig.resolve.alias["systeminformation"] = false;
+        webpackConfig.resolve.alias["epub2"] = false;
+        webpackConfig.resolve.alias["@react-pdf/renderer"] = false;
+        if (nextRuntime === "nodejs" || nextRuntime === "edge") {
+          webpackConfig.resolve.alias["@sentry/nextjs"] = path.resolve(
+            "src/lib/sentry/workers-sentry.ts",
+          );
+        }
+      }
       return webpackConfig;
     },
     turbopack: {
-      root: resolveTurbopackRoot(),
+      root: openNextWorkerBuild ? process.cwd() : resolveTurbopackRoot(),
       rules: { "*.svg": { loaders: ["@svgr/webpack"], as: "*.js" } },
       resolveExtensions: [".mdx", ".tsx", ".ts", ".jsx", ".js", ".mjs", ".json"],
       resolveAlias: {
@@ -257,7 +273,7 @@ function createNextConfig(releaseId: string | null) {
           : {}),
       },
     },
-    transpilePackages,
+    transpilePackages: openNextWorkerBuild ? baseTranspilePackages : transpilePackages,
     async redirects() {
       return [
         {
@@ -306,27 +322,38 @@ function createNextConfig(releaseId: string | null) {
       `${HTML_LIMITED_BOT_UA_RE.source}|Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Mediapartners-Google|OAI-SearchBot|ChatGPT-User|GPTBot|ClaudeBot|Claude-Web|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|YouBot|DuckAssistBot|Amazonbot|Bytespider|CCBot|Applebot|Yandex|Baiduspider|PetalBot|Sogou|Exabot|ia_archiver|SEO-Skill|Screaming Frog|AhrefsBot|SemrushBot|MJ12bot|DotBot|Rogerbot|SeznamBot|curl|wget|python-urllib|python-requests|Go-http-client|HeadlessChrome`,
       "i",
     ),
-    serverExternalPackages: [
-      "@chroma-core/default-embed",
-      "chromadb",
-      "image-js",
-      "epub2",
-      "systeminformation",
-    ],
+    serverExternalPackages: openNextWorkerBuild
+      ? ["@chroma-core/default-embed", "chromadb", "image-js"]
+      : [
+          "@chroma-core/default-embed",
+          "chromadb",
+          "image-js",
+          "epub2",
+          "systeminformation",
+          "sharp",
+          "plaiceholder",
+          "@react-pdf/renderer",
+          "pdf-parse",
+        ],
     experimental: {
       taint: true,
       serverMinification: process.env.NODE_ENV === "production",
       proxyClientMaxBodySize: "100mb",
       serverActions: { bodySizeLimit: "100mb" },
       preloadEntriesOnStart: false,
-      serverSourceMaps: true,
+      serverSourceMaps: !openNextWorkerBuild,
       optimizePackageImports:
-        process.env.NODE_ENV === "production" ? ["lucide-react", "@sentry/nextjs"] : [],
+        process.env.NODE_ENV === "production"
+          ? openNextWorkerBuild
+            ? ["lucide-react"]
+            : ["lucide-react", "@sentry/nextjs"]
+          : [],
       optimizeCss: true,
       staticGenerationMaxConcurrency: resolveStaticGenerationMaxConcurrency(),
       optimizeServerReact: true,
     },
     images: {
+      ...(openNextWorkerBuild ? { unoptimized: true } : {}),
       dangerouslyAllowSVG: true,
       contentDispositionType: "inline",
       formats: ["image/webp", "image/avif"],
@@ -393,5 +420,9 @@ function createSentryWebpackPluginOptions(releaseId: string | null) {
 export default function configureNext(phase: string) {
   const releaseId = resolveProductionReleaseId(phase);
   applyReleaseEnvironment(releaseId);
-  return withSentryConfig(createNextConfig(releaseId), createSentryWebpackPluginOptions(releaseId));
+  const nextConfig = createNextConfig(releaseId);
+  if (process.env.OPEN_NEXT_BUILD === "1" && process.env.SENTRY_DISABLE_BUILD === "true") {
+    return nextConfig;
+  }
+  return withSentryConfig(nextConfig, createSentryWebpackPluginOptions(releaseId));
 }

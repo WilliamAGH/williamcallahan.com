@@ -1,46 +1,11 @@
-import React from "react";
-import { TextDecoder as PolyfillTextDecoder } from "@sinonjs/text-encoding";
-import CvPdfDocument from "@/components/features/cv/CvPdfDocument";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import logger from "@/lib/utils/logger";
 import { NO_STORE_HEADERS, preventCaching } from "@/lib/utils/api-utils";
+import { readCloudflareContext } from "@/lib/utils/cloudflare-runtime";
 import { type NextRequest } from "next/server";
 
-const ensureWindows1252TextDecoder = (() => {
-  let patched = false;
-  return (): void => {
-    if (patched) {
-      return;
-    }
-
-    const hasGlobalDecoder = typeof globalThis.TextDecoder !== "undefined";
-    const supportsWindows1252 =
-      hasGlobalDecoder &&
-      (() => {
-        try {
-          const decoder = new globalThis.TextDecoder("windows-1252");
-          decoder.decode(new Uint8Array());
-          return true;
-        } catch {
-          return false;
-        }
-      })();
-
-    if (!supportsWindows1252) {
-      // The polyfill is structurally compatible but TypeScript cannot verify it;
-      // bridge through unknown to avoid the double-cast pattern.
-      const polyfillConstructor: unknown = PolyfillTextDecoder;
-      globalThis.TextDecoder = polyfillConstructor as typeof globalThis.TextDecoder;
-    }
-
-    patched = true;
-  };
-})();
-
-ensureWindows1252TextDecoder();
-
-const rendererModulePromise = (async () => {
-  return import("@react-pdf/renderer");
-})();
+const PRE_GENERATED_CV_ASSET_PATH = "/cv/william-callahan-cv.pdf";
 
 // RFC 7807: `type` is a stable URI that identifies this problem class. It does not
 // need to resolve to real content, but must remain consistent so clients can
@@ -67,23 +32,37 @@ function buildProblemDetails({
     status,
     instance,
     correlationId,
-  } satisfies Record<string, unknown>;
+  };
+}
+
+async function loadPreGeneratedCvPdf(requestUrl: string): Promise<Uint8Array> {
+  const cfLookup = readCloudflareContext();
+  if (cfLookup.available && cfLookup.context.env.ASSETS) {
+    const assetUrl = new URL(PRE_GENERATED_CV_ASSET_PATH, requestUrl);
+    const assetResponse = await cfLookup.context.env.ASSETS.fetch(new Request(assetUrl));
+    if (!assetResponse.ok) {
+      throw new Error(`Pre-generated CV PDF asset unavailable (HTTP ${assetResponse.status})`);
+    }
+    return new Uint8Array(await assetResponse.arrayBuffer());
+  }
+
+  const localPdfPath = path.join(process.cwd(), "public", "cv", "william-callahan-cv.pdf");
+  const fileBuffer = await readFile(localPdfPath);
+  return new Uint8Array(fileBuffer.buffer, fileBuffer.byteOffset, fileBuffer.byteLength);
 }
 
 export async function GET(request: NextRequest): Promise<Response> {
   preventCaching();
-  const { renderToBuffer } = await rendererModulePromise;
   const correlationId = globalThis.crypto.randomUUID();
   const url = new URL(request.url);
   const instance = url.pathname;
 
   try {
-    const pdfBuffer = await renderToBuffer(<CvPdfDocument />);
-    const pdfArray = new Uint8Array(pdfBuffer);
-
+    const pdfArray = await loadPreGeneratedCvPdf(request.url);
+    const pdfCopy = new Uint8Array(pdfArray);
     const fileSuffix = new Date().toISOString().slice(0, 10).replace(/-/g, "");
 
-    return new Response(pdfArray, {
+    return new Response(pdfCopy, {
       status: 200,
       headers: {
         ...NO_STORE_HEADERS,

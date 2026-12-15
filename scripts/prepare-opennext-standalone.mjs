@@ -1,0 +1,445 @@
+/**
+ * OpenNext Standalone & Externalized Worker Handler Preparation
+ *
+ * Stage 1 (`--stage=standalone`, default during Next build):
+ * - Materializes pnpm global-virtual-store symlinks in `.next/standalone/node_modules` and
+ *   rewrites escaped virtual-store paths in `.next/*.nft.json` to project-local paths.
+ * - Replaces `require("sharp")` inside the standalone copy of Next.js 16.4's
+ *   `image-optimizer/transform.js` so esbuild never pulls `sharp@0.35.5` native addons.
+ * - Copies `harfbuzzjs/hb.wasm` into standalone `@vercel/og/dist` when present.
+ *
+ * Stage 2 (`--stage=handler`, after `opennextjs-cloudflare build`):
+ * - Copies `?module`-suffixed `.wasm` modules beside `.open-next/server-functions/default/handler.mjs`
+ *   and rewrites imports to `./<basename>` so Wrangler uploads them as separate `CompiledWasm` modules.
+ * - Prepends a `node:module` `createRequire` binding so OpenNext's bare `require(...)` calls
+ *   resolve when `handler.mjs` is kept as an externalized ESModule (`find_additional_modules: true`),
+ *   keeping Worker startup well under Cloudflare's 400ms CPU validation limit (code 10021).
+ *
+ * @module scripts/prepare-opennext-standalone
+ */
+
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+const DEFAULT_HANDLER_RELATIVE_PATH = ".open-next/server-functions/default/handler.mjs";
+const WASM_MODULE_IMPORT_PATTERN = /from(\s*)(["'])([^"']+\.wasm)\?module\2/g;
+const BIN_MODULE_IMPORT_PATTERN = /import\((["'])([^"']+\.bin)\1\)/g;
+const CREATE_REQUIRE_MARKER = "__openNextCreateRequire";
+const CREATE_REQUIRE_BANNER = [
+  'import { createRequire as __openNextCreateRequire } from "node:module";',
+  'const require = __openNextCreateRequire(import.meta.url || "file:///handler.mjs");',
+].join("\n");
+
+const ESCAPED_NODE_MODULE_PATTERN = /^(.+\/node_modules)\/((?:@[^/]+\/)?[^/]+)(?:\/(.*))?$/;
+const NEXT_SERVER_NFT_NAME = "next-server.js.nft.json";
+const NEXT_RUNTIME_EXTENSIONS = new Set([".js", ".cjs", ".mjs", ".json", ".wasm", ".ttf"]);
+const NEXT_BUILD_ONLY_DEPS = new Set(["caniuse-lite", "baseline-browser-mapping", "sharp"]);
+const NEXT_EXCLUDED_REL_PREFIXES = [
+  "dist/esm",
+  "dist/docs",
+  "dist/next-devtools",
+  "dist/bundle-analyzer",
+  "dist/cli",
+  "dist/bin",
+  "dist/compiled/babel",
+  "dist/compiled/babel-packages",
+  "dist/compiled/amphtml-validator",
+  "node_modules",
+];
+const DEPENDENCY_EXCLUDED_REL_PREFIXES = ["node_modules"];
+
+function toPosixPath(filePath) {
+  return filePath.split(path.sep).join("/");
+}
+
+function collectStandaloneSymlinkTargets(standaloneModulesDir) {
+  const targets = [];
+  for (const entry of readdirSync(standaloneModulesDir, { withFileTypes: true })) {
+    const entryPath = path.join(standaloneModulesDir, entry.name);
+    if (lstatSync(entryPath).isSymbolicLink()) {
+      targets.push({ pkgRelPath: entry.name, entryPath });
+      continue;
+    }
+    if (entry.name.startsWith("@") && entry.isDirectory()) {
+      for (const scopedEntry of readdirSync(entryPath, { withFileTypes: true })) {
+        const scopedPath = path.join(entryPath, scopedEntry.name);
+        if (lstatSync(scopedPath).isSymbolicLink()) {
+          targets.push({ pkgRelPath: `${entry.name}/${scopedEntry.name}`, entryPath: scopedPath });
+        }
+      }
+    }
+  }
+  return targets;
+}
+
+function copyDereferencedPackage(srcDir, destDir) {
+  if (!existsSync(srcDir)) return false;
+  const realSrc = realpathSync(srcDir);
+  const destStat = lstatSync(destDir, { throwIfNoEntry: false });
+  if (destStat && !destStat.isSymbolicLink() && destStat.isDirectory()) {
+    const srcPkg = path.join(realSrc, "package.json");
+    const destPkg = path.join(destDir, "package.json");
+    if (
+      existsSync(srcPkg) &&
+      existsSync(destPkg) &&
+      readFileSync(srcPkg, "utf8") === readFileSync(destPkg, "utf8")
+    ) {
+      return false;
+    }
+  }
+  rmSync(destDir, { force: true, recursive: true });
+  mkdirSync(path.dirname(destDir), { recursive: true });
+  cpSync(realSrc, destDir, {
+    recursive: true,
+    dereference: true,
+    filter: (src) => src === realSrc || path.basename(src) !== "node_modules",
+  });
+  return true;
+}
+
+function ensureRealStandaloneFile(srcPath, destPath) {
+  if (!existsSync(srcPath)) return;
+  const destStat = lstatSync(destPath, { throwIfNoEntry: false });
+  if (destStat) {
+    if (!destStat.isSymbolicLink()) return;
+    rmSync(destPath, { force: true });
+  }
+  mkdirSync(path.dirname(destPath), { recursive: true });
+  copyFileSync(realpathSync(srcPath), destPath);
+}
+
+function resolvePackageModulesDir(realPkgDir, pkgName) {
+  return pkgName.startsWith("@")
+    ? path.dirname(path.dirname(realPkgDir))
+    : path.dirname(realPkgDir);
+}
+
+function readPackageDependencyNames(pkgDir) {
+  const pkgJsonPath = path.join(pkgDir, "package.json");
+  if (!existsSync(pkgJsonPath)) return [];
+  const pkgJson = JSON.parse(readFileSync(pkgJsonPath, "utf8"));
+  return pkgJson.dependencies && typeof pkgJson.dependencies === "object"
+    ? Object.keys(pkgJson.dependencies)
+    : [];
+}
+
+function materializeNextSiblingDependencies(projectRoot, standaloneModulesDir) {
+  const projectNextPkg = path.join(projectRoot, "node_modules", "next");
+  if (!existsSync(projectNextPkg)) return [];
+
+  const visited = new Set(["next"]);
+  const queue = [{ pkgName: "next", realPkgDir: realpathSync(projectNextPkg) }];
+  const runtimeDeps = [];
+
+  while (queue.length > 0) {
+    const { pkgName: currentName, realPkgDir } = queue.shift();
+    const siblingModulesDir = resolvePackageModulesDir(realPkgDir, currentName);
+    for (const depName of readPackageDependencyNames(realPkgDir)) {
+      if (NEXT_BUILD_ONLY_DEPS.has(depName) || visited.has(depName)) continue;
+      visited.add(depName);
+      const nestedDepDir = path.join(realPkgDir, "node_modules", depName);
+      const siblingDepDir = path.join(siblingModulesDir, depName);
+      const projectDepDir = path.join(projectRoot, "node_modules", depName);
+      const depSrcDir = existsSync(nestedDepDir)
+        ? nestedDepDir
+        : existsSync(siblingDepDir)
+          ? siblingDepDir
+          : projectDepDir;
+      if (!existsSync(depSrcDir)) continue;
+      const realDepDir = realpathSync(depSrcDir);
+      const depDestDir = path.join(standaloneModulesDir, depName);
+      copyDereferencedPackage(realDepDir, depDestDir);
+      if (existsSync(depDestDir)) runtimeDeps.push(depName);
+      queue.push({ pkgName: depName, realPkgDir: realDepDir });
+    }
+  }
+  return runtimeDeps;
+}
+
+function collectNftFiles(dotNextDir, currentDir = dotNextDir) {
+  const results = [];
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    if (currentDir === dotNextDir && entry.name === "standalone") continue;
+    const entryPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectNftFiles(dotNextDir, entryPath));
+    } else if (entry.name.endsWith(".nft.json")) {
+      results.push(entryPath);
+    }
+  }
+  return results;
+}
+
+function collectPackageRuntimeEntries(pkgDir, pkgName, excludedPrefixes, currentDir = pkgDir) {
+  if (!existsSync(currentDir)) return [];
+  const entries = [];
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    const fullPath = path.join(currentDir, entry.name);
+    const rel = toPosixPath(path.relative(pkgDir, fullPath));
+    if (entry.isDirectory()) {
+      if (excludedPrefixes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`))) {
+        continue;
+      }
+      entries.push(...collectPackageRuntimeEntries(pkgDir, pkgName, excludedPrefixes, fullPath));
+      continue;
+    }
+    if (entry.isFile() && NEXT_RUNTIME_EXTENSIONS.has(path.posix.extname(entry.name))) {
+      entries.push(`../node_modules/${pkgName}/${rel}`);
+    }
+  }
+  return entries;
+}
+
+function patchStandaloneNextSharpRequire(standaloneModulesDir) {
+  const transformPath = path.join(
+    standaloneModulesDir,
+    "next",
+    "dist",
+    "server",
+    "image-optimizer",
+    "transform.js",
+  );
+  if (!existsSync(transformPath)) return false;
+  const original = readFileSync(transformPath, "utf8");
+  const patched = original.replace(
+    /require\((['"])sharp\1\)/g,
+    '(() => { const e = new Error("sharp is unavailable on Cloudflare Workers"); e.code = "MODULE_NOT_FOUND"; throw e; })()',
+  );
+  if (patched !== original) {
+    writeFileSync(transformPath, patched, "utf8");
+    return true;
+  }
+  return false;
+}
+
+function resolveHarfBuzzWasmPath(projectRoot) {
+  const pkgJsonPath = path.join(projectRoot, "package.json");
+  if (!existsSync(pkgJsonPath)) return null;
+  try {
+    const projectRequire = createRequire(pkgJsonPath);
+    const ogRequire = createRequire(projectRequire.resolve("@vercel/og/package.json"));
+    return ogRequire.resolve("harfbuzzjs/hb.wasm");
+  } catch {
+    return null;
+  }
+}
+
+function prepareStandalone(projectRoot) {
+  const dotNextDir = path.join(projectRoot, ".next");
+  const standaloneModulesDir = path.join(dotNextDir, "standalone", "node_modules");
+
+  if (existsSync(standaloneModulesDir)) {
+    for (const { pkgRelPath, entryPath } of collectStandaloneSymlinkTargets(standaloneModulesDir)) {
+      if (pkgRelPath === "sharp" || pkgRelPath.startsWith("@img/sharp")) {
+        rmSync(entryPath, { force: true, recursive: true });
+        continue;
+      }
+      const projectPkgPath = path.join(projectRoot, "node_modules", pkgRelPath);
+      const realSource = existsSync(entryPath)
+        ? realpathSync(entryPath)
+        : existsSync(projectPkgPath)
+          ? realpathSync(projectPkgPath)
+          : null;
+      if (!realSource) continue;
+      rmSync(entryPath, { force: true });
+      copyDereferencedPackage(realSource, entryPath);
+    }
+  }
+
+  const runtimeDeps = existsSync(standaloneModulesDir)
+    ? materializeNextSiblingDependencies(projectRoot, standaloneModulesDir)
+    : [];
+
+  for (const nftPath of collectNftFiles(dotNextDir)) {
+    const raw = readFileSync(nftPath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed.files)) continue;
+    const nftDir = path.dirname(nftPath);
+    const escapedPkgs = new Set();
+
+    const rewritten = [];
+    for (const tracedPath of parsed.files) {
+      const absSource = path.resolve(nftDir, tracedPath);
+      const relToProject = path.relative(projectRoot, absSource);
+      if (!relToProject.startsWith("..") && !path.isAbsolute(relToProject)) {
+        rewritten.push(tracedPath);
+        continue;
+      }
+      const match = toPosixPath(absSource).match(ESCAPED_NODE_MODULE_PATTERN);
+      if (!match) {
+        rewritten.push(tracedPath);
+        continue;
+      }
+      const [, nodeModulesDir, pkgName, subPath] = match;
+      if (pkgName === "sharp" || pkgName.startsWith("@img/sharp")) {
+        continue;
+      }
+      const srcPkgDir = path.join(nodeModulesDir, pkgName);
+      const standalonePkgDir = path.join(standaloneModulesDir, pkgName);
+      if (!copyDereferencedPackage(srcPkgDir, standalonePkgDir) && subPath) {
+        ensureRealStandaloneFile(absSource, path.join(standalonePkgDir, subPath));
+        ensureRealStandaloneFile(
+          path.join(srcPkgDir, "package.json"),
+          path.join(standalonePkgDir, "package.json"),
+        );
+      }
+      escapedPkgs.add(pkgName);
+      const localTarget = subPath
+        ? path.join(projectRoot, "node_modules", pkgName, subPath)
+        : path.join(projectRoot, "node_modules", pkgName);
+      rewritten.push(path.posix.relative(toPosixPath(nftDir), toPosixPath(localTarget)));
+    }
+
+    const standaloneNextPkgDir = path.join(standaloneModulesDir, "next");
+    if (
+      path.dirname(nftPath) === dotNextDir &&
+      path.basename(nftPath) === NEXT_SERVER_NFT_NAME &&
+      existsSync(standaloneNextPkgDir)
+    ) {
+      for (const pkgName of new Set(["next", ...escapedPkgs, ...runtimeDeps])) {
+        const pkgDir = path.join(standaloneModulesDir, pkgName);
+        const excludedPrefixes =
+          pkgName === "next" ? NEXT_EXCLUDED_REL_PREFIXES : DEPENDENCY_EXCLUDED_REL_PREFIXES;
+        rewritten.push(...collectPackageRuntimeEntries(pkgDir, pkgName, excludedPrefixes));
+      }
+    }
+
+    const routeJsPath = nftPath.replace(/\.nft\.json$/, "");
+    if (
+      existsSync(routeJsPath) &&
+      readFileSync(routeJsPath, "utf8").includes("next/dist/compiled/@vercel/og/index.node.js")
+    ) {
+      for (const ogAsset of [
+        "index.node.js",
+        "index.edge.js",
+        "resvg.wasm",
+        "yoga.wasm",
+        "Geist-Regular.ttf",
+      ]) {
+        const assetPath = path.join(
+          projectRoot,
+          "node_modules",
+          "next",
+          "dist",
+          "compiled",
+          "@vercel",
+          "og",
+          ogAsset,
+        );
+        if (existsSync(assetPath)) {
+          rewritten.push(path.posix.relative(toPosixPath(nftDir), toPosixPath(assetPath)));
+        }
+      }
+    }
+
+    const updatedJson = JSON.stringify({ ...parsed, files: [...new Set(rewritten)] });
+    if (updatedJson !== raw) {
+      writeFileSync(nftPath, updatedJson, "utf8");
+    }
+  }
+
+  const patchedSharp = patchStandaloneNextSharpRequire(standaloneModulesDir);
+
+  const standaloneOgDist = path.join(standaloneModulesDir, "@vercel", "og", "dist");
+  if (existsSync(standaloneOgDist)) {
+    const hbWasmSrc = resolveHarfBuzzWasmPath(projectRoot);
+    if (hbWasmSrc) {
+      ensureRealStandaloneFile(hbWasmSrc, path.join(standaloneOgDist, "hb.wasm"));
+    }
+  }
+
+  const standaloneSharpDir = path.join(standaloneModulesDir, "sharp");
+  if (lstatSync(standaloneSharpDir, { throwIfNoEntry: false })) {
+    rmSync(standaloneSharpDir, { force: true, recursive: true });
+  }
+
+  console.log(
+    `[Prepare OpenNext Standalone] Materialized standalone modules (sharp require patched: ${patchedSharp})`,
+  );
+}
+
+function prepareExternalizedWorkerHandler(projectRoot) {
+  const handlerPath = path.resolve(projectRoot, DEFAULT_HANDLER_RELATIVE_PATH);
+  const source = readFileSync(handlerPath, "utf8");
+  const handlerDir = path.dirname(handlerPath);
+  const copiedByBase = new Map();
+  const copiedFiles = [];
+
+  const withExternalWasm = source.replace(WASM_MODULE_IMPORT_PATTERN, (...match) => {
+    const [, whitespace, quote, specifier] = match;
+    const resolvedSrc = path.isAbsolute(specifier)
+      ? specifier
+      : path.resolve(handlerDir, specifier);
+    let effectiveSrc = resolvedSrc;
+    if (!existsSync(effectiveSrc) && path.basename(effectiveSrc) === "hb.wasm") {
+      effectiveSrc = resolveHarfBuzzWasmPath(projectRoot) ?? effectiveSrc;
+    }
+    if (!existsSync(effectiveSrc)) {
+      throw new Error(`Missing WASM module referenced by handler.mjs: ${resolvedSrc}`);
+    }
+    const base = path.basename(effectiveSrc);
+    const dest = path.join(handlerDir, base);
+    const priorBytes = copiedByBase.get(base);
+    const srcBytes = readFileSync(effectiveSrc);
+    if (priorBytes !== undefined) {
+      if (!priorBytes.equals(srcBytes)) {
+        throw new Error(`Conflicting WASM module basename '${base}' from ${effectiveSrc}`);
+      }
+    } else {
+      copiedByBase.set(base, srcBytes);
+      if (path.resolve(effectiveSrc) !== path.resolve(dest)) {
+        copyFileSync(effectiveSrc, dest);
+        copiedFiles.push(dest);
+      }
+    }
+    return `from${whitespace}${quote}./${base}${quote}`;
+  });
+
+  const withExternalBin = withExternalWasm.replace(BIN_MODULE_IMPORT_PATTERN, (...match) => {
+    const [, quote, specifier] = match;
+    const resolvedSrc = path.isAbsolute(specifier)
+      ? specifier
+      : path.resolve(handlerDir, specifier);
+    if (!existsSync(resolvedSrc)) {
+      throw new Error(`Missing Data (.bin) module referenced by handler.mjs: ${resolvedSrc}`);
+    }
+    const base = path.basename(resolvedSrc);
+    const dest = path.join(handlerDir, base);
+    if (path.resolve(resolvedSrc) !== path.resolve(dest)) {
+      copyFileSync(resolvedSrc, dest);
+      copiedFiles.push(dest);
+    }
+    return `import(${quote}./${base}${quote})`;
+  });
+
+  const needsCreateRequire = !withExternalBin.includes(CREATE_REQUIRE_MARKER);
+  const output = needsCreateRequire
+    ? `${CREATE_REQUIRE_BANNER}\n${withExternalBin}`
+    : withExternalBin;
+
+  if (output !== source) {
+    writeFileSync(handlerPath, output, "utf8");
+  }
+  console.log(
+    `[Prepare OpenNext Handler] Externalized handler prepared (wasm copied: ${copiedFiles.length}, createRequire injected: ${needsCreateRequire})`,
+  );
+}
+
+const stage = process.argv[2];
+if (stage === "--stage=handler") {
+  prepareExternalizedWorkerHandler(process.cwd());
+} else {
+  prepareStandalone(process.cwd());
+}

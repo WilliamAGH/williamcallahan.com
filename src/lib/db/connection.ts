@@ -1,27 +1,29 @@
 /**
  * PostgreSQL Connection (Drizzle + postgres.js)
  *
- * WARNING [RT1]: This module uses `ssl: "require"`. Bun's TLS implementation
+ * Supports both:
+ * 1. Cloudflare Workers runtime via Hyperdrive (`getCloudflareContext().env.HYPERDRIVE.connectionString`)
+ *    with per-request client isolation (required by `workerd` I/O boundaries).
+ * 2. Node.js runtime (scheduler, scripts, local dev, Docker) via `process.env.DATABASE_URL`
+ *    with a long-lived connection pool and `ssl: "require"`.
+ *
+ * WARNING [RT1]: The Node.js path uses `ssl: "require"`. Bun's TLS implementation
  * fails to negotiate signature algorithms with the PostgreSQL server. All
  * standalone database scripts MUST run under Node.js (not bun).
  * See CLAUDE.md [RT1] for the full runtime isolation policy.
  *
  * @module db/connection
  */
-import { drizzle } from "drizzle-orm/postgres-js";
+import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres, { type Sql } from "postgres";
 import { PRODUCTION_HOSTNAME, SUBDOMAIN_PATTERN } from "@/lib/config/site-identity";
 import { registerShutdownCleanup } from "@/lib/server/shutdown-cleanup";
+import { isCloudflareWorkerRuntime, readCloudflareContext } from "@/lib/utils/cloudflare-runtime";
 
 const DEFAULT_DATABASE_POOL_MAX = 5;
 const PRODUCTION_ENVIRONMENT = "production";
-// Container entrypoints (scripts/entrypoint-db-gate.sh) route DATABASE_URL off the public
-// proxy listener before Node starts; this module reads the resolved value as given.
-const databaseUrl = process.env.DATABASE_URL?.trim();
-
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL environment variable is required for PostgreSQL access.");
-}
+const PHASE_ENV_KEY = "NEXT_PHASE" as const;
+const BUILD_PHASE_VALUE = "phase-production-build" as const;
 
 const normalizeEnvironmentName = (value: string | undefined): string => {
   const normalized = (value ?? "").trim().toLowerCase();
@@ -156,10 +158,10 @@ const resolveOptionalPositiveInt = (envName: string, defaultValue: number): numb
   return parsedValue;
 };
 
-const createClient = (): Sql<Record<string, unknown>> => {
+const createNodeClient = (connectionString: string): Sql => {
   const { allowWrites, environment } = resolveDatabaseAccessMode();
 
-  return postgres(databaseUrl, {
+  return postgres(connectionString, {
     max: resolveOptionalPositiveInt("DATABASE_POOL_MAX", DEFAULT_DATABASE_POOL_MAX),
     // No idle_timeout: the database sits across the tailnet, so each fresh connect risks
     // a path renegotiation. postgres.js keeps idle sockets open with a 60s TCP keepalive
@@ -180,20 +182,101 @@ const createClient = (): Sql<Record<string, unknown>> => {
   });
 };
 
-const globalForDb = globalThis as typeof globalThis & {
-  drizzleClientSingleton?: Sql<Record<string, unknown>>;
+const createHyperdriveClient = (connectionString: string): Sql => {
+  const { allowWrites, environment } = resolveDatabaseAccessMode();
+
+  // Cloudflare Hyperdrive terminates TLS to origin and pools connections at the edge.
+  // fetch_types: false skips the extra type-catalog round-trip; prepare: true is required
+  // for Hyperdrive transaction pooling and query caching.
+  return postgres(connectionString, {
+    max: resolveOptionalPositiveInt("DATABASE_POOL_MAX", DEFAULT_DATABASE_POOL_MAX),
+    fetch_types: false,
+    prepare: true,
+    connection: {
+      application_name: `williamcallahan.com:${environment || "unknown"}`,
+      client_min_messages: "warning",
+      default_transaction_read_only: !allowWrites,
+    },
+  });
 };
 
-const client = globalForDb.drizzleClientSingleton ?? createClient();
+const globalForDb = globalThis as typeof globalThis & {
+  drizzleClientSingleton?: Sql;
+};
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.drizzleClientSingleton = client;
+const hyperdriveRequestDbCache = new WeakMap<object, PostgresJsDatabase>();
+
+let nodeClient: Sql | undefined;
+let nodeDb: PostgresJsDatabase | undefined;
+
+const isDeferredConnectionContext = (): boolean =>
+  isCloudflareWorkerRuntime() ||
+  process.env.OPEN_NEXT_BUILD === "1" ||
+  process.env[PHASE_ENV_KEY] === BUILD_PHASE_VALUE;
+
+function getOrCreateNodeDb(): PostgresJsDatabase {
+  if (nodeDb) return nodeDb;
+
+  // Container entrypoints (scripts/entrypoint-db-gate.sh) route DATABASE_URL off the public
+  // proxy listener before Node starts; this module reads the resolved value as given.
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (!databaseUrl) {
+    throw new Error("DATABASE_URL environment variable is required for PostgreSQL access.");
+  }
+
+  const client = globalForDb.drizzleClientSingleton ?? createNodeClient(databaseUrl);
+  if (process.env.NODE_ENV !== PRODUCTION_ENVIRONMENT) {
+    globalForDb.drizzleClientSingleton = client;
+  }
+
+  nodeClient = client;
+  nodeDb = drizzle(client);
+  return nodeDb;
 }
 
-export const db = drizzle(client);
+function resolveActiveDb(): PostgresJsDatabase {
+  const cfLookup = readCloudflareContext();
+  if (cfLookup.available) {
+    const hyperdriveUrl = cfLookup.context.env.HYPERDRIVE?.connectionString?.trim();
+    if (hyperdriveUrl) {
+      const requestKey = cfLookup.context.ctx;
+      if (requestKey && typeof requestKey === "object") {
+        const cached = hyperdriveRequestDbCache.get(requestKey);
+        if (cached) return cached;
+        const requestDb = drizzle(createHyperdriveClient(hyperdriveUrl));
+        hyperdriveRequestDbCache.set(requestKey, requestDb);
+        return requestDb;
+      }
+      return drizzle(createHyperdriveClient(hyperdriveUrl));
+    }
+  }
+
+  return getOrCreateNodeDb();
+}
+
+// Eagerly initialize on Node.js runtimes (scheduler, scripts, local dev, unit tests) when
+// DATABASE_URL is present or required, while deferring on Cloudflare Workers / OpenNext builds
+// where Hyperdrive bindings are only available per request.
+if (!isDeferredConnectionContext()) {
+  getOrCreateNodeDb();
+}
+
+const proxyTarget = {} as PostgresJsDatabase;
+
+export const db: PostgresJsDatabase = new Proxy(proxyTarget, {
+  get(_target, property) {
+    const activeDb = resolveActiveDb();
+    const member: unknown = Reflect.get(activeDb, property, activeDb);
+    return typeof member === "function" ? member.bind(activeDb) : member;
+  },
+});
 
 export async function closeDatabaseConnection(): Promise<void> {
-  await client.end({ timeout: 5 });
+  if (nodeClient) {
+    await nodeClient.end({ timeout: 5 });
+    nodeClient = undefined;
+    nodeDb = undefined;
+  }
 }
 
 registerShutdownCleanup("db:connection", closeDatabaseConnection);

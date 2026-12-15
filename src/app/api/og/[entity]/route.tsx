@@ -14,7 +14,7 @@
  * @see docs/features/opengraph.md for architecture details
  */
 
-import { ImageResponse } from "@vercel/og";
+import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
 
 import {
@@ -146,9 +146,17 @@ export async function GET(
 
   try {
     const jsx = await renderEntity(entityResult.data, queryParams);
-    return new ImageResponse(jsx, {
+    const imageResponse = new ImageResponse(jsx, {
       width: OG_LAYOUT.width,
       height: OG_LAYOUT.height,
+    });
+    const pngBytes = await imageResponse.arrayBuffer();
+    return new Response(pngBytes, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=86400, s-maxage=86400",
+      },
     });
   } catch (error) {
     if (error instanceof ImagePixelLimitError) {

@@ -202,3 +202,19 @@ export interface EpubRawMetadata {
   "group-position"?: string;
   [key: string]: unknown;
 }
+
+export interface OpfManifestEntry {
+  id: string;
+  href: string;
+  mediaType: string;
+  properties: string;
+}
+
+export interface ParsedOpfArchive {
+  entries: Map<string, Buffer>;
+  opfDir: string;
+  metadata: EpubMetadata;
+  manifestById: Map<string, OpfManifestEntry>;
+  spineItemIds: string[];
+  tocTitleByPath: Map<string, string>;
+}

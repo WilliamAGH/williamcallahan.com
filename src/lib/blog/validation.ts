@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import matter from "gray-matter";
+import { getGeneratedBlogRecords } from "@/lib/blog/generated-posts";
+import { isCloudflareWorkerRuntime } from "@/lib/utils/cloudflare-runtime";
 import {
   type BlogFrontmatter,
   blogFrontmatterSchema,
@@ -29,6 +31,24 @@ async function getBlogPostFilePathIndex(): Promise<Map<string, string>> {
   if (blogPostFilePathIndexPromise) return blogPostFilePathIndexPromise;
 
   blogPostFilePathIndexPromise = (async () => {
+    const usesCanonicalPostsDir =
+      BLOG_POSTS_DIRECTORY === path.join(process.cwd(), "data/blog/posts");
+    const generatedRecords = usesCanonicalPostsDir ? getGeneratedBlogRecords() : [];
+    if (generatedRecords.length > 0) {
+      return new Map(
+        generatedRecords.map((record) => [
+          record.post.slug,
+          path.join(BLOG_POSTS_DIRECTORY, record.fileName),
+        ]),
+      );
+    }
+
+    if (isCloudflareWorkerRuntime()) {
+      throw new Error(
+        "[blog] Pre-generated blog-posts.json is empty in Cloudflare Workers runtime. Run generate:blog-data before building.",
+      );
+    }
+
     const pathsBySlug = new Map<string, string>();
     const files = await fs.readdir(BLOG_POSTS_DIRECTORY);
 

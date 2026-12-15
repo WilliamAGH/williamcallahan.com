@@ -20,6 +20,8 @@ const GLOBAL_IGNORES = [
   "node_modules/",
   ".worktrees/",
   ".next/",
+  ".open-next/",
+  ".wrangler/",
   "tmp/",
   ".claude/",
   ".husky/",

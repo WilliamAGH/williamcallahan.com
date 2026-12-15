@@ -6,7 +6,7 @@
  * Generates blur placeholders (LQIP) for cover images.
  */
 
-import { getPlaiceholder } from "plaiceholder";
+import { isCloudflareWorkerRuntime } from "@/lib/utils/cloudflare-runtime";
 import { fetchWithTimeout } from "@/lib/utils/http-client";
 
 const BLUR_FETCH_TIMEOUT_MS = 30_000;
@@ -51,7 +51,7 @@ export async function generateBookCoverBlur(coverUrl: string): Promise<string | 
 
   // Skip during build phase to avoid prerender abort errors.
   // Blur placeholders are a progressive enhancement - the page works without them.
-  if (isBuildPhase()) {
+  if (isBuildPhase() || isCloudflareWorkerRuntime()) {
     return undefined;
   }
 
@@ -75,6 +75,7 @@ export async function generateBookCoverBlur(coverUrl: string): Promise<string | 
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
     if (buffer.length === 0) return undefined;
+    const { getPlaiceholder } = await import("plaiceholder");
     const { base64 } = await getPlaiceholder(buffer, { size: 10 });
     return base64;
   } catch (error) {

@@ -1,26 +1,45 @@
 /**
- * System Information Provider
+ * Runtime Health Metrics Provider
  *
- * Gathers and returns detailed system metrics using the `systeminformation`
- * library. This module provides the data source for the health metrics API.
+ * Returns lightweight, typed runtime metrics without `systeminformation`
+ * child-process shell-outs so `/api/health/metrics` runs cleanly on both
+ * Cloudflare Workers (`workerd`) and Node.js runtimes.
  *
  * @module lib/health/status-monitor.server
  */
 
-import si from "systeminformation";
 import { getMonotonicTime } from "@/lib/utils";
+import { isCloudflareWorkerRuntime } from "@/lib/utils/cloudflare-runtime";
+import type { SystemMetrics } from "@/types/health";
 
 /**
- * Fetches a consolidated object of system metrics.
- * @returns System metrics for the authenticated health endpoint.
+ * Fetches runtime metrics for the authenticated health endpoint.
  */
-export async function getSystemMetrics() {
-  const [mem, cpu, net] = await Promise.all([si.mem(), si.currentLoad(), si.networkStats()]);
+export async function getSystemMetrics(): Promise<SystemMetrics> {
+  if (isCloudflareWorkerRuntime()) {
+    return {
+      runtime: "cloudflare-workers",
+      ts: getMonotonicTime(),
+    };
+  }
+
+  const memoryUsage = process.memoryUsage();
+  const cpuUsage = process.cpuUsage();
 
   return {
-    mem,
-    cpu,
-    net,
+    runtime: "nodejs",
+    memory: {
+      rss: memoryUsage.rss,
+      heapTotal: memoryUsage.heapTotal,
+      heapUsed: memoryUsage.heapUsed,
+      external: memoryUsage.external,
+      arrayBuffers: memoryUsage.arrayBuffers,
+    },
+    uptimeSeconds: process.uptime(),
+    cpuUsage: {
+      user: cpuUsage.user,
+      system: cpuUsage.system,
+    },
     ts: getMonotonicTime(),
   };
 }

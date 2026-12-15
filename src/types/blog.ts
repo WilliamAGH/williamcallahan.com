@@ -155,3 +155,8 @@ export interface SoftwarePostDetails {
   /** URL to screenshot image (optional) */
   screenshot?: string;
 }
+
+export interface GeneratedBlogEntry {
+  fileName: string;
+  post: BlogPost;
+}
