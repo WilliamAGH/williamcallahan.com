@@ -154,12 +154,13 @@ jobs:
       # The registries refuse GitHub-hosted runners' public addresses. The job joins the tailnet as an
       # ephemeral node with its OIDC token and sends only registry HTTPS to a registry-only listener.
       # One trust credential per GitHub environment and event: push and workflow_dispatch differ in the claim.
+      # The variable name is chosen by event, so an unset dispatch variable stays empty and the join step reports it.
       - &join-registry-tailnet
         name: Reach the registries over the tailnet
         uses: ./.github/actions/nexus-tailnet
         with:
-          client-id: ${{ github.event_name == 'workflow_dispatch' && vars.NEXUS_TAILNET_CLIENT_ID_DISPATCH || vars.NEXUS_TAILNET_CLIENT_ID_PUSH }}
-          audience: ${{ github.event_name == 'workflow_dispatch' && vars.NEXUS_TAILNET_AUDIENCE_DISPATCH || vars.NEXUS_TAILNET_AUDIENCE_PUSH }}
+          client-id: ${{ vars[format('NEXUS_TAILNET_CLIENT_ID_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+          audience: ${{ vars[format('NEXUS_TAILNET_AUDIENCE_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
           tags: tag:ci-registry
           peer: ${{ vars.NEXUS_TAILNET_PEER }}
           registries: ${{ env.IMAGE_REGISTRY }} ${{ env.BASE_REGISTRY }}

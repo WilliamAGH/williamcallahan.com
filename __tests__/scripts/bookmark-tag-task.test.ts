@@ -152,6 +152,22 @@ describe("bookmark tag alias persistence and transient retry", () => {
     ).toBe(true);
   });
 
+  it("treats a temporary DNS failure nested under an SDK connection error as transient", () => {
+    const dnsFailure = Object.assign(new Error("getaddrinfo EAI_AGAIN api.example.test"), {
+      code: "EAI_AGAIN",
+    });
+    const fetchFailure = new TypeError("fetch failed", { cause: dnsFailure });
+    expect(isTransientAliasAiError(new APIConnectionError({ cause: fetchFailure }))).toBe(true);
+    const missingHost = Object.assign(new Error("getaddrinfo ENOTFOUND api.example.test"), {
+      code: "ENOTFOUND",
+    });
+    expect(
+      isTransientAliasAiError(
+        new APIConnectionError({ cause: new TypeError("fetch failed", { cause: missingHost }) }),
+      ),
+    ).toBe(false);
+  });
+
   it("fails fast to deferral when a 503 Retry-After exceeds maxDelayMs", async () => {
     let attempts = 0;
     const sleeps: number[] = [];

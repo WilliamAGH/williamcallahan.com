@@ -114,6 +114,10 @@ redirect() {
   local peer=${1:?peer} target host waited=0 ip index
   shift
   [ "$#" -gt 0 ] || die "no registry host given"
+  # A registry value may carry a namespace (mirror.example/library); only its host name is resolved and probed.
+  local -a names=()
+  for host in "$@"; do names+=("${host%%/*}"); done
+  set -- "${names[@]}"
   until target=$(peer_address "$peer"); do
     waited=$((waited + 1))
     [ "$waited" -le 30 ] || die "the tailnet shows no peer named $peer; its grant or tag is missing"
