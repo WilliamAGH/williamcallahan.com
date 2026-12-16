@@ -7,9 +7,13 @@
  */
 
 import { S3Client } from "@aws-sdk/client-s3";
+import { FetchHttpHandler, streamCollector } from "@smithy/fetch-http-handler";
+import { isCloudflareWorkerRuntime } from "@/lib/utils/cloudflare-runtime";
 import { debug, isDebug } from "@/lib/utils/debug";
 import { envLogger } from "@/lib/utils/env-logger";
 import { getS3Config } from "./config";
+
+const WORKERS_S3_REQUEST_TIMEOUT_MS = 15_000;
 
 let s3ClientInstance: S3Client | null = null;
 let cachedConfigKey: string | null = null;
@@ -22,6 +26,27 @@ export function resetS3Client(): void {
 
 export function getS3Client(): S3Client {
   const config = getS3Config();
+
+  // Cloudflare Workers isolates forbid reusing TCP/HTTPS sockets across requests and
+  // AWS SDK v3's default NodeHttpHandler fails after repeated sequential HEAD/GET calls.
+  // Pair FetchHttpHandler with its Web ReadableStream streamCollector and per-call
+  // instantiation so S3 response/error deserialization works without Node stream.pipe().
+  if (isCloudflareWorkerRuntime()) {
+    const workersConfig = {
+      region: config.region,
+      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      forcePathStyle: true,
+      maxAttempts: 3,
+      requestChecksumCalculation: "WHEN_REQUIRED" as const,
+      responseChecksumValidation: "WHEN_REQUIRED" as const,
+      requestHandler: new FetchHttpHandler({ requestTimeout: WORKERS_S3_REQUEST_TIMEOUT_MS }),
+      streamCollector,
+    };
+    return config.endpoint
+      ? new S3Client({ ...workersConfig, endpoint: config.endpoint })
+      : new S3Client(workersConfig);
+  }
+
   const configKey = `${config.bucket}|${config.region}|${config.endpoint ?? "default"}|${config.accessKeyId}|${config.secretAccessKey}`;
 
   if (s3ClientInstance && cachedConfigKey === configKey) {

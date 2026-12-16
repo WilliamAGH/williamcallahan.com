@@ -6,6 +6,7 @@
  * Extracted from unified-image-service for SRP compliance per [CC0k].
  */
 
+import { IMAGE_S3_PATHS } from "@/lib/constants";
 import { checkIfS3ObjectExists, listS3Objects, deleteFromS3 } from "@/lib/s3/objects";
 import { readBinaryS3, writeBinaryS3 } from "@/lib/s3/binary";
 import {
@@ -15,6 +16,7 @@ import {
   hashAndArchiveManualLogo,
 } from "@/lib/utils/hash-utils";
 import { getContentTypeFromExtension, IMAGE_EXTENSIONS } from "@/lib/utils/content-type";
+import { extractTld } from "@/lib/utils/url-utils";
 import logger from "@/lib/utils/logger";
 import type { LogoSource } from "@/types/logo";
 import type { LogoFetchResult, LogoResultBuilder } from "@/types/cache";
@@ -34,6 +36,12 @@ export async function findExistingHashedLogo(
   domain: string,
   buildResult: LogoResultBuilder,
 ): Promise<LogoFetchResult | null> {
+  const { name, tld } = extractTld(domain);
+  if (!tld) return null;
+  const domainPrefix = `${IMAGE_S3_PATHS.LOGOS_DIR}/${name.replace(/\./g, "_")}_${tld.replace(/\./g, "_")}_`;
+  const existingKeys = new Set(await listS3Objects(domainPrefix));
+  if (existingKeys.size === 0) return null;
+
   for (const source of LOGO_SOURCES) {
     for (const extension of IMAGE_EXTENSIONS) {
       const hashedKey = generateS3Key({
@@ -43,8 +51,7 @@ export async function findExistingHashedLogo(
         extension,
       });
 
-      const exists = await checkIfS3ObjectExists(hashedKey);
-      if (exists) {
+      if (existingKeys.has(hashedKey)) {
         logger.info(`[LogoDiscovery] Found existing hashed logo: ${hashedKey}`);
         return buildResult(domain, {
           s3Key: hashedKey,

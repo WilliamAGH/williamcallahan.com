@@ -21,10 +21,14 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { HeadObjectCommand } from "@aws-sdk/client-s3";
+import { HeadObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { getS3Client } from "@/lib/s3/client";
 import { getS3Config } from "@/lib/s3/config";
-import { getExtensionFromContentType, IMAGE_EXTENSIONS } from "@/lib/utils/content-type";
+import {
+  getContentTypeFromExtension,
+  getExtensionFromContentType,
+  IMAGE_EXTENSIONS,
+} from "@/lib/utils/content-type";
 import { isClientDisconnectError } from "@/lib/utils/client-disconnect";
 import { BOOKMARKS_API_CONFIG, IMAGE_S3_PATHS } from "@/lib/constants";
 import { assetIdSchema } from "@/types/schemas/url";
@@ -35,7 +39,7 @@ import {
   streamToBufferWithLimits,
 } from "@/lib/utils/stream-utils";
 import { buildCdnUrl, getCdnConfigFromEnv } from "@/lib/utils/cdn-utils";
-import { isS3NotFound } from "@/lib/utils/s3-error-guards";
+import { isS3Error, isS3NotFound } from "@/lib/utils/s3-error-guards";
 
 const MAX_ASSET_SIZE_BYTES = 50 * 1024 * 1024; // 50MB limit
 const CDN_FETCH_TIMEOUT_MS = 15_000; // 15s — shorter than Karakeep's 30s
@@ -110,33 +114,23 @@ async function findAssetInS3(
   assetId: string,
 ): Promise<{ key: string; contentType: string } | null> {
   const { bucket, s3Client } = getS3Context();
+  const keyPrefix = `${IMAGE_S3_PATHS.OPENGRAPH_DIR}/${assetId}.`;
+  const response = await s3Client.send(
+    new ListObjectsV2Command({
+      Bucket: bucket,
+      Prefix: keyPrefix,
+      MaxKeys: IMAGE_EXTENSIONS.length + 1,
+    }),
+  );
+  const existingKeys = new Set(
+    (response.Contents ?? []).map((item) => item.Key).filter((key): key is string => Boolean(key)),
+  );
 
-  // Build list once from central IMAGE_EXTENSIONS
-  const extensions = IMAGE_EXTENSIONS.map((e) => `.${e}`);
-
-  // Resolve canonical key by assetId
-  for (const ext of extensions) {
-    const key = `${IMAGE_S3_PATHS.OPENGRAPH_DIR}/${assetId}${ext}`;
-    try {
-      const command = new HeadObjectCommand({
-        Bucket: bucket,
-        Key: key,
-      });
-
-      const response = await s3Client.send(command);
+  for (const ext of IMAGE_EXTENSIONS) {
+    const key = `${keyPrefix}${ext}`;
+    if (existingKeys.has(key)) {
       console.log(`[Assets API] Found asset in S3 with UUID name: ${key}`);
-
-      return {
-        key,
-        contentType: response.ContentType || `image/${ext.substring(1)}`,
-      };
-    } catch (error) {
-      if (!isS3NotFound(error)) {
-        // Auth, network, rate-limit — propagate so caller sees the real failure
-        throw error;
-      }
-      // S3 object not found at UUID path — expected during key resolution
-      console.debug(`[Assets API] S3 object not found: ${key}`);
+      return { key, contentType: getContentTypeFromExtension(ext) };
     }
   }
 
@@ -478,16 +472,14 @@ export async function GET(
       },
     });
   } catch (error) {
+    const s3 = isS3Error(error)
+      ? { name: error.name, code: error.code, status: error.$metadata?.httpStatusCode }
+      : undefined;
     console.error(
       `[Assets API] Error for asset ${assetId}:`,
       error instanceof Error ? error.message : String(error),
+      s3,
     );
-    return NextResponse.json(
-      {
-        error: "Internal server error",
-        assetId,
-      },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Internal server error", assetId }, { status: 500 });
   }
 }

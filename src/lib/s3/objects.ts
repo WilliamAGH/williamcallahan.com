@@ -16,6 +16,7 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import type { S3ErrorContext, S3ObjectContent, S3ObjectMetadata } from "@/types/s3-cdn";
+import { isCloudflareWorkerRuntime } from "@/lib/utils/cloudflare-runtime";
 import { safeStringifyValue } from "@/lib/utils/error-utils";
 import { isS3Error, isS3NotFound } from "@/lib/utils/s3-error-guards";
 import { getS3Client } from "./client";
@@ -151,6 +152,28 @@ export async function headObject(key: string): Promise<S3ObjectMetadata> {
 }
 
 export async function checkIfS3ObjectExists(key: string): Promise<boolean> {
+  // DigitalOcean Spaces' Cloudflare-fronted gateway intermittently answers S3 HEAD
+  // requests from Workers with HTTP 403 on missing keys; a bounded exact-prefix
+  // ListObjectsV2 query stays O(1) and returns deterministic presence on Workers.
+  if (isCloudflareWorkerRuntime()) {
+    const config = getS3Config();
+    const client = getS3Client();
+    try {
+      const response = await client.send(
+        new ListObjectsV2Command({
+          Bucket: config.bucket,
+          Prefix: key,
+          MaxKeys: 1,
+        }),
+      );
+      return response.Contents?.some((item) => item.Key === key) ?? false;
+    } catch (error: unknown) {
+      const context = toErrorContext("checkIfS3ObjectExists", key, error);
+      const message = safeStringifyValue(error);
+      throw new S3OperationError(`S3 listObjects failed for ${key}: ${message}`, context, error);
+    }
+  }
+
   try {
     await headObject(key);
     return true;

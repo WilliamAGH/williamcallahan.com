@@ -2,7 +2,7 @@
 
 import { vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
-import { S3Client } from "@aws-sdk/client-s3";
+import { ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { Readable } from "node:stream";
 import { UnifiedImageService } from "@/lib/services/unified-image-service";
 import { streamToS3 } from "@/lib/services/image-streaming";
@@ -13,7 +13,7 @@ import { streamToBuffer } from "@/lib/s3/stream";
 import { GET } from "@/app/api/assets/[assetId]/route";
 
 const { assetS3Send, persistAsset } = vi.hoisted(() => ({
-  assetS3Send: vi.fn<() => Promise<never>>(),
+  assetS3Send: vi.fn<(command: unknown) => Promise<{ Contents?: Array<{ Key?: string }> }>>(),
   persistAsset: vi.fn<(key: string, buffer: Buffer, contentType: string) => Promise<void>>(),
 }));
 
@@ -270,7 +270,12 @@ describe("assets route first-byte retry", () => {
     vi.stubEnv("BOOKMARK_BEARER_TOKEN", "test-token");
     vi.stubEnv("BOOKMARKS_API_URL", "https://bookmarks.example.com/api/v1");
     vi.stubEnv("IS_DATA_UPDATER", "true");
-    assetS3Send.mockRejectedValue({ name: "NotFound", $metadata: { httpStatusCode: 404 } });
+    assetS3Send.mockImplementation((command: unknown) => {
+      if (command instanceof ListObjectsV2Command) {
+        return Promise.resolve({ Contents: [] });
+      }
+      return Promise.reject({ name: "NotFound", $metadata: { httpStatusCode: 404 } });
+    });
     persistAsset.mockResolvedValue(undefined);
   });
 

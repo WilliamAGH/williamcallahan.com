@@ -205,6 +205,9 @@ importers:
       '@sinonjs/text-encoding':
         specifier: 0.7.3
         version: 0.7.3
+      '@smithy/fetch-http-handler':
+        specifier: 5.3.11
+        version: 5.3.11
       '@tailwindcss/typography':
         specifier: 0.5.19
         version: 0.5.19(tailwindcss@3.4.19(tsx@4.21.0)(yaml@2.9.1))

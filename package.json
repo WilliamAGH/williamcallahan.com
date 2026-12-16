@@ -129,6 +129,7 @@
     "@sentry/nextjs": "10.75.2",
     "@sentry/opentelemetry": "10.27.0",
     "@sinonjs/text-encoding": "0.7.3",
+    "@smithy/fetch-http-handler": "5.3.11",
     "@tailwindcss/typography": "0.5.19",
     "@vercel/og": "^0.8.5",
     "cheerio": "^1.1.2",
