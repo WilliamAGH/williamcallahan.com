@@ -25,6 +25,98 @@ const PRODUCTION_ENVIRONMENT = "production";
 const PHASE_ENV_KEY = "NEXT_PHASE" as const;
 const BUILD_PHASE_VALUE = "phase-production-build" as const;
 
+/**
+ * Parses a 1D PostgreSQL array text literal (e.g. `{"AI & ML",github.com}`)
+ * when postgres.js runs with `fetch_types: false` on Hyperdrive and skips
+ * catalog discovery of built-in array OIDs.
+ */
+export function parsePostgresArrayLiteral(raw: string): Array<string | null> {
+  if (raw.length < 2 || !raw.startsWith("{") || !raw.endsWith("}")) {
+    return [];
+  }
+  const inner = raw.slice(1, -1);
+  if (inner.length === 0) return [];
+
+  const values: Array<string | null> = [];
+  let current = "";
+  let inQuotes = false;
+  let wasQuoted = false;
+
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (inQuotes) {
+      if (ch === "\\" && i + 1 < inner.length) {
+        i += 1;
+        current += inner[i] ?? "";
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch ?? "";
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+      wasQuoted = true;
+    } else if (ch === ",") {
+      values.push(!wasQuoted && current === "NULL" ? null : current);
+      current = "";
+      wasQuoted = false;
+    } else {
+      current += ch ?? "";
+    }
+  }
+
+  values.push(!wasQuoted && current === "NULL" ? null : current);
+  return values;
+}
+
+const serializePostgresArray = (values: readonly unknown[]): string =>
+  `{${values
+    .map((entry) =>
+      entry === null || entry === undefined
+        ? "NULL"
+        : `"${String(entry).replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`,
+    )
+    .join(",")}}`;
+
+// Built-in PostgreSQL array OIDs that postgres.js normally discovers via pg_catalog.pg_type
+// when fetch_types is true; registering them statically avoids an extra round-trip per
+// Cloudflare Worker request while keeping text[], int4[], bool[], and jsonb[] parsed properly.
+const HYPERDRIVE_ARRAY_TYPES = {
+  textArray: {
+    to: 1009,
+    from: [1009, 1015, 2951],
+    serialize: (x: readonly unknown[]) => serializePostgresArray(x),
+    parse: (raw: string) => parsePostgresArrayLiteral(raw),
+  },
+  numberArray: {
+    to: 1007,
+    from: [1005, 1007, 1021, 1022],
+    serialize: (x: readonly unknown[]) => serializePostgresArray(x),
+    parse: (raw: string) =>
+      parsePostgresArrayLiteral(raw).map((entry) => (entry === null ? null : Number(entry))),
+  },
+  boolArray: {
+    to: 1000,
+    from: [1000],
+    serialize: (x: readonly unknown[]) => serializePostgresArray(x),
+    parse: (raw: string) =>
+      parsePostgresArrayLiteral(raw).map((entry) => (entry === null ? null : entry === "t")),
+  },
+  jsonArray: {
+    to: 3807,
+    from: [199, 3807],
+    serialize: (x: readonly unknown[]) =>
+      serializePostgresArray(x.map((item) => JSON.stringify(item))),
+    parse: (raw: string): unknown[] =>
+      parsePostgresArrayLiteral(raw).map((entry): unknown =>
+        entry === null ? null : JSON.parse(entry),
+      ),
+  },
+};
+
 const normalizeEnvironmentName = (value: string | undefined): string => {
   const normalized = (value ?? "").trim().toLowerCase();
   if (normalized === "prod") {
@@ -192,6 +284,7 @@ const createHyperdriveClient = (connectionString: string): Sql => {
     max: resolveOptionalPositiveInt("DATABASE_POOL_MAX", DEFAULT_DATABASE_POOL_MAX),
     fetch_types: false,
     prepare: true,
+    types: HYPERDRIVE_ARRAY_TYPES,
     connection: {
       application_name: `williamcallahan.com:${environment || "unknown"}`,
       client_min_messages: "warning",

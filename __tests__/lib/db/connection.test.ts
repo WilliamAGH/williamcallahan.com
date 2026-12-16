@@ -81,6 +81,9 @@ describe("db connection session settings", () => {
     expect(mocks.postgres.mock.calls[0]?.[1]).toMatchObject({
       fetch_types: false,
       prepare: true,
+      types: expect.objectContaining({
+        textArray: expect.objectContaining({ from: [1009, 1015, 2951] }),
+      }),
     });
     expect(mocks.postgres.mock.calls[0]?.[1]?.ssl).toBeUndefined();
 
@@ -91,5 +94,20 @@ describe("db connection session settings", () => {
     });
     expect(db.select()).toBe("postgres://hd@hyperdrive-2:5432/db");
     expect(mocks.postgres).toHaveBeenCalledTimes(2);
+  });
+
+  it("parses PostgreSQL array literals for Hyperdrive queries with fetch_types disabled", async () => {
+    const { parsePostgresArrayLiteral } = await import("@/lib/db/connection");
+
+    expect(parsePostgresArrayLiteral("{}")).toEqual([]);
+    expect(parsePostgresArrayLiteral("{github.com,arxiv.org}")).toEqual([
+      "github.com",
+      "arxiv.org",
+    ]);
+    expect(
+      parsePostgresArrayLiteral(
+        '{"AI & Machine Learning","a,b","quote\\"here","slash\\\\ok",NULL}',
+      ),
+    ).toEqual(["AI & Machine Learning", "a,b", 'quote"here', "slash\\ok", null]);
   });
 });
