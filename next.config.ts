@@ -317,11 +317,16 @@ function createNextConfig(releaseId: string | null) {
     // Next streams metadata into <body> for any user agent this pattern misses, while matched
     // user agents skip the PPR static shell (app-page-runtime.js:347) so <title>, robots, OpenGraph,
     // and rel=canonical resolve inside <head>. Cover search, AI, SEO-audit, and CLI user agents
-    // while keeping instant PPR static shells for interactive browsers.
-    htmlLimitedBots: new RegExp(
-      `${HTML_LIMITED_BOT_UA_RE.source}|Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Mediapartners-Google|OAI-SearchBot|ChatGPT-User|GPTBot|ClaudeBot|Claude-Web|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|YouBot|DuckAssistBot|Amazonbot|Bytespider|CCBot|Applebot|Yandex|Baiduspider|PetalBot|Sogou|Exabot|ia_archiver|SEO-Skill|Screaming Frog|AhrefsBot|SemrushBot|MJ12bot|DotBot|Rogerbot|SeznamBot|curl|wget|python-urllib|python-requests|Go-http-client|HeadlessChrome`,
-      "i",
-    ),
+    // while keeping instant PPR static shells for interactive browsers on Node.js.
+    // On Cloudflare Workers (OPEN_NEXT_BUILD=1), Next 16.4 PPR postponed-shell resume deadlocks
+    // workerd (error 1101 / 103 hang) and fails React resume slots, so route all user agents
+    // through the full dynamic SSR path while keeping "use cache" + R2 intact.
+    htmlLimitedBots: openNextWorkerBuild
+      ? /.*/
+      : new RegExp(
+          `${HTML_LIMITED_BOT_UA_RE.source}|Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Mediapartners-Google|OAI-SearchBot|ChatGPT-User|GPTBot|ClaudeBot|Claude-Web|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|YouBot|DuckAssistBot|Amazonbot|Bytespider|CCBot|Applebot|Yandex|Baiduspider|PetalBot|Sogou|Exabot|ia_archiver|SEO-Skill|Screaming Frog|AhrefsBot|SemrushBot|MJ12bot|DotBot|Rogerbot|SeznamBot|curl|wget|python-urllib|python-requests|Go-http-client|HeadlessChrome`,
+          "i",
+        ),
     serverExternalPackages: openNextWorkerBuild
       ? ["@chroma-core/default-embed", "chromadb", "image-js"]
       : [

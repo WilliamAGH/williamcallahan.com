@@ -28,9 +28,16 @@
   ],
   "name": "williamcallahan-web-dev",
   "compatibility_date": "2026-11-26",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public",
+    "handle_cross_request_promise_resolution",
+  ],
   "workers_dev": true,
   "minify": true,
+  "placement": {
+    "region": "aws:us-west-1",
+  },
   "limits": {
     "cpu_ms": 30000,
   },
@@ -88,6 +95,9 @@
     "dev": {
       "name": "williamcallahan-web-dev",
       "workers_dev": true,
+      "placement": {
+        "region": "aws:us-west-1",
+      },
       "limits": {
         "cpu_ms": 30000,
       },
@@ -138,6 +148,9 @@
     "production": {
       "name": "williamcallahan-web",
       "workers_dev": true,
+      "placement": {
+        "region": "aws:us-west-1",
+      },
       "limits": {
         "cpu_ms": 30000,
       },
