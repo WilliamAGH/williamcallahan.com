@@ -32,6 +32,7 @@
     "nodejs_compat",
     "global_fetch_strictly_public",
     "handle_cross_request_promise_resolution",
+    "fetch_redirect_error",
   ],
   "workers_dev": true,
   "minify": true,
