@@ -53,6 +53,7 @@ import { ArticleGallery, MdxImage } from "./mdx-media-renderers.client";
 import { PreRenderer } from "./mdx-pre-renderer.client";
 import { buildMdxComponent } from "./mdx-runtime.client";
 import { SoftwareSchema } from "./software-schema";
+import { GENERATED_BLOG_MDX_COMPONENTS } from "../../../../../generated/blog-mdx/index.mjs";
 
 /** Maps MDX elements and custom tags to stable module-scope renderers. */
 const components: MDXComponents = {
@@ -165,7 +166,7 @@ const components: MDXComponents = {
  * @param {MDXRemoteSerializeResult} props.content - The serialized MDX data to render.
  * @returns {JSX.Element} The rendered MDX content, structured within an `<article>` tag with applied prose styling.
  */
-export function MDXContent({ content }: MDXContentProps): JSX.Element {
+export function MDXContent({ content, slug }: MDXContentProps): JSX.Element {
   const contentRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -238,7 +239,10 @@ export function MDXContent({ content }: MDXContentProps): JSX.Element {
     }
   }, []);
 
-  const CompiledMdxComponent = useMemo(() => buildMdxComponent(content), [content]);
+  const CompiledMdxComponent = useMemo(() => {
+    const precompiled = slug ? GENERATED_BLOG_MDX_COMPONENTS[slug] : undefined;
+    return precompiled ?? buildMdxComponent(content);
+  }, [content, slug]);
 
   return (
     <CollapseDropdownProvider>

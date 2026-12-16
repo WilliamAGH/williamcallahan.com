@@ -22,6 +22,7 @@ const GLOBAL_IGNORES = [
   ".next/",
   ".open-next/",
   ".wrangler/",
+  "generated/blog-mdx/",
   "tmp/",
   ".claude/",
   ".husky/",

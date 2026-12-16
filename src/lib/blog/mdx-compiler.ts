@@ -1,3 +1,4 @@
+import { compile } from "@mdx-js/mdx";
 import rehypePrism from "@mapbox/rehype-prism";
 import type { MDXRemoteSerializeResult } from "next-mdx-remote";
 import { serialize } from "next-mdx-remote/serialize";
@@ -55,4 +56,22 @@ export async function serializeBlogMdxContent(content: string): Promise<MDXRemot
     blockJS: false,
     blockDangerousJS: true,
   });
+}
+
+/**
+ * Compiles repository-owned blog MDX into a standalone React ES module so SSR
+ * on Cloudflare Workers (`workerd`, which disallows `new Function` / `eval`)
+ * and client hydration render the compiled component directly with zero runtime
+ * code generation.
+ */
+export async function compileBlogMdxModule(content: string): Promise<string> {
+  const compiled = await compile(normalizeBlogMdxContent(content), {
+    outputFormat: "program",
+    development: false,
+    jsxImportSource: "react",
+    providerImportSource: "@mdx-js/react",
+    remarkPlugins: [remarkGfm],
+    rehypePlugins: [rehypePrism, rehypeSlug, rehypeAutolinkHeadings],
+  });
+  return `"use client";\n${String(compiled)}`;
 }

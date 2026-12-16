@@ -67,6 +67,7 @@
     "src/components/ui/code-block/prism-syntax-highlighting/prism.js",
     "__tests__",
     "**/*.mdx",
+    "generated/blog-mdx/*.mjs",
     ".open-next",
     ".wrangler"
   ]

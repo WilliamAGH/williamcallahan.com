@@ -9,6 +9,7 @@ tsconfig.tsbuildinfo
 /.next/
 # scripts/generate-blog-data.ts (prebuild, prepare:workers-build)
 /generated/blog-posts.json
+/generated/blog-mdx/
 # scripts/generate-cv-pdf.tsx (prebuild, prepare:workers-build)
 /public/cv/william-callahan-cv.pdf
 # opennextjs-cloudflare build

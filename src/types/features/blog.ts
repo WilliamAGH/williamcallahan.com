@@ -185,6 +185,8 @@ export interface ArticleGalleryProps {
 export interface MDXContentProps {
   /** The serialized MDX content object */
   content: import("next-mdx-remote").MDXRemoteSerializeResult;
+  /** Canonical blog post slug used to resolve build-time compiled ES modules without runtime eval */
+  slug?: string;
 }
 
 /**
