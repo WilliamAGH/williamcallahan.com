@@ -207,9 +207,13 @@ const PUBLIC_ASSET_SOURCES = [
 ];
 
 function createNextConfig(releaseId: string | null) {
+  const openNextWorkerBuild = process.env.OPEN_NEXT_BUILD === "1";
   return {
+    ...(openNextWorkerBuild
+      ? { output: "standalone" as const, outputFileTracingRoot: process.cwd() }
+      : {}),
     typescript: { ignoreBuildErrors: true },
-    outputFileTracingIncludes: { "/": ["./data/**/*"] },
+    ...(openNextWorkerBuild ? {} : { outputFileTracingIncludes: { "/": ["./data/**/*"] } }),
     async headers() {
       // Development keeps Next's revalidate-everything behavior so in-place asset edits show up.
       if (process.env.NODE_ENV !== "production") return [];
@@ -236,10 +240,22 @@ function createNextConfig(releaseId: string | null) {
           "src/lib/edge-polyfills/opentelemetry.ts",
         );
       }
+      if (openNextWorkerBuild) {
+        webpackConfig.resolve.alias["sharp"] = false;
+        webpackConfig.resolve.alias["plaiceholder"] = false;
+        webpackConfig.resolve.alias["systeminformation"] = false;
+        webpackConfig.resolve.alias["epub2"] = false;
+        webpackConfig.resolve.alias["@react-pdf/renderer"] = false;
+        if (nextRuntime === "nodejs" || nextRuntime === "edge") {
+          webpackConfig.resolve.alias["@sentry/nextjs"] = path.resolve(
+            "src/lib/sentry/workers-sentry.ts",
+          );
+        }
+      }
       return webpackConfig;
     },
     turbopack: {
-      root: resolveTurbopackRoot(),
+      root: openNextWorkerBuild ? process.cwd() : resolveTurbopackRoot(),
       rules: { "*.svg": { loaders: ["@svgr/webpack"], as: "*.js" } },
       resolveExtensions: [".mdx", ".tsx", ".ts", ".jsx", ".js", ".mjs", ".json"],
       resolveAlias: {
@@ -257,7 +273,7 @@ function createNextConfig(releaseId: string | null) {
           : {}),
       },
     },
-    transpilePackages,
+    transpilePackages: openNextWorkerBuild ? baseTranspilePackages : transpilePackages,
     async redirects() {
       return [
         {
@@ -301,32 +317,48 @@ function createNextConfig(releaseId: string | null) {
     // Next streams metadata into <body> for any user agent this pattern misses, while matched
     // user agents skip the PPR static shell (app-page-runtime.js:347) so <title>, robots, OpenGraph,
     // and rel=canonical resolve inside <head>. Cover search, AI, SEO-audit, and CLI user agents
-    // while keeping instant PPR static shells for interactive browsers.
-    htmlLimitedBots: new RegExp(
-      `${HTML_LIMITED_BOT_UA_RE.source}|Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Mediapartners-Google|OAI-SearchBot|ChatGPT-User|GPTBot|ClaudeBot|Claude-Web|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|YouBot|DuckAssistBot|Amazonbot|Bytespider|CCBot|Applebot|Yandex|Baiduspider|PetalBot|Sogou|Exabot|ia_archiver|SEO-Skill|Screaming Frog|AhrefsBot|SemrushBot|MJ12bot|DotBot|Rogerbot|SeznamBot|curl|wget|python-urllib|python-requests|Go-http-client|HeadlessChrome`,
-      "i",
-    ),
-    serverExternalPackages: [
-      "@chroma-core/default-embed",
-      "chromadb",
-      "image-js",
-      "epub2",
-      "systeminformation",
-    ],
+    // while keeping instant PPR static shells for interactive browsers on Node.js.
+    // On Cloudflare Workers (OPEN_NEXT_BUILD=1), Next 16.4 PPR postponed-shell resume deadlocks
+    // workerd (error 1101 / 103 hang) and fails React resume slots, so route all user agents
+    // through the full dynamic SSR path while keeping "use cache" + R2 intact.
+    htmlLimitedBots: openNextWorkerBuild
+      ? /.*/
+      : new RegExp(
+          `${HTML_LIMITED_BOT_UA_RE.source}|Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Mediapartners-Google|OAI-SearchBot|ChatGPT-User|GPTBot|ClaudeBot|Claude-Web|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|YouBot|DuckAssistBot|Amazonbot|Bytespider|CCBot|Applebot|Yandex|Baiduspider|PetalBot|Sogou|Exabot|ia_archiver|SEO-Skill|Screaming Frog|AhrefsBot|SemrushBot|MJ12bot|DotBot|Rogerbot|SeznamBot|curl|wget|python-urllib|python-requests|Go-http-client|HeadlessChrome`,
+          "i",
+        ),
+    serverExternalPackages: openNextWorkerBuild
+      ? ["@chroma-core/default-embed", "chromadb", "image-js"]
+      : [
+          "@chroma-core/default-embed",
+          "chromadb",
+          "image-js",
+          "epub2",
+          "systeminformation",
+          "sharp",
+          "plaiceholder",
+          "@react-pdf/renderer",
+          "pdf-parse",
+        ],
     experimental: {
       taint: true,
       serverMinification: process.env.NODE_ENV === "production",
       proxyClientMaxBodySize: "100mb",
       serverActions: { bodySizeLimit: "100mb" },
       preloadEntriesOnStart: false,
-      serverSourceMaps: true,
+      serverSourceMaps: !openNextWorkerBuild,
       optimizePackageImports:
-        process.env.NODE_ENV === "production" ? ["lucide-react", "@sentry/nextjs"] : [],
+        process.env.NODE_ENV === "production"
+          ? openNextWorkerBuild
+            ? ["lucide-react"]
+            : ["lucide-react", "@sentry/nextjs"]
+          : [],
       optimizeCss: true,
       staticGenerationMaxConcurrency: resolveStaticGenerationMaxConcurrency(),
       optimizeServerReact: true,
     },
     images: {
+      ...(openNextWorkerBuild ? { unoptimized: true } : {}),
       dangerouslyAllowSVG: true,
       contentDispositionType: "inline",
       formats: ["image/webp", "image/avif"],
@@ -393,5 +425,9 @@ function createSentryWebpackPluginOptions(releaseId: string | null) {
 export default function configureNext(phase: string) {
   const releaseId = resolveProductionReleaseId(phase);
   applyReleaseEnvironment(releaseId);
-  return withSentryConfig(createNextConfig(releaseId), createSentryWebpackPluginOptions(releaseId));
+  const nextConfig = createNextConfig(releaseId);
+  if (process.env.OPEN_NEXT_BUILD === "1" && process.env.SENTRY_DISABLE_BUILD === "true") {
+    return nextConfig;
+  }
+  return withSentryConfig(nextConfig, createSentryWebpackPluginOptions(releaseId));
 }

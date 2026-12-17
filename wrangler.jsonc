@@ -1,0 +1,207 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "account_id": "62c54d01e68bf03f2001c399a75fd631",
+  "main": ".open-next/worker.js",
+  "base_dir": ".open-next",
+  "find_additional_modules": true,
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": ["server-functions/default/handler.mjs", "./server-functions/default/handler.mjs"],
+      "fallthrough": false,
+    },
+    {
+      "type": "CompiledWasm",
+      "globs": ["server-functions/default/*.wasm"],
+      "fallthrough": false,
+    },
+    {
+      "type": "Text",
+      "globs": [],
+      "fallthrough": false,
+    },
+    {
+      "type": "Data",
+      "globs": ["server-functions/default/*.bin"],
+      "fallthrough": false,
+    },
+  ],
+  "name": "williamcallahan-web-dev",
+  "compatibility_date": "2026-11-26",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public",
+    "handle_cross_request_promise_resolution",
+    "fetch_redirect_error",
+  ],
+  "workers_dev": true,
+  "minify": true,
+  "placement": {
+    "region": "aws:us-west-1",
+  },
+  "limits": {
+    "cpu_ms": 30000,
+  },
+  "observability": {
+    "enabled": true,
+  },
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "williamcallahan-web-dev",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "NEXT_INC_CACHE_R2_BUCKET",
+      "bucket_name": "williamcallahan-cache-dev",
+    },
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "b6be3e45164b403cbc636b562e72ed0d",
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NEXT_CACHE_DO_QUEUE",
+        "class_name": "DOQueueHandler",
+      },
+      {
+        "name": "NEXT_TAG_CACHE_DO_SHARDED",
+        "class_name": "DOShardedTagCache",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["DOQueueHandler", "DOShardedTagCache"],
+    },
+  ],
+  "vars": {
+    "NEXTJS_ENV": "production",
+    "CLOUDFLARE_WORKER": "1",
+    "NEXT_PUBLIC_S3_CDN_URL": "https://s3-storage.callahan.cloud",
+    "DEPLOYMENT_ENV": "development",
+    "NEXT_PUBLIC_SITE_URL": "https://dev.williamcallahan.com",
+  },
+  "env": {
+    "dev": {
+      "name": "williamcallahan-web-dev",
+      "workers_dev": true,
+      "placement": {
+        "region": "aws:us-west-1",
+      },
+      "limits": {
+        "cpu_ms": 30000,
+      },
+      "routes": [
+        {
+          "pattern": "dev.williamcallahan.com/*",
+          "zone_name": "williamcallahan.com",
+        },
+      ],
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "williamcallahan-web-dev",
+        },
+      ],
+      "r2_buckets": [
+        {
+          "binding": "NEXT_INC_CACHE_R2_BUCKET",
+          "bucket_name": "williamcallahan-cache-dev",
+        },
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "b6be3e45164b403cbc636b562e72ed0d",
+        },
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "NEXT_CACHE_DO_QUEUE",
+            "class_name": "DOQueueHandler",
+          },
+          {
+            "name": "NEXT_TAG_CACHE_DO_SHARDED",
+            "class_name": "DOShardedTagCache",
+          },
+        ],
+      },
+      "vars": {
+        "NEXTJS_ENV": "production",
+        "CLOUDFLARE_WORKER": "1",
+        "NEXT_PUBLIC_S3_CDN_URL": "https://s3-storage.callahan.cloud",
+        "DEPLOYMENT_ENV": "development",
+        "NEXT_PUBLIC_SITE_URL": "https://dev.williamcallahan.com",
+      },
+    },
+    "production": {
+      "name": "williamcallahan-web",
+      "workers_dev": true,
+      "placement": {
+        "region": "aws:us-west-1",
+      },
+      "limits": {
+        "cpu_ms": 30000,
+      },
+      "routes": [
+        {
+          "pattern": "williamcallahan.com/*",
+          "zone_name": "williamcallahan.com",
+        },
+        {
+          "pattern": "www.williamcallahan.com/*",
+          "zone_name": "williamcallahan.com",
+        },
+      ],
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "williamcallahan-web",
+        },
+      ],
+      "r2_buckets": [
+        {
+          "binding": "NEXT_INC_CACHE_R2_BUCKET",
+          "bucket_name": "williamcallahan-cache-production",
+        },
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "57ccab3bcbcc4e6a8255d6efada841de",
+        },
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "NEXT_CACHE_DO_QUEUE",
+            "class_name": "DOQueueHandler",
+          },
+          {
+            "name": "NEXT_TAG_CACHE_DO_SHARDED",
+            "class_name": "DOShardedTagCache",
+          },
+        ],
+      },
+      "vars": {
+        "NEXTJS_ENV": "production",
+        "CLOUDFLARE_WORKER": "1",
+        "NEXT_PUBLIC_S3_CDN_URL": "https://s3-storage.callahan.cloud",
+        "DEPLOYMENT_ENV": "production",
+        "NEXT_PUBLIC_SITE_URL": "https://williamcallahan.com",
+      },
+    },
+  },
+}

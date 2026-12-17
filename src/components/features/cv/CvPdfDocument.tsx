@@ -1,5 +1,5 @@
 import React from "react";
-import { TextDecoder as PolyfillTextDecoder } from "@sinonjs/text-encoding";
+import sinonTextEncoding from "@sinonjs/text-encoding";
 import { getCurriculumVitae } from "@/lib/cv/cv-data";
 import { styles } from "./cv-pdf-styles";
 import { GlobePdfIcon, LinkedinPdfIcon, MapPinPdfIcon, XPdfIcon } from "./CvPdfContactIcons";
@@ -27,7 +27,7 @@ const ensureWindows1252TextDecoder = (() => {
     if (!supportsWindows1252) {
       // The polyfill is structurally compatible but TypeScript cannot verify it;
       // bridge through unknown to avoid the double-cast pattern.
-      const polyfillConstructor: unknown = PolyfillTextDecoder;
+      const polyfillConstructor: unknown = sinonTextEncoding.TextDecoder;
       globalThis.TextDecoder = polyfillConstructor as typeof globalThis.TextDecoder;
     }
 

@@ -131,3 +131,11 @@ export interface OgImageBox {
   width: number;
   height: number;
 }
+
+/** Pixel-bounded image header inspection metadata for OG image fetching. */
+export interface BoundedImageMetadata {
+  width: number;
+  height: number;
+  format: "png" | "jpeg" | "gif" | "webp" | "svg" | "unknown";
+  buffer: Buffer;
+}

@@ -14,6 +14,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import matter from "gray-matter";
 import { getMDXPost } from "../../src/lib/blog/mdx";
+import * as generatedPosts from "@/lib/blog/generated-posts";
 import { clearBlogPostFilePathIndex, findBlogPostFilePath } from "@/lib/blog/validation";
 import { blogFrontmatterSchema } from "@/types/schemas/blog-frontmatter";
 
@@ -130,8 +131,9 @@ Content`;
     expect(filePath).toBe(path.join(POSTS_DIR, "how-to-add-a-symlink-file.mdx"));
   });
 
-  it("propagates filesystem failures while indexing frontmatter slugs", async () => {
+  it("propagates filesystem failures while indexing frontmatter slugs when generated bundle is empty", async () => {
     clearBlogPostFilePathIndex();
+    const generatedSpy = vi.spyOn(generatedPosts, "getGeneratedBlogRecords").mockReturnValue([]);
     const readError = new Error("Blog post read failed");
     const readFileSpy = vi.spyOn(fs, "readFile").mockRejectedValueOnce(readError);
 
@@ -139,6 +141,7 @@ Content`;
       await expect(findBlogPostFilePath(validFrontmatter.slug)).rejects.toBe(readError);
     } finally {
       readFileSpy.mockRestore();
+      generatedSpy.mockRestore();
       clearBlogPostFilePathIndex();
     }
   });

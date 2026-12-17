@@ -215,7 +215,10 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
   return (
     <>
       <JsonLdScript data={jsonLdData} />
-      <BlogArticle post={post} mdxContent={<MDXContent content={post.content} />} />
+      <BlogArticle
+        post={post}
+        mdxContent={<MDXContent content={post.content} slug={post.slug} />}
+      />
 
       {/* Similar Content Section */}
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">

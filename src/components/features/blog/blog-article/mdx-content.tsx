@@ -12,8 +12,8 @@ import type { MDXContentProps } from "@/types/features/blog";
  * @param props - MDXContentProps
  * @returns JSX.Element - The client MDX content
  */
-export function MDXContent({ content }: MDXContentProps): JSX.Element {
-  return <MDXContentClient content={content} />;
+export function MDXContent({ content, slug }: MDXContentProps): JSX.Element {
+  return <MDXContentClient content={content} slug={slug} />;
 }
 
 export default MDXContent;

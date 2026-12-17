@@ -17,6 +17,7 @@ allowBuilds:
   lefthook: true
   sharp: true
   unrs-resolver: true
+  workerd: true
 
 overrides:
   "@babel/core": "^7.29.6"

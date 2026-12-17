@@ -18,7 +18,7 @@
     "prefetch": "pnpm run update-data -- --bookmarks --github --logos",
     "populate-data": "NODE_ENV=development tsx --env-file-if-exists=.env scripts/validate-environment.ts && NODE_ENV=development pnpm run update-data -- --bookmarks --github --logos",
     "postinstall": "tsx scripts/init-csp-hashes.ts",
-    "prebuild": "NODE_ENV=production tsx scripts/init-csp-hashes.ts && NODE_ENV=production tsx --env-file-if-exists=.env scripts/sync-blog-cover-images.ts",
+    "prebuild": "NODE_ENV=production tsx scripts/init-csp-hashes.ts && NODE_ENV=production tsx scripts/generate-blog-data.ts && NODE_ENV=production tsx scripts/generate-cv-pdf.tsx && NODE_ENV=production tsx --env-file-if-exists=.env scripts/sync-blog-cover-images.ts",
     "postbuild": "tsx scripts/generate-csp-hashes.ts",
     "dev": "tsx scripts/init-csp-hashes.ts && pnpm run cleanCache && NODE_ENV=development node ./node_modules/next/dist/bin/next dev --webpack",
     "dev:update-data": "NODE_ENV=development tsx --env-file-if-exists=.env scripts/validate-environment.ts && NODE_ENV=development pnpm run update-data",
@@ -102,7 +102,13 @@
     "seed:blog-posts": "node --env-file-if-exists=.env scripts/seed-blog-posts.node.mjs",
     "bookmarks:metadata:dev": "DEPLOYMENT_ENV=development pnpm run update-data -- --bookmarks --metadata-only",
     "bookmarks:metadata:prod": "DEPLOYMENT_ENV=production pnpm run update-data -- --bookmarks --metadata-only",
-    "postdeploy": "pnpm run validate-opengraph"
+    "postdeploy": "pnpm run validate-opengraph",
+    "generate:blog-data": "NODE_ENV=production tsx scripts/generate-blog-data.ts",
+    "generate:cv-pdf": "NODE_ENV=production tsx scripts/generate-cv-pdf.tsx",
+    "prepare:workers-build": "NODE_ENV=production tsx scripts/init-csp-hashes.ts && NODE_ENV=production tsx scripts/generate-blog-data.ts && NODE_ENV=production tsx scripts/generate-cv-pdf.tsx",
+    "build:workers": "OPEN_NEXT_BUILD=1 SENTRY_DISABLE_BUILD=true ./node_modules/.bin/opennextjs-cloudflare build && node scripts/prepare-opennext-standalone.mjs --stage=handler",
+    "build:workers:dev": "OPEN_NEXT_BUILD=1 SENTRY_DISABLE_BUILD=true USE_NEXTJS_CACHE=false NEXT_PUBLIC_SITE_URL=https://dev.williamcallahan.com NEXT_PUBLIC_S3_CDN_URL=${NEXT_PUBLIC_S3_CDN_URL:-https://s3-storage.callahan.cloud} API_BASE_URL=${API_BASE_URL:-https://dev.williamcallahan.com} ./node_modules/.bin/opennextjs-cloudflare build --env dev && node scripts/prepare-opennext-standalone.mjs --stage=handler",
+    "build:workers:production": "OPEN_NEXT_BUILD=1 SENTRY_DISABLE_BUILD=true USE_NEXTJS_CACHE=false NEXT_PUBLIC_SITE_URL=https://williamcallahan.com NEXT_PUBLIC_S3_CDN_URL=${NEXT_PUBLIC_S3_CDN_URL:-https://s3-storage.callahan.cloud} API_BASE_URL=${API_BASE_URL:-https://williamcallahan.com} ./node_modules/.bin/opennextjs-cloudflare build --env production && node scripts/prepare-opennext-standalone.mjs --stage=handler"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.922.0",
@@ -113,6 +119,7 @@
     "@mapbox/rehype-prism": "^0.9.0",
     "@mdx-js/mdx": "^3.1.1",
     "@octokit/graphql": "^8.2.2",
+    "@opennextjs/cloudflare": "1.21.0",
     "@opentelemetry/api": "1.9.0",
     "@opentelemetry/instrumentation": "0.207.0",
     "@radix-ui/react-separator": "^1.1.8",
@@ -122,6 +129,7 @@
     "@sentry/nextjs": "10.75.2",
     "@sentry/opentelemetry": "10.27.0",
     "@sinonjs/text-encoding": "0.7.3",
+    "@smithy/fetch-http-handler": "5.3.11",
     "@tailwindcss/typography": "0.5.19",
     "@vercel/og": "^0.8.5",
     "cheerio": "^1.1.2",
@@ -243,7 +251,8 @@
     "typescript": "npm:@typescript/typescript6@^6",
     "typescript-eslint": "8.71.1",
     "vite-tsconfig-paths": "^6.0.5",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "4.172.1"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx}": [

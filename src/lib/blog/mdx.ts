@@ -1,86 +1,16 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getPlaiceholder } from "plaiceholder";
-import rehypePrism from "@mapbox/rehype-prism";
-import type { MDXRemoteSerializeResult } from "next-mdx-remote";
-import { serialize } from "next-mdx-remote/serialize";
-import rehypeAutolinkHeadings from "rehype-autolink-headings";
-import rehypeSlug from "rehype-slug";
-import remarkGfm from "remark-gfm";
 import { authors } from "@/data/blog/authors";
+import { getGeneratedBlogRecordBySlug, getGeneratedBlogRecords } from "@/lib/blog/generated-posts";
 import { BLOG_POSTS_DIRECTORY, isValidBlogSlug, parseBlogMdxDocument } from "@/lib/blog/validation";
 import { cacheContextGuards, USE_NEXTJS_CACHE, withCacheFallback } from "@/lib/cache";
 import { getBlogPostImageCdnUrl } from "@/lib/utils/cdn-utils";
+import { isCloudflareWorkerRuntime } from "@/lib/utils/cloudflare-runtime";
 import type { BlogPost } from "@/types/blog";
 import { formatSeoDate } from "../seo/utils";
 import { assertServerOnly } from "../utils/ensure-server-only";
 
 assertServerOnly();
-
-const PUBLIC_DIRECTORY = path.join(process.cwd(), "public");
-const legacyParagraphWrapperTags = ["BackgroundInfo", "CollapseDropdown"];
-
-function normalizeCodeExpressionBlocks(content: string): string {
-  return content.replaceAll(/<code([^>]*)>\{`([\s\S]*?)`}<\/code>/g, (_match, attributes, code) => {
-    const serializedLines = code
-      .split("\n")
-      .map((line) => JSON.stringify(line))
-      .join(", ");
-    return `<code${attributes}>{[${serializedLines}].join("\\n")}</code>`;
-  });
-}
-
-function normalizeParagraphWrappers(content: string): string {
-  return legacyParagraphWrapperTags.reduce((normalizedContent, tagName) => {
-    const pattern = new RegExp(`<${tagName}(\\b[^>]*)>([\\s\\S]*?)</${tagName}>`, "g");
-    return normalizedContent.replaceAll(pattern, (_match, attributes, innerContent) => {
-      const normalizedInnerContent = innerContent
-        .replaceAll(/<p(\s[^>]*)?>/g, "<div$1>")
-        .replaceAll("</p>", "</div>");
-      return `<${tagName}${attributes ?? ""}>${normalizedInnerContent}</${tagName}>`;
-    });
-  }, content);
-}
-
-function normalizeBlogMdxContent(content: string): string {
-  return normalizeParagraphWrappers(normalizeCodeExpressionBlocks(content))
-    .replaceAll(/```cmd\b/g, "```batch")
-    .replaceAll(/```dos\b/g, "```batch")
-    .replaceAll(/```ps\b/g, "```powershell")
-    .replaceAll(/```ps1\b/g, "```powershell");
-}
-
-async function serializeBlogMdxContent(content: string): Promise<MDXRemoteSerializeResult> {
-  return serialize(normalizeBlogMdxContent(content), {
-    mdxOptions: {
-      remarkPlugins: [remarkGfm],
-      rehypePlugins: [rehypePrism, rehypeSlug, rehypeAutolinkHeadings],
-    },
-    scope: {},
-    parseFrontmatter: false,
-    blockJS: false,
-    blockDangerousJS: true,
-  });
-}
-
-async function generateBlurDataURL(localImagePath: string): Promise<string | undefined> {
-  if (!localImagePath.startsWith("/images/posts/")) return undefined;
-
-  const normalizedPath = path.normalize(path.join(PUBLIC_DIRECTORY, localImagePath));
-  if (!normalizedPath.startsWith(PUBLIC_DIRECTORY)) {
-    console.warn(`[blog] Blocked invalid cover image path: ${localImagePath}`);
-    return undefined;
-  }
-
-  try {
-    const imageBuffer = await fs.readFile(normalizedPath);
-    const { base64 } = await getPlaiceholder(imageBuffer, { size: 10 });
-    return base64;
-  } catch (error) {
-    console.warn(`[blog] Failed to generate blur data for ${localImagePath}:`, error);
-    throw error;
-  }
-}
 
 function sanitizeCoverImage(coverImage: string | undefined): string | undefined {
   if (coverImage === undefined || !coverImage.startsWith("/images/posts/")) return coverImage;
@@ -96,7 +26,7 @@ function sanitizeCoverImage(coverImage: string | undefined): string | undefined 
   return coverImage;
 }
 
-async function createMdxPost(
+async function createMdxPostFromSource(
   document: NonNullable<ReturnType<typeof parseBlogMdxDocument>>,
   filePath: string,
   skipHeavyProcessing: boolean,
@@ -108,13 +38,13 @@ async function createMdxPost(
     return null;
   }
 
-  const mdxSource = skipHeavyProcessing
-    ? { compiledSource: "", scope: {}, frontmatter: {} }
-    : await serializeBlogMdxContent(content);
-  const coverImageBlurDataURL =
-    frontmatter.coverImage === undefined || skipHeavyProcessing
-      ? undefined
-      : await generateBlurDataURL(frontmatter.coverImage);
+  let mdxSource: BlogPost["content"] = { compiledSource: "", scope: {}, frontmatter: {} };
+  if (!skipHeavyProcessing) {
+    const mdxCompiler = await import("@/lib/blog/mdx-compiler");
+    mdxSource = await mdxCompiler.serializeBlogMdxContent(content);
+  }
+
+  const generatedBlur = getGeneratedBlogRecordBySlug(frontmatter.slug)?.post.coverImageBlurDataURL;
 
   return {
     id: `mdx-${frontmatter.slug}`,
@@ -129,7 +59,7 @@ async function createMdxPost(
     tags: frontmatter.tags,
     ...(frontmatter.readingTime !== undefined && { readingTime: frontmatter.readingTime }),
     coverImage: sanitizeCoverImage(frontmatter.coverImage),
-    ...(coverImageBlurDataURL !== undefined && { coverImageBlurDataURL }),
+    ...(generatedBlur !== undefined && { coverImageBlurDataURL: generatedBlur }),
     filePath,
     ...(frontmatter.draft === true && { draft: true }),
   };
@@ -142,6 +72,24 @@ export async function getMDXPost(
   skipHeavyProcessing = false,
 ): Promise<BlogPost | null> {
   try {
+    const usesCanonicalPostsDir =
+      BLOG_POSTS_DIRECTORY === path.join(process.cwd(), "data/blog/posts");
+    if (fileContentOverride === undefined && usesCanonicalPostsDir) {
+      const precompiled = getGeneratedBlogRecordBySlug(frontmatterSlug);
+      if (precompiled) {
+        return skipHeavyProcessing
+          ? {
+              ...precompiled.post,
+              content: { compiledSource: "", scope: {}, frontmatter: {} },
+            }
+          : precompiled.post;
+      }
+
+      if (isCloudflareWorkerRuntime()) {
+        return null;
+      }
+    }
+
     const source =
       fileContentOverride !== undefined ? fileContentOverride : await fs.readFile(filePath, "utf8");
     const document = parseBlogMdxDocument(source);
@@ -155,8 +103,7 @@ export async function getMDXPost(
       return null;
     }
 
-    const post = await createMdxPost(document, filePath, skipHeavyProcessing);
-    return post;
+    return await createMdxPostFromSource(document, filePath, skipHeavyProcessing);
   } catch (error) {
     console.error(`[blog] Failed to process ${filePath} for slug "${frontmatterSlug}":`, error);
     throw error;
@@ -194,6 +141,23 @@ export async function getMDXPostCached(
 }
 
 export async function getAllMDXPosts(skipHeavyProcessing = false): Promise<BlogPost[]> {
+  const usesCanonicalPostsDir =
+    BLOG_POSTS_DIRECTORY === path.join(process.cwd(), "data/blog/posts");
+  const precompiledRecords = usesCanonicalPostsDir ? getGeneratedBlogRecords() : [];
+  if (precompiledRecords.length > 0) {
+    return precompiledRecords.map(({ post }) =>
+      skipHeavyProcessing
+        ? { ...post, content: { compiledSource: "", scope: {}, frontmatter: {} } }
+        : post,
+    );
+  }
+
+  if (isCloudflareWorkerRuntime()) {
+    throw new Error(
+      "[blog] Pre-generated blog-posts.json is empty in Cloudflare Workers runtime. Run generate:blog-data before building.",
+    );
+  }
+
   try {
     const directoryEntries = await fs.readdir(BLOG_POSTS_DIRECTORY);
     const fileNames = directoryEntries.filter((file) => file.endsWith(".mdx"));
@@ -206,7 +170,7 @@ export async function getAllMDXPosts(skipHeavyProcessing = false): Promise<BlogP
             console.warn(`[blog] Invalid frontmatter in ${fileName}; skipping.`);
             return null;
           }
-          return createMdxPost(document, filePath, skipHeavyProcessing);
+          return createMdxPostFromSource(document, filePath, skipHeavyProcessing);
         } catch (error) {
           console.error(`[blog] Failed to load ${fileName}:`, error);
           throw error;

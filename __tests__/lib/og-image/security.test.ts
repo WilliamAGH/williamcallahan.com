@@ -130,7 +130,7 @@ describe("fetchImageAsDataUrl", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchImageAsDataUrl("https://example.com/cover.png", COVER_BOX)).resolves.toMatch(
-      /^data:image\/png;base64,/,
+      /^data:image\/svg\+xml;base64,/,
     );
     expect(fetchMock).toHaveBeenCalledWith(
       "https://example.com/cover.png",
@@ -138,10 +138,10 @@ describe("fetchImageAsDataUrl", () => {
     );
   });
 
-  it("encodes a high-resolution photo at its render box, not its source size", async () => {
-    const noise = Buffer.alloc(2400 * 1800 * 3);
-    for (let index = 0; index < noise.length; index++) noise[index] = Math.random() * 256;
-    const photo = await sharp(noise, { raw: { width: 2400, height: 1800, channels: 3 } })
+  it("encodes a valid JPEG image as a Satori-compatible data URL without native sharp", async () => {
+    const noise = Buffer.alloc(400 * 300 * 3);
+    for (let index = 0; index < noise.length; index++) noise[index] = index % 256;
+    const photo = await sharp(noise, { raw: { width: 400, height: 300, channels: 3 } })
       .jpeg({ quality: 60 })
       .toBuffer();
     vi.stubGlobal(
@@ -152,9 +152,9 @@ describe("fetchImageAsDataUrl", () => {
     );
 
     const dataUrl = await fetchImageAsDataUrl("https://example.com/photo.jpg", COVER_BOX);
+    expect(dataUrl).toMatch(/^data:image\/jpeg;base64,/);
     const encoded = Buffer.from(dataUrl?.split(",")[1] ?? "", "base64");
-
-    await expect(sharp(encoded).metadata()).resolves.toMatchObject(COVER_BOX);
+    expect(encoded.equals(photo)).toBe(true);
   });
 
   it("preserves the typed pixel-limit rejection across the fetch boundary", async () => {

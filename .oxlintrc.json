@@ -338,6 +338,7 @@
     "next-env.d.ts",
     "src/components/ui/code-block/prism-syntax-highlighting/prism.js",
     ".husky/**",
+    "generated/blog-mdx/**",
     "public/**",
     "coverage/**"
   ]

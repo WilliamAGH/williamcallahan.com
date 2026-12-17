@@ -14,7 +14,10 @@ declare global {
 // See src/lib/sentry/resolve-environment.ts for documentation.
 // Dynamic import is used in register() to keep this module side-effect-free.
 
+import { isCloudflareWorkerRuntime } from "@/lib/utils/cloudflare-runtime";
+
 export async function register(): Promise<void> {
+  if (isCloudflareWorkerRuntime()) return;
   const releaseVersion =
     process.env.SENTRY_RELEASE ||
     process.env.NEXT_PUBLIC_GIT_HASH ||
