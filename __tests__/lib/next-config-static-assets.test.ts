@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
+import vm from "node:vm";
 import { PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
+import {
+  buildCopiedHtmlSnapshotScript,
+  resolveCopiedHtmlSiteOrigin,
+} from "@/lib/seo/copied-html-snapshot";
 
 const clearDeploymentId = () => Reflect.deleteProperty(process.env, "NEXT_DEPLOYMENT_ID");
 async function loadNextConfig(phase = PHASE_PRODUCTION_BUILD) {
@@ -263,6 +268,139 @@ describe("next.config static asset delivery", () => {
         });
         expect(rule?.action_parameters.browser_ttl.mode).toBe("respect_origin");
       }
+    });
+    it("declares Cloudflare Workers static-asset CORS and cache policies in public/_headers", () => {
+      const rules = new Map<string, Map<string, string[]>>();
+      let currentPattern = "";
+      for (const rawLine of readFileSync("public/_headers", "utf8").split(/\r?\n/)) {
+        if (!rawLine.trim() || rawLine.trim().startsWith("#")) continue;
+        if (!/^\s/.test(rawLine)) {
+          currentPattern = rawLine.trim();
+          rules.set(currentPattern, new Map());
+          continue;
+        }
+        const colonIndex = rawLine.indexOf(":");
+        if (!currentPattern || colonIndex <= 0) {
+          throw new Error(`Invalid header line in public/_headers: ${rawLine}`);
+        }
+        const name = rawLine.slice(0, colonIndex).trim().toLowerCase();
+        const headerVal = rawLine.slice(colonIndex + 1).trim();
+        const ruleHeaders = rules.get(currentPattern);
+        const existing = ruleHeaders?.get(name) ?? [];
+        existing.push(headerVal);
+        ruleHeaders?.set(name, existing);
+      }
+
+      const nextStaticHeaders = rules.get("/_next/static/*");
+      expect(nextStaticHeaders?.get("cache-control")).toEqual([
+        "public, max-age=31536000, immutable",
+      ]);
+      expect(nextStaticHeaders?.has("access-control-allow-origin")).toBe(false);
+
+      const mediaHeaders = rules.get("/_next/static/media/*");
+      expect(mediaHeaders?.get("access-control-allow-origin")).toEqual(["*"]);
+      // Workers Static Assets comma-joins duplicate header names across overlapping rules.
+      expect(mediaHeaders?.has("cache-control")).toBe(false);
+
+      for (const pattern of [
+        "/images/*",
+        "/fonts/*",
+        "/scripts/*",
+        "/favicon.ico",
+        "/apple-touch-icon.png",
+        "/apple-touch-icon-precomposed.png",
+      ]) {
+        const assetHeaders = rules.get(pattern);
+        expect(assetHeaders?.get("cache-control")).toEqual(["public, max-age=14400"]);
+        expect(assetHeaders?.get("cdn-cache-control")).toEqual(["public, max-age=86400"]);
+      }
+      expect(rules.get("/fonts/*")?.get("access-control-allow-origin")).toEqual(["*"]);
+    });
+  });
+  describe("copied-HTML snapshot support", () => {
+    function createMockHeadSandbox(protocol: string, hasExistingBase = false) {
+      const prependedBases: { tagName: string; href: string }[] = [];
+      const head = {
+        prepend: (el: { tagName: string; href: string }) => {
+          prependedBases.push(el);
+        },
+      };
+      const sandbox: Record<string, unknown> = {
+        location: { protocol },
+        document: {
+          head,
+          querySelector: (selector: string) =>
+            selector === "base" && (hasExistingBase || prependedBases.length > 0)
+              ? { tagName: "BASE" }
+              : null,
+          createElement: (tagName: string) => ({ tagName: tagName.toUpperCase(), href: "" }),
+        },
+      };
+      sandbox.window = sandbox;
+      sandbox.self = sandbox;
+      return { sandbox, prependedBases };
+    }
+
+    it("normalizes HTTP(S) site origins and rejects unsupported protocols", () => {
+      expect(resolveCopiedHtmlSiteOrigin()).toBe("https://williamcallahan.com");
+      expect(resolveCopiedHtmlSiteOrigin("https://dev.williamcallahan.com/path/")).toBe(
+        "https://dev.williamcallahan.com",
+      );
+      expect(() => resolveCopiedHtmlSiteOrigin("javascript:alert(1)")).toThrow(
+        "Expected http(s) site origin",
+      );
+    });
+
+    it.each(["https:", "http:"])(
+      "does nothing on normal %s origins so Next.js hydration runs unchanged",
+      (protocol) => {
+        const { sandbox, prependedBases } = createMockHeadSandbox(protocol);
+        vm.runInNewContext(buildCopiedHtmlSnapshotScript("https://williamcallahan.com"), sandbox);
+        expect(prependedBases).toHaveLength(0);
+        expect(sandbox.webpackChunk_N_E).toBeUndefined();
+        expect(sandbox.TURBOPACK).toBeUndefined();
+      },
+    );
+
+    it("adds a base URL and absorbs webpack and Turbopack chunk queues on about:blank", () => {
+      const { sandbox, prependedBases } = createMockHeadSandbox("about:");
+      sandbox.executed = false;
+      sandbox.iterated = false;
+      sandbox.reassigned = false;
+
+      vm.runInNewContext(buildCopiedHtmlSnapshotScript("https://williamcallahan.com"), sandbox);
+      expect(prependedBases).toEqual([{ tagName: "BASE", href: "https://williamcallahan.com/" }]);
+
+      vm.runInNewContext(
+        `
+        "use strict";
+        (self.webpackChunk_N_E = self.webpackChunk_N_E || []).push([
+          [999],
+          {},
+          function () { executed = true; }
+        ]);
+        var queue = (self.webpackChunk_N_E = self.webpackChunk_N_E || []);
+        queue.forEach(function () { iterated = true; });
+        queue.push = function () { reassigned = true; return 1; };
+        (self.webpackChunk_N_E = self.webpackChunk_N_E || []).push([
+          [1000],
+          {},
+          function () { executed = true; }
+        ]);
+        (self.TURBOPACK = self.TURBOPACK || []).push(["chunk.js", function () { executed = true; }]);
+      `,
+        sandbox,
+      );
+
+      expect(sandbox.executed).toBe(false);
+      expect(sandbox.iterated).toBe(false);
+      expect(sandbox.reassigned).toBe(false);
+    });
+
+    it("keeps an existing base element intact on non-HTTP(S) documents", () => {
+      const { sandbox, prependedBases } = createMockHeadSandbox("about:", true);
+      vm.runInNewContext(buildCopiedHtmlSnapshotScript("https://williamcallahan.com"), sandbox);
+      expect(prependedBases).toHaveLength(0);
     });
   });
 });

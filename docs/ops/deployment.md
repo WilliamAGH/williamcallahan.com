@@ -127,6 +127,10 @@ request returned `404` and the page rendered unstyled until a reload.
 Next's built-in skew protection (`deploymentId` routing) needs a version-pinned router; Traefik
 routes by service, not by the `dpl` query, so it is not used here [IO0e].
 
+## Cloudflare Workers Static Assets & Copied-HTML Snapshots
+
+Cloudflare Workers serves `.open-next/assets/*` directly from `ASSETS` without executing Next.js `headers()` in `next.config.ts`. `public/_headers` (copied into `.open-next/assets/_headers`) maintains the matching `Cache-Control` / `CDN-Cache-Control` policies plus `Access-Control-Allow-Origin: *` on `/_next/static/media/*` and `/fonts/*`, keeping overlapping patterns header-key disjoint so Workers Static Assets never comma-joins duplicate headers. In `src/app/layout.tsx`, `buildCopiedHtmlSnapshotScript()` (`src/lib/seo/copied-html-snapshot.ts`) prepends `<base>` and keeps `webpackChunk_N_E` / `TURBOPACK` chunk queues inert when `window.location.protocol` is neither `http:` nor `https:` (e.g., `about:blank` screenshot services), while leaving standard HTTP(S) hydration untouched.
+
 ## Cloudflare Tunnel Connector Peers
 
 When the site is reached through a Cloudflare Tunnel, the last `x-forwarded-for` hop is the

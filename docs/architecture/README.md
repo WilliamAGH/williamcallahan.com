@@ -127,6 +127,7 @@ Example schemas:
 - Publisher challenges are detected by `src/lib/opengraph/validation.ts`; normalization clears failed-capture enrichment while hydration preserves genuinely healthy archives. Blocked bookmarks without retrieved bodies do not display cached article analysis (see `features/bookmarks.md`).
 - Bounded subrequest throttle policy: `document`, `rsc`, `prefetch`, and `image` classes share the `page` profile, while `api` requests use API-specific profiles (`src/lib/utils/request-utils.ts`, `src/lib/middleware/sitewide-rate-limit.ts`).
 - Deterministic throttle/load-shed contracts: document requests return HTML `429/503`; API and framework subrequests return standardized JSON `RATE_LIMITED|SERVICE_UNAVAILABLE` payloads with `Retry-After` + `Cache-Control: no-store` (`src/lib/utils/api-utils.ts`, `src/types/schemas/api.ts`).
+- Copied-HTML screenshot support on Cloudflare Workers: `public/_headers` configures edge static-asset CORS (`Access-Control-Allow-Origin: *` on `/_next/static/media/*` and `/fonts/*`) and cache TTLs because Workers Static Assets bypass `next.config.ts` `headers()`, while `src/lib/seo/copied-html-snapshot.ts` injects a non-HTTP(S)-only `<base>` + inert chunk-queue bootstrap in `src/app/layout.tsx` so `about:blank` renderers keep server HTML without tripping client router `new URL(..., "about:blank")` errors.
 
 ## Core Architectural Patterns
 

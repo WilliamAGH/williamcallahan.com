@@ -39,6 +39,7 @@ import { Providers } from "./providers.client";
 import { Analytics } from "@/components/analytics/analytics.client";
 import { ErrorBoundary } from "@/components/ui/error-boundary.client";
 import { OpenGraphLogo } from "@/components/seo/opengraph-logo";
+import { buildCopiedHtmlSnapshotScript } from "@/lib/seo/copied-html-snapshot";
 import { SvgTransformFixer } from "../components/utils/svg-transform-fixer.client";
 import { cn } from "../lib/utils";
 
@@ -107,9 +108,12 @@ export const metadata: Metadata = {
  * @returns {JSX.Element} The root layout structure
  */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const copiedHtmlSnapshotScript = buildCopiedHtmlSnapshotScript(process.env.NEXT_PUBLIC_SITE_URL);
+
   return (
     <html lang="en" suppressHydrationWarning className={cn("scroll-smooth")}>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: copiedHtmlSnapshotScript }} />
         <meta name="darkreader-lock" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         {/* OpenGraph Logo - not natively supported by Next.js metadata API */}

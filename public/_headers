@@ -1,0 +1,30 @@
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/_next/static/media/*
+  Access-Control-Allow-Origin: *
+
+/images/*
+  Cache-Control: public, max-age=14400
+  CDN-Cache-Control: public, max-age=86400
+
+/fonts/*
+  Cache-Control: public, max-age=14400
+  CDN-Cache-Control: public, max-age=86400
+  Access-Control-Allow-Origin: *
+
+/scripts/*
+  Cache-Control: public, max-age=14400
+  CDN-Cache-Control: public, max-age=86400
+
+/favicon.ico
+  Cache-Control: public, max-age=14400
+  CDN-Cache-Control: public, max-age=86400
+
+/apple-touch-icon.png
+  Cache-Control: public, max-age=14400
+  CDN-Cache-Control: public, max-age=86400
+
+/apple-touch-icon-precomposed.png
+  Cache-Control: public, max-age=14400
+  CDN-Cache-Control: public, max-age=86400
