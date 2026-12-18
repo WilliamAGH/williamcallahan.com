@@ -415,6 +415,7 @@ File/Path Functionality Description
 - [x] **seo/**
   - [x] `bookmark-seo-policy.ts` `bookmark-seo` - Shared graduation thresholds, robots directives, and note-led metadata copy
   - [x] `constants.ts` `seo` - SEO constants
+  - [x] `copied-html-snapshot.ts` `seo` - Canonical `<base>` and inert chunk-queue bootstrap for non-HTTP(S) copied-HTML snapshots (`about:blank`)
   - [x] `dynamic-metadata.ts` `seo` - Dynamic title generation with length limits
   - [x] `index.ts` `seo` - Removed; import SEO utilities from concrete modules
   - [x] `metadata.ts` `seo` - Metadata generation helpers
@@ -770,6 +771,7 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
 
 ## Public Directory
 
+- [x] `_headers` `deployment` - Cloudflare Workers Static Assets cache and CORS header rules (font `Access-Control-Allow-Origin: *` and immutable `/_next/static/*`)
 - [ ] **images/**
   - [x] `*` `image-handling` - Static image assets
 - [ ] **fonts/**
