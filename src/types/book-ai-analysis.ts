@@ -34,8 +34,6 @@ export interface BookAnalysisContext {
   publishedYear: string | null;
   /** Audio narrators if audiobook */
   narrators: string[];
-  /** Existing AI summary from book data */
-  existingSummary: string | null;
   /** User's personal thoughts */
   thoughts: string | null;
 }

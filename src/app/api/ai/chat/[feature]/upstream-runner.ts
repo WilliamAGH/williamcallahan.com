@@ -47,6 +47,9 @@ function buildTurnParams(args: {
 }): UpstreamTurnParams {
   const { config } = args;
   const stripResponseFormat = args.analysisValidationAttempts > 0;
+  const groundedAnalysis =
+    config.feature === "book-analysis" || config.feature === "bookmark-analysis";
+  const streamEvent = args.onStreamEvent;
   return {
     feature: config.feature,
     turnConfig: {
@@ -68,7 +71,13 @@ function buildTurnParams(args: {
     maxTokens: config.modelParams.maxTokens,
     responseFormat: stripResponseFormat ? undefined : config.parsedBody.response_format,
     onStreamEvent:
-      config.forcedToolName || args.toolObservedResultsCount > 0 ? undefined : args.onStreamEvent,
+      config.forcedToolName || args.toolObservedResultsCount > 0 || !streamEvent
+        ? undefined
+        : groundedAnalysis
+          ? (event) => {
+              if (event.event === "message_start") streamEvent(event);
+            }
+          : streamEvent,
   };
 }
 
@@ -103,6 +112,7 @@ function handleAnalysisValidation(params: {
   messageId: string;
   analysisFeature: AnalysisFeatureId;
   outcomeText: string | undefined;
+  bookCategory: string | undefined;
   attemptsSoFar: number;
   fallbackModel: string | undefined;
   activeModel: string;
@@ -117,7 +127,7 @@ function handleAnalysisValidation(params: {
       model: activeModel,
     });
   }
-  const validation = validateAnalysisOutput(analysisFeature, text);
+  const validation = validateAnalysisOutput(analysisFeature, text, params.bookCategory);
   if (!("reason" in validation)) return { action: "done", text: validation.normalizedText };
   const nextAttempt = attemptsSoFar + 1;
   if (nextAttempt < MAX_ANALYSIS_VALIDATION_ATTEMPTS) {
@@ -336,6 +346,7 @@ async function handleContentOutcome(ctx: ContentOutcomeCtx): Promise<ContentOutc
       messageId: ctx.args.messageId,
       analysisFeature: ctx.analysisFeature,
       outcomeText: ctx.result.text,
+      bookCategory: ctx.args.bookCategory,
       attemptsSoFar: ctx.loopState.analysisValidationAttempts,
       fallbackModel: ctx.args.fallbackModel,
       activeModel: ctx.loopState.activeModel,

@@ -3,7 +3,6 @@ import {
   UpstreamRequestQueue,
   type getUpstreamRequestQueue,
 } from "@/lib/ai/openai-compatible/upstream-request-queue";
-import type { buildChatMessages } from "@/lib/ai/openai-compatible/chat-messages";
 import type {
   callOpenAiCompatibleChatCompletions,
   callOpenAiCompatibleResponses,
@@ -27,10 +26,7 @@ import type {
 import type { searchAiAnalysis } from "@/lib/search/searchers/ai-analysis-searcher";
 import type { searchThoughts } from "@/lib/search/searchers/thoughts-search";
 import type { ValidatedRequestContext } from "@/types/features/ai-chat";
-import type {
-  OpenAiCompatibleChatCompletionsResponse,
-  OpenAiCompatibleChatMessage,
-} from "@/types/schemas/ai-openai-compatible";
+import type { OpenAiCompatibleChatCompletionsResponse } from "@/types/schemas/ai-openai-compatible";
 import type { AiChatModelStreamUpdate } from "@/types/schemas/ai-openai-compatible-client";
 
 export const mockCallOpenAiCompatibleChatCompletions = vi
@@ -48,11 +44,6 @@ export const mockCallOpenAiCompatibleResponses = vi
 export const mockStreamOpenAiCompatibleChatCompletions =
   vi.fn<typeof streamOpenAiCompatibleChatCompletions>();
 export const mockStreamOpenAiCompatibleResponses = vi.fn<typeof streamOpenAiCompatibleResponses>();
-const mockBuildChatMessages = vi
-  .fn<typeof buildChatMessages>()
-  .mockReturnValue([
-    { role: "user", content: "search bookmarks" } satisfies OpenAiCompatibleChatMessage,
-  ]);
 export const mockGetUpstreamRequestQueue = vi
   .fn<typeof getUpstreamRequestQueue>()
   .mockImplementation((args) => new UpstreamRequestQueue(args));
@@ -84,11 +75,6 @@ vi.mock("@/lib/ai/openai-compatible/openai-compatible-client", () => ({
   ) => mockStreamOpenAiCompatibleChatCompletions(...args),
   streamOpenAiCompatibleResponses: (...args: Parameters<typeof streamOpenAiCompatibleResponses>) =>
     mockStreamOpenAiCompatibleResponses(...args),
-}));
-
-vi.mock("@/lib/ai/openai-compatible/chat-messages", () => ({
-  buildChatMessages: (...args: Parameters<typeof buildChatMessages>) =>
-    mockBuildChatMessages(...args),
 }));
 
 vi.mock("@/lib/ai/openai-compatible/upstream-request-queue", async (importOriginal) => ({
@@ -246,7 +232,6 @@ export function resetPipelineMocks(): void {
   mockCallOpenAiCompatibleResponses.mockReset();
   mockStreamOpenAiCompatibleChatCompletions.mockReset();
   mockStreamOpenAiCompatibleResponses.mockReset();
-  mockBuildChatMessages.mockClear();
   mockGetUpstreamRequestQueue.mockClear();
 
   mockCallOpenAiCompatibleChatCompletions.mockResolvedValue({

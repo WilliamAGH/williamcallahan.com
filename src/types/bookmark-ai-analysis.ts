@@ -29,8 +29,6 @@ export interface BookmarkAnalysisContext {
   author: string | null;
   /** Content publisher if available */
   publisher: string | null;
-  /** Existing summary from bookmark source */
-  existingSummary: string | null;
   /** User's personal note */
   note: string | null;
   /** Extracted and truncated text content from HTML */

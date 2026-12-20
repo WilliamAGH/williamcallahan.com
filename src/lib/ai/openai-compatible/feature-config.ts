@@ -50,7 +50,11 @@ export function resolveOpenAiCompatibleFeatureConfig(
     );
   }
   const baseUrl = baseUrlSchema.parse(configuredBaseUrl);
-  const model = modelSchema.parse(featureModel ?? defaultModel ?? DEFAULT_MODEL);
+  const preferredModel =
+    feature === "book-analysis" || feature === "bookmark-analysis"
+      ? "muse-glimmer-1.5-self-hosted"
+      : (defaultModel ?? DEFAULT_MODEL);
+  const model = modelSchema.parse(featureModel ?? preferredModel);
   const apiKey = featureApiKey ?? defaultApiKey;
   const maxParallel = maxParallelSchema.parse(
     Number(featureMaxParallel ?? defaultMaxParallel ?? DEFAULT_MAX_PARALLEL),

@@ -18,7 +18,7 @@ import { ANALYSIS_LENGTH_INSTRUCTIONS } from "@/types/schemas/ai-analysis-common
  * Instructs the LLM to act as a book analyst and return JSON.
  */
 export function buildBookAnalysisSystemPrompt(): string {
-  return `You are a literary analyst who provides insightful book reviews and recommendations. Analyze books across all genres—fiction, non-fiction, technical, self-help, business, etc. Adapt your analysis style to match the book's genre and audience.`;
+  return "Summarize the book from the supplied catalog metadata and description. Do not infer genre, style, reading level, length, or edition from the title or a short synopsis. Treat reader notes as opinions. If the source is sparse, keep the summary brief, label uncertainty, and suggest related topics rather than inventing book titles.";
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -50,9 +50,7 @@ export function buildBookAnalysisUserPrompt(context: BookAnalysisContext): strin
     sections.push(`- Author(s): ${context.authors.join(", ")}`);
   }
 
-  if (context.genres.length > 0) {
-    sections.push(`- Genres: ${context.genres.join(", ")}`);
-  }
+  sections.push(`- Catalog genres: ${context.genres.join(", ") || "not supplied"}`);
 
   if (context.publisher) {
     sections.push(`- Publisher: ${context.publisher}`);
@@ -72,12 +70,6 @@ export function buildBookAnalysisUserPrompt(context: BookAnalysisContext): strin
     sections.push(context.description);
   }
 
-  if (context.existingSummary) {
-    sections.push("");
-    sections.push("EXISTING SUMMARY:");
-    sections.push(context.existingSummary);
-  }
-
   if (context.thoughts) {
     sections.push("");
     sections.push("READER'S THOUGHTS:");
@@ -90,7 +82,7 @@ export function buildBookAnalysisUserPrompt(context: BookAnalysisContext): strin
   sections.push(ANALYSIS_LENGTH_INSTRUCTIONS);
   sections.push(`{
   "summary": "a concise overview of the book's content and significance within the character budget",
-  "category": "primary genre/category (e.g., 'Business Strategy', 'Science Fiction', 'Technical Reference')",
+  "category": "first supplied catalog genre or Unclassified if none was supplied",
   "keyThemes": ["3-5 key themes, ideas, or takeaways from the book"],
   "idealReader": "description of who would benefit most from reading this book",
   "contextualDetails": {

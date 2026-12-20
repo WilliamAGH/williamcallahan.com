@@ -25,7 +25,6 @@ export function extractBookAnalysisContext(book: Book): BookAnalysisContext {
     publisher: book.publisher ?? null,
     publishedYear: book.publishedYear ?? null,
     narrators: book.audioNarrators ?? [],
-    existingSummary: book.aiSummary ?? null,
     thoughts: book.thoughts ?? null,
   };
 }

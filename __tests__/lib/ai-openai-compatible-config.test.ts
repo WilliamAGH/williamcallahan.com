@@ -106,6 +106,24 @@ describe("OpenAI-Compatible AI configuration and browser client", () => {
       expect(other.model).toBe("default-model");
     });
 
+    it("uses Glimmer for book and bookmark analysis without changing the shared model", () => {
+      vi.stubEnv("AI_DEFAULT_OPENAI_BASE_URL", "https://llm.example.com/v1");
+      vi.stubEnv("AI_DEFAULT_LLM_MODEL", "default-model");
+      vi.stubEnv("AI_BOOK_ANALYSIS_LLM_MODEL", undefined);
+      vi.stubEnv("AI_BOOKMARK_ANALYSIS_LLM_MODEL", undefined);
+
+      expect(resolveOpenAiCompatibleFeatureConfig("book-analysis").model).toBe(
+        "muse-glimmer-1.5-self-hosted",
+      );
+      expect(resolveOpenAiCompatibleFeatureConfig("bookmark-analysis").model).toBe(
+        "muse-glimmer-1.5-self-hosted",
+      );
+      expect(resolveOpenAiCompatibleFeatureConfig("terminal_chat").model).toBe("default-model");
+
+      vi.stubEnv("AI_BOOK_ANALYSIS_LLM_MODEL", "pinned-book-model");
+      expect(resolveOpenAiCompatibleFeatureConfig("book-analysis").model).toBe("pinned-book-model");
+    });
+
     it("rejects missing upstream configuration instead of using a built-in URL", () => {
       delete process.env.AI_SEARCH_OPENAI_BASE_URL;
       delete process.env.AI_DEFAULT_OPENAI_BASE_URL;

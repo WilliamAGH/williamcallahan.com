@@ -166,6 +166,7 @@ export type UpstreamRunnerConfig = {
   hasToolSupport: boolean;
   forcedToolName: string | undefined;
   latestUserMessage?: string;
+  bookCategory?: string | undefined;
   modelParams: ResolvedModelParams;
   signal: AbortSignal;
 };

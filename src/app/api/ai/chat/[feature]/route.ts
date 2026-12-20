@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { NO_STORE_HEADERS } from "@/lib/utils/api-utils";
 import logger from "@/lib/utils/logger";
 import { aiFeatureIdentifierSchema } from "@/types/schemas/ai-feature";
+import { ANALYSIS_LENGTH_LIMITS, meaningfulStringSchema } from "@/types/schemas/ai-analysis-common";
+import { fetchBookByIdWithFallback } from "@/lib/books/books-data-access.server";
 import { validateRequest, buildRagContextForChat } from "./chat-helpers";
 import { buildChatPipeline } from "./upstream-pipeline";
 import { createSseStreamResponse } from "./sse-stream";
@@ -29,13 +31,42 @@ export async function POST(
   const ctx = validationResult;
 
   try {
-    const ragResult = await buildRagContextForChat(feature, ctx.parsedBody);
+    const analysisTarget = resolveAnalysisPersistTarget(feature, ctx.parsedBody);
+    const [ragResult, catalogEntry] = await Promise.all([
+      buildRagContextForChat(feature, ctx.parsedBody),
+      analysisTarget?.feature === "book-analysis"
+        ? fetchBookByIdWithFallback(analysisTarget.entityId)
+        : undefined,
+    ]);
+    if (catalogEntry?.isFallback) {
+      return NextResponse.json(
+        { error: "Book catalog unavailable" },
+        { status: 503, headers: NO_STORE_HEADERS },
+      );
+    }
+    if (catalogEntry && !catalogEntry.book) {
+      return NextResponse.json(
+        { error: "Book not found" },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
+    const bookCategory = catalogEntry?.book?.genres
+      ?.map((genre) => genre.trim())
+      .find(
+        (genre) =>
+          genre.length <= ANALYSIS_LENGTH_LIMITS.stringField &&
+          meaningfulStringSchema.safeParse(genre).success,
+      );
     // The SSE handler, not the browser connection, decides when the upstream stops:
     // a started analysis outlives its viewer so the finished result is persisted.
     const upstreamAbort = new AbortController();
-    const pipeline = buildChatPipeline({ feature, ctx, ragResult, signal: upstreamAbort.signal });
-
-    const analysisTarget = resolveAnalysisPersistTarget(feature, ctx.parsedBody);
+    const pipeline = buildChatPipeline({
+      feature,
+      ctx,
+      ragResult,
+      signal: upstreamAbort.signal,
+      bookCategory,
+    });
 
     const { response, completion } = createSseStreamResponse({
       request,

@@ -94,7 +94,6 @@ describe("AI Chat Upstream Pipeline Analysis Validation", () => {
           description: null,
           author: null,
           publisher: null,
-          existingSummary: null,
           note: null,
           contentExcerpt: null,
         }),
@@ -127,7 +126,6 @@ describe("AI Chat Upstream Pipeline Analysis Validation", () => {
           publisher: null,
           publishedYear: null,
           narrators: [],
-          existingSummary: null,
           thoughts: null,
         }),
       response: () =>

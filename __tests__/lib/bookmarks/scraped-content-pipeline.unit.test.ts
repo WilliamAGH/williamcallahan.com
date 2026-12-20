@@ -7,6 +7,7 @@ import {
   fetchAllPagesFromApi,
 } from "@/lib/bookmarks/refresh-helpers";
 import { normalizeBookmark, normalizeBookmarks } from "@/lib/bookmarks/normalize";
+import { extractBookmarkAnalysisContext } from "@/lib/bookmarks/analysis/extract-context";
 import { normalizeBookmarkTag } from "@/lib/bookmarks/utils";
 import type { RawApiBookmark } from "@/types/schemas/bookmark";
 
@@ -66,6 +67,25 @@ function createBookmarksApiContext(): BookmarksApiContext {
 }
 
 describe("Scraped content pipeline", () => {
+  it("keeps a summary-only bookmark from becoming source evidence for analysis", () => {
+    const raw = makeRawBookmark("summary-only", null);
+    const normalized = normalizeBookmark(
+      {
+        ...raw,
+        content: { ...raw.content, description: null },
+        summary: "A free ebook available online.",
+      },
+      0,
+    );
+    if (!normalized) throw new Error("expected the bookmark to normalize");
+    expect(normalized.description).toBe("A free ebook available online.");
+    expect(extractBookmarkAnalysisContext(normalized).description).toBeNull();
+    expect(
+      extractBookmarkAnalysisContext({ ...normalized, ogDescription: "A members-only article" })
+        .description,
+    ).toBe("A members-only article");
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();

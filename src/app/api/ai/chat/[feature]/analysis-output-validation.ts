@@ -238,10 +238,15 @@ function normalizeDetailFields(
   root[detailKey] = normalizedDetails;
 }
 
-function normalizeAnalysisPayload(feature: AnalysisFeatureId, value: unknown): unknown {
+function normalizeAnalysisPayload(
+  feature: AnalysisFeatureId,
+  value: unknown,
+  bookCategory: string | undefined,
+): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   const config = ANALYSIS_FIELD_CONFIG[feature];
   const root = { ...(value as { [k: string]: unknown }) };
+  if (feature === "book-analysis") root.category = bookCategory ?? "Unclassified";
 
   normalizeStringFields(root, config.requiredStringFields);
   normalizeAudienceField(root, feature, config.audienceField);
@@ -310,13 +315,14 @@ ${ANALYSIS_LENGTH_INSTRUCTIONS}
 Validation error: ${validationReason}
 Do not include markdown fences, commentary, placeholders, or trailing text.
 Do not use ellipses like "..." or empty strings for required fields.
-Every required string field must contain real, descriptive text with letters or numbers.
+Do not add facts in the repair. If the original source does not support a detail, use null for nullable fields and state uncertainty in the required prose.
 Return a single JSON object and nothing else.`;
 }
 
 export function validateAnalysisOutput(
   feature: AnalysisFeatureId,
   text: string,
+  bookCategory?: string,
 ): { ok: true; normalizedText: string } | { ok: false; reason: string } {
   let parsed: unknown;
   try {
@@ -325,7 +331,7 @@ export function validateAnalysisOutput(
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
 
-  const normalized = normalizeAnalysisPayload(feature, parsed);
+  const normalized = normalizeAnalysisPayload(feature, parsed, bookCategory);
   const suspiciousContentReason = findSuspiciousAnalysisContent(feature, normalized);
   if (suspiciousContentReason) {
     return { ok: false, reason: suspiciousContentReason };
