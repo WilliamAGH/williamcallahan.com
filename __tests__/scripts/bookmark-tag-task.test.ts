@@ -3,6 +3,7 @@ import { APIConnectionError, APIConnectionTimeoutError } from "openai";
 import { runBookmarkTagTask } from "../../scheduler/lib/bookmark-tag-task";
 import {
   isTransientAliasAiError,
+  normalizeAliasMappings,
   persistAliasPlan,
   runAliasPlanWithDeferral,
   withTransientAiRetry,
@@ -20,6 +21,151 @@ it("reports the actual tag child failure without replacing it with an exit code 
 });
 
 describe("bookmark tag alias persistence and transient retry", () => {
+  it("rejects unknown tags and established edges while flattening new aliases", async () => {
+    const tx = async (strings: TemplateStringsArray) =>
+      strings.join("").includes("bookmarks_tags_links")
+        ? [{ source_tag_slug: "existing", target_tag_slug: "root" }]
+        : [
+            { tag_slug: "existing", tag_name: "Existing" },
+            { tag_slug: "root", tag_name: "Root" },
+          ];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const mappings = await normalizeAliasMappings(
+        tx,
+        [
+          { alias: "New", aliasSlug: "new", canonical: "Existing", canonicalSlug: "existing" },
+          { alias: "Existing", aliasSlug: "existing", canonical: "New", canonicalSlug: "new" },
+          { alias: "Root", aliasSlug: "root", canonical: "New", canonicalSlug: "new" },
+          { alias: "New", aliasSlug: "new", canonical: "Invented", canonicalSlug: "invented" },
+        ],
+        new Map([
+          ["new", new Set(["New"])],
+          ["existing", new Set(["Existing"])],
+          ["root", new Set(["Root"])],
+        ]),
+      );
+      expect(mappings).toEqual([
+        { alias: "New", aliasSlug: "new", canonical: "Root", canonicalSlug: "root" },
+      ]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Omitted 3"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("uses observed spellings and rejects invented names with the same slug", async () => {
+    const tx = async () => [];
+    const allowed = new Map([
+      ["cafe", new Set(["Café"])],
+      ["coffee", new Set(["Coffee"])],
+    ]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect(
+        await normalizeAliasMappings(
+          tx,
+          [
+            { alias: "CAFE!", aliasSlug: "cafe", canonical: "coffee", canonicalSlug: "coffee" },
+            { alias: "café", aliasSlug: "cafe", canonical: "coffee", canonicalSlug: "coffee" },
+          ],
+          allowed,
+        ),
+      ).toEqual([
+        { alias: "Café", aliasSlug: "cafe", canonical: "Coffee", canonicalSlug: "coffee" },
+      ]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Omitted 1"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps distinct tags in a shared namespace separate while accepting a true synonym", async () => {
+    const tags = new Map([
+      ["github-repositories", new Set(["GitHub Repositories"])],
+      ["github-projects", new Set(["GitHub Projects"])],
+      ["k8s", new Set(["K8s"])],
+      ["kubernetes", new Set(["Kubernetes"])],
+    ]);
+    const synonym = {
+      alias: "K8s",
+      aliasSlug: "k8s",
+      canonical: "Kubernetes",
+      canonicalSlug: "kubernetes",
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect(
+        await normalizeAliasMappings(
+          async () => [],
+          [
+            {
+              alias: "GitHub Repositories",
+              aliasSlug: "github-repositories",
+              canonical: "GitHub Projects",
+              canonicalSlug: "github-projects",
+            },
+            synonym,
+          ],
+          tags,
+        ),
+      ).toEqual([synonym]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Omitted 1"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("deduplicates equivalent proposals and omits conflicting destinations", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const normalized = await normalizeAliasMappings(
+        async () => [],
+        [
+          { alias: "First", aliasSlug: "first", canonical: "Target", canonicalSlug: "target" },
+          { alias: "FIRST", aliasSlug: "first", canonical: "target", canonicalSlug: "target" },
+          { alias: "Other", aliasSlug: "other", canonical: "Target", canonicalSlug: "target" },
+          { alias: "Other", aliasSlug: "other", canonical: "Third", canonicalSlug: "third" },
+          { alias: "First", aliasSlug: "first", canonical: "Invented", canonicalSlug: "invented" },
+        ],
+        new Map([
+          ["first", new Set(["First"])],
+          ["other", new Set(["Other"])],
+          ["target", new Set(["Target"])],
+          ["third", new Set(["Third"])],
+        ]),
+      );
+      expect(normalized).toEqual([
+        { alias: "First", aliasSlug: "first", canonical: "Target", canonicalSlug: "target" },
+      ]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Omitted 3"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("fails on a corrupt established cycle instead of omitting it", async () => {
+    const tx = async (strings: TemplateStringsArray) =>
+      strings.join("").includes("bookmarks_tags_links")
+        ? [
+            { source_tag_slug: "a", target_tag_slug: "b" },
+            { source_tag_slug: "b", target_tag_slug: "a" },
+          ]
+        : [
+            { tag_slug: "a", tag_name: "A" },
+            { tag_slug: "b", tag_name: "B" },
+          ];
+    await expect(
+      normalizeAliasMappings(
+        tx,
+        [{ alias: "A", aliasSlug: "a", canonical: "B", canonicalSlug: "b" }],
+        new Map([
+          ["a", new Set(["A"])],
+          ["b", new Set(["B"])],
+        ]),
+      ),
+    ).rejects.toThrow("cycle reachable");
+  });
   it("persists tags and alias mappings in 3 set-based UNNEST SQL statements", async () => {
     const queries: Array<{ sql: string; values: unknown[] }> = [];
     const tx = Object.assign(

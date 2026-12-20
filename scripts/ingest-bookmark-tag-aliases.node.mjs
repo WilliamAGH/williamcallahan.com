@@ -18,12 +18,11 @@ const DEFAULT_LIMIT = 1;
 const DEFAULT_RELATED_LIMIT = 8;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const BOOKMARK_SITE_ORIGIN = "https://williamcallahan.com";
-const DEFAULT_MODEL = "qwen3.8-27b-self-hosted";
+const DEFAULT_MODEL = "muse-glimmer-1.5-self-hosted";
 const AI_OUTPUT_SCHEMA = z.object({
   aliasMappings: z
     .array(z.object({ alias: z.string().min(1), canonical: z.string().min(1) }))
-    .max(80)
-    .default([]),
+    .max(80),
 });
 
 function parseArgs(args) {
@@ -117,16 +116,7 @@ function resolveModelConfig() {
     throw new Error(
       "Set AI_BOOKMARK_ANALYSIS_OPENAI_BASE_URL or AI_DEFAULT_OPENAI_BASE_URL to ingest aliases.",
     );
-  const modelRaw =
-    process.env.AI_BOOKMARK_ANALYSIS_LLM_MODEL?.trim() ||
-    process.env.AI_DEFAULT_LLM_MODEL?.trim() ||
-    DEFAULT_MODEL;
-  const model =
-    modelRaw
-      .split(",")
-      .map((part) => part.trim())
-      .find(Boolean) || DEFAULT_MODEL;
-  return { apiKey, baseUrl: buildOpenAiBaseUrl(baseUrl), model };
+  return { apiKey, baseUrl: buildOpenAiBaseUrl(baseUrl), model: DEFAULT_MODEL };
 }
 
 function slugifyTag(value) {
@@ -272,7 +262,9 @@ async function requestAliasPlan(client, modelConfig, seedBookmarkId, bookmarks, 
     const existingAliases = tags
       .map((tag) => {
         const existing = aliasBySlug.get(slugifyTag(tag));
-        return existing ? { alias: tag, canonical: existing.canonicalName } : null;
+        return existing
+          ? { alias: tag, canonical: existing.canonicalName, canonicalSlug: existing.canonicalSlug }
+          : null;
       })
       .filter(Boolean);
     return {
@@ -298,7 +290,7 @@ async function requestAliasPlan(client, modelConfig, seedBookmarkId, bookmarks, 
           },
           {
             role: "user",
-            content: `Seed bookmark ID: ${seedBookmarkId}\nTask:\n1) Propose alias -> canonical tag mappings.\n2) Never map unrelated concepts.\n\nContext JSON:\n${JSON.stringify(context, null, 2)}\n\nReturn JSON: {"aliasMappings":[{"alias":"string","canonical":"string"}]}`,
+            content: `Seed bookmark ID: ${seedBookmarkId}\nTask:\n1) Propose alias -> canonical tag mappings only between exact tags or existing canonical targets shown in the context. Do not invent tags.\n2) Related tags are not aliases. Keep distinct resources within the same product or ecosystem separate. Neither broaden nor narrow an existing term, and do not change an existing alias mapping.\n\nContext JSON:\n${JSON.stringify(context, null, 2)}\n\nReturn JSON: {"aliasMappings":[{"alias":"string","canonical":"string"}]}`,
           },
         ],
       }),
@@ -311,16 +303,16 @@ async function requestAliasPlan(client, modelConfig, seedBookmarkId, bookmarks, 
   if (!rawJson) throw new Error("LLM response did not contain parseable JSON.");
   const parsedPlan = AI_OUTPUT_SCHEMA.parse(rawJson);
 
-  const deduped = new Map();
+  const mappings = [];
   for (const mapping of parsedPlan.aliasMappings) {
     const alias = mapping.alias.trim();
     const canonical = mapping.canonical.trim();
     const aliasSlug = slugifyTag(alias);
     const canonicalSlug = slugifyTag(canonical);
     if (!aliasSlug || !canonicalSlug || aliasSlug === canonicalSlug) continue;
-    deduped.set(aliasSlug, { alias, canonical, aliasSlug, canonicalSlug });
+    mappings.push({ alias, canonical, aliasSlug, canonicalSlug });
   }
-  return [...deduped.values()];
+  return mappings;
 }
 
 function buildCanonicalizedTags(tags, aliasMappingsBySlug) {
@@ -330,39 +322,72 @@ function buildCanonicalizedTags(tags, aliasMappingsBySlug) {
   });
 }
 
-async function applyPlan(sqlClient, seedBookmarkId, bookmarks, aliasMappings, options) {
-  await sqlClient.begin(
+async function applyPlan(
+  sqlClient,
+  seedBookmarkId,
+  bookmarks,
+  contextIds,
+  aliasMappings,
+  aliasBySlug,
+  options,
+) {
+  return sqlClient.begin(
     options.dryRun ? "isolation level repeatable read read only" : "",
     async (tx) => {
       if (!options.dryRun) await lockAliasWriters(tx);
-      const normalizedMappings = await normalizeAliasMappings(tx, aliasMappings);
+      const currentBookmarks = await selectBookmarksByIds(tx, contextIds);
+      const tagMembership = (rows) =>
+        JSON.stringify(
+          rows.map((bookmark) => [
+            bookmark.id,
+            extractTagNames(bookmark.tags).toSorted((a, b) => a.localeCompare(b)),
+          ]),
+        );
+      if (tagMembership(bookmarks) !== tagMembership(currentBookmarks)) {
+        console.warn(
+          `[WARN] [BookmarkTagIngestion] Deferred ${seedBookmarkId}: bookmark tags changed during planning.`,
+        );
+        return false;
+      }
       const tagUniverse = new Map();
+      const allowedTags = new Map();
       for (const bookmark of bookmarks) {
         for (const tagName of extractTagNames(bookmark.tags)) {
           const slug = slugifyTag(tagName);
-          if (slug && !tagUniverse.has(slug)) tagUniverse.set(slug, tagName);
+          if (!slug) continue;
+          if (!tagUniverse.has(slug)) tagUniverse.set(slug, tagName);
+          if (!allowedTags.has(slug)) allowedTags.set(slug, new Set());
+          allowedTags.get(slug).add(tagName);
         }
       }
+      for (const existing of aliasBySlug.values()) {
+        if (!allowedTags.has(existing.canonicalSlug))
+          allowedTags.set(existing.canonicalSlug, new Set());
+        allowedTags.get(existing.canonicalSlug).add(existing.canonicalSlug);
+        if (slugifyTag(existing.canonicalName) === existing.canonicalSlug)
+          allowedTags.get(existing.canonicalSlug).add(existing.canonicalName);
+      }
+      const normalizedMappings = await normalizeAliasMappings(tx, aliasMappings, allowedTags);
       for (const mapping of normalizedMappings) {
         if (!tagUniverse.has(mapping.canonicalSlug))
           tagUniverse.set(mapping.canonicalSlug, mapping.canonical);
         if (!tagUniverse.has(mapping.aliasSlug)) tagUniverse.set(mapping.aliasSlug, mapping.alias);
       }
 
-      const aliasBySlug = new Map(
-        normalizedMappings.map((mapping) => [mapping.aliasSlug, mapping]),
-      );
       if (options.dryRun) {
+        const proposedAliases = new Map(
+          normalizedMappings.map((mapping) => [mapping.aliasSlug, mapping]),
+        );
         console.log(`[BookmarkTagIngestion] ${seedBookmarkId} dry-run preview:`);
         for (const bookmark of bookmarks) {
           const beforeTags = extractTagNames(bookmark.tags);
-          const afterTags = buildCanonicalizedTags(bookmark.tags, aliasBySlug);
+          const afterTags = buildCanonicalizedTags(bookmark.tags, proposedAliases);
           console.log(
             `  - ${bookmark.id}\n${formatBookmarkMetadataBlock(bookmark)}\n    before tags: ${beforeTags.join(", ") || "none"}\n    after tags:  ${afterTags.join(", ") || "none"}`,
           );
         }
         console.log(`  alias mappings: ${normalizedMappings.length}`);
-        return;
+        return true;
       }
 
       await persistAliasPlan(tx, {
@@ -370,6 +395,7 @@ async function applyPlan(sqlClient, seedBookmarkId, bookmarks, aliasMappings, op
         tagUniverse,
         normalizedMappings,
       });
+      return true;
     },
   );
 }
@@ -437,10 +463,19 @@ async function main() {
       });
       if (planResult.deferred) continue;
       const aliasMappings = planResult.aliasMappings;
-      await applyPlan(sqlClient, seedBookmarkId, bookmarks, aliasMappings, options);
+      const applied = await applyPlan(
+        sqlClient,
+        seedBookmarkId,
+        bookmarks,
+        contextIds,
+        aliasMappings,
+        aliasBySlug,
+        options,
+      );
+      if (!applied) continue;
 
       console.log(
-        `[BookmarkTagIngestion] ${seedBookmarkId} completed (dryRun=${options.dryRun}) aliases=${aliasMappings.length}`,
+        `[BookmarkTagIngestion] ${seedBookmarkId} completed (dryRun=${options.dryRun}) proposedAliases=${aliasMappings.length}`,
       );
     }
   } finally {
