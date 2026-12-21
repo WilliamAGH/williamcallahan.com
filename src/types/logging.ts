@@ -4,9 +4,9 @@
  * @module types/logging
  */
 
-export type LogLevel = "debug" | "verbose" | "info" | "warn" | "error" | "silent";
+export type StructuredLogLevel = "debug" | "verbose" | "info" | "warn" | "error" | "silent";
 
-export type EmittedLogLevel = Exclude<LogLevel, "silent">;
+export type EmittedLogLevel = Exclude<StructuredLogLevel, "silent">;
 
 export interface SerializedLogError {
   name: string;

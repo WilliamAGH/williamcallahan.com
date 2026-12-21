@@ -14,13 +14,13 @@ import { getRequestContext } from "./request-context";
 import type {
   EmittedLogLevel,
   LoggerBindings,
-  LogLevel,
   SerializedLogError,
   StructuredLogEntry,
+  StructuredLogLevel,
   StructuredLogger,
 } from "@/types/logging";
 
-const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
+const LOG_LEVEL_WEIGHT: Record<StructuredLogLevel, number> = {
   debug: 10,
   verbose: 20,
   info: 30,
@@ -42,12 +42,12 @@ function isProductionStructuredMode(): boolean {
   return readEnv("NODE_ENV") === "production" || readEnv("LOG_FORMAT") === "json";
 }
 
-function resolveActiveLogLevel(): LogLevel {
+function resolveActiveLogLevel(): StructuredLogLevel {
   if (globalSilent) return "silent";
 
   const configured = readEnv("LOG_LEVEL")?.trim().toLowerCase();
   if (configured && VALID_LOG_LEVELS.has(configured)) {
-    return configured as LogLevel;
+    return configured as StructuredLogLevel;
   }
 
   if (readEnv("DEBUG") === "true") return "debug";
