@@ -24,13 +24,32 @@ export function getPlausibleOrigin(): string | undefined {
 // @see https://clerk.com/docs/security/clerk-csp
 const CLERK_DOMAINS = {
   // Clerk Frontend API and authentication endpoints
-  api: ["https://*.clerk.accounts.dev", "https://*.clerk.com"],
+  api: [
+    "https://*.clerk.accounts.dev",
+    "https://*.clerk.com",
+    "https://clerk.williamcallahan.com",
+    "https://accounts.williamcallahan.com",
+    "https://clerk-telemetry.com",
+    "https://challenges.cloudflare.com",
+  ],
   // Clerk user profile images and assets
   images: ["https://img.clerk.com", "https://images.clerk.dev"],
   // Clerk scripts and styles
-  scripts: ["https://*.clerk.accounts.dev", "https://*.clerk.com"],
+  scripts: [
+    "https://*.clerk.accounts.dev",
+    "https://*.clerk.com",
+    "https://clerk.williamcallahan.com",
+    "https://accounts.williamcallahan.com",
+    "https://challenges.cloudflare.com",
+  ],
   // Clerk modals, sign-in popups, and embedded UI
-  frames: ["https://*.clerk.accounts.dev", "https://*.clerk.com"],
+  frames: [
+    "https://*.clerk.accounts.dev",
+    "https://*.clerk.com",
+    "https://clerk.williamcallahan.com",
+    "https://accounts.williamcallahan.com",
+    "https://challenges.cloudflare.com",
+  ],
 };
 
 export const CSP_DIRECTIVES = {

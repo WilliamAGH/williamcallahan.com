@@ -110,10 +110,12 @@ ENV STATIC_GEN_CONCURRENCY=1
 ARG NEXT_PUBLIC_UMAMI_WEBSITE_ID
 ARG NEXT_PUBLIC_PLAUSIBLE_URL
 ARG NEXT_PUBLIC_SITE_URL
+ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 ARG DEPLOYMENT_ENV
 ENV NEXT_PUBLIC_UMAMI_WEBSITE_ID=$NEXT_PUBLIC_UMAMI_WEBSITE_ID
 ENV NEXT_PUBLIC_PLAUSIBLE_URL=$NEXT_PUBLIC_PLAUSIBLE_URL
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 ENV DEPLOYMENT_ENV=$DEPLOYMENT_ENV
 
 # --- S3 configuration (build-time and runtime) -------------------------------
@@ -176,6 +178,7 @@ RUN --mount=type=cache,id=corepack-${TARGETARCH},target=/root/.cache/node/corepa
     --mount=type=secret,id=S3_SERVER_URL,target=/run/secrets/build/S3_SERVER_URL,required=false \
     --mount=type=secret,id=NEXT_PUBLIC_S3_CDN_URL,target=/run/secrets/build/NEXT_PUBLIC_S3_CDN_URL,required=false \
     --mount=type=secret,id=NEXT_PUBLIC_SITE_URL,target=/run/secrets/build/NEXT_PUBLIC_SITE_URL,required=false \
+    --mount=type=secret,id=NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,target=/run/secrets/build/NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,required=false \
     --mount=type=secret,id=NEXT_PUBLIC_PLAUSIBLE_URL,target=/run/secrets/build/NEXT_PUBLIC_PLAUSIBLE_URL,required=false \
     --mount=type=secret,id=NEXT_PUBLIC_UMAMI_WEBSITE_ID,target=/run/secrets/build/NEXT_PUBLIC_UMAMI_WEBSITE_ID,required=false \
     --mount=type=secret,id=DEPLOYMENT_ENV,target=/run/secrets/build/DEPLOYMENT_ENV,required=false \
@@ -230,6 +233,7 @@ ARG NEXT_PUBLIC_S3_CDN_URL
 ARG DEPLOYMENT_ENV
 ARG NEXT_PUBLIC_UMAMI_WEBSITE_ID
 ARG NEXT_PUBLIC_SITE_URL
+ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 
 # Make sure they are present at runtime (can still be overridden with `docker run -e`)
 # NOTE: S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY should ONLY be injected at runtime
@@ -240,6 +244,7 @@ ENV S3_BUCKET=$S3_BUCKET \
     DEPLOYMENT_ENV=$DEPLOYMENT_ENV \
     NEXT_PUBLIC_UMAMI_WEBSITE_ID=$NEXT_PUBLIC_UMAMI_WEBSITE_ID \
     NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY \
     XDG_CACHE_HOME=/home/nextjs/.cache \
     # Disable Next.js "use cache" in production runtime due to "Connection closed" instability
     USE_NEXTJS_CACHE=false
