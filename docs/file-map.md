@@ -285,6 +285,11 @@ File/Path Functionality Description
     - [x] `extract-context.ts` `books` - Context extraction for book analysis
 - [ ] **cache/**
   - [x] `index.ts` `caching` - Removed; import cache helpers directly
+- [x] **config/next/** `next-js-16-usage` - Modular Next.js configuration helpers split from `next.config.ts`
+  - [x] `image-config.ts` `image-handling` - Image optimizer hosts, CDN/S3 remote patterns, and responsive image sizing
+  - [x] `release-identity.ts` `next-js-16-usage` - Release ID resolution, Turbopack root discovery, and static generation concurrency
+  - [x] `routing-rules.ts` `next-js-16-usage` - Historical URL redirects, production static-asset cache headers, and chunk archive rewrites
+  - [x] `sentry-options.ts` `error-handling` - Sentry build plugin configuration for `next.config.ts`
 - [ ] **context/**
   - [x] `global-window-registry-context.client.tsx` `state-theme-window-providers` - Global context for window management
   - [x] `terminal-window-state-context.client.tsx` `terminal` - Context for terminal window state
