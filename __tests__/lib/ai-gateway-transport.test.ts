@@ -52,10 +52,10 @@ it("does not send other endpoints through the bound service", async () => {
   const privateFetch = vi.fn<(request: Request) => Promise<Response>>();
   useWorker({ AI_GATEWAY_VPC: { fetch: privateFetch } });
   vi.stubGlobal("fetch", ordinaryFetch);
-  expect(await (await fetchInference("https://other.example.test/v1/responses")).text()).toBe(
-    "ordinary",
-  );
-  expect(await (await fetchInference(`${gateway}/api/admin/logs`)).text()).toBe("ordinary");
+  const unrelatedOrigin = await fetchInference("https://other.example.test/v1/responses");
+  const nonInferencePath = await fetchInference(`${gateway}/api/admin/logs`);
+  expect(await unrelatedOrigin.text()).toBe("ordinary");
+  expect(await nonInferencePath.text()).toBe("ordinary");
   expect(privateFetch).not.toHaveBeenCalled();
 });
 
