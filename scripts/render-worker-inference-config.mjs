@@ -19,5 +19,8 @@ if (vpcServices.some((service) => service.binding === "AI_GATEWAY_VPC")) {
   throw new Error("The inference binding must be supplied by deployment configuration only.");
 }
 
-target.vpc_services = [...vpcServices, { binding: "AI_GATEWAY_VPC", service_id: serviceId }];
+target.vpc_services = [
+  ...vpcServices,
+  { binding: "AI_GATEWAY_VPC", service_id: serviceId, remote: true },
+];
 writeFileSync(".wrangler-deploy.json", `${JSON.stringify(config)}\n`, { flag: "wx", mode: 0o600 });

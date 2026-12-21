@@ -96,14 +96,22 @@ describe("Cloudflare header enforcement", () => {
       expect(requireCloudflareHeaders(headers, { route: "/api/ai/token" })?.status).toBe(403);
     });
 
-    it("rejects a context without request metadata", () => {
-      Object.defineProperty(globalThis, contextSymbol, {
-        configurable: true,
-        value: { env: {}, ctx: {} },
-      });
-      const headers = new Headers({ "cf-ray": "1234abcd", "cf-connecting-ip": "203.0.113.5" });
-      expect(validateCloudflareHeaders(headers).reasons).toContain("untrusted_proxy");
-    });
+    it.each([undefined, {}, { colo: "" }])(
+      "rejects a Worker without platform attestation: %s",
+      (cf) => {
+        Object.defineProperty(globalThis, contextSymbol, {
+          configurable: true,
+          value: { cf, env: {}, ctx: {} },
+        });
+        const headers = new Headers({
+          "cf-ray": "1234abcd",
+          "cf-connecting-ip": "203.0.113.5",
+          "x-forwarded-for": "173.245.48.1",
+        });
+        expect(requireCloudflareHeaders(headers, { route: "/api/ai/token" })?.status).toBe(403);
+        expect(getClientIp(headers, { fallback: "anonymous" })).toBe("anonymous");
+      },
+    );
 
     it("does not trust Node with a platform proxy context, env flag, or provider headers", () => {
       vi.stubGlobal("navigator", { userAgent: "Node.js/24" });
