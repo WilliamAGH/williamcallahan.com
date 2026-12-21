@@ -7,6 +7,16 @@ import { deleteFromS3 } from "@/lib/s3/objects";
 import { parsePdfFromBuffer } from "@/lib/books/pdf-parser";
 import { parseEpubFromBuffer } from "@/lib/books/epub-parser";
 
+const mockedAuth = vi.hoisted(() =>
+  vi.fn<() => Promise<{ userId: string | null }>>(() =>
+    Promise.resolve({ userId: "user_test_123" }),
+  ),
+);
+
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: mockedAuth,
+}));
+
 vi.mock("@/lib/s3/binary", () => ({
   writeBinaryS3: vi.fn<typeof writeBinaryS3>(),
 }));
@@ -26,6 +36,49 @@ vi.mock("@/lib/books/epub-parser", () => ({
 describe("Upload API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedAuth.mockResolvedValue({ userId: "user_test_123" });
+  });
+
+  describe("authentication", () => {
+    it("returns 401 when no Clerk user session is present", async () => {
+      mockedAuth.mockResolvedValueOnce({ userId: null });
+      const formData = new FormData();
+      formData.set("fileType", "book-pdf");
+
+      const request = new Request("http://localhost/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const response = await POST(request);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+
+      const data = await response.json();
+      expect(data).toEqual({ success: false, error: "Unauthorized" });
+      expect(writeBinaryS3).not.toHaveBeenCalled();
+    });
+
+    it("returns 401 when Clerk middleware is unavailable", async () => {
+      mockedAuth.mockRejectedValueOnce(
+        new Error("Clerk: auth() was called but Clerk can't detect usage of clerkMiddleware()."),
+      );
+      const formData = new FormData();
+      formData.set("fileType", "book-pdf");
+
+      const request = new Request("http://localhost/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const response = await POST(request);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+
+      const data = await response.json();
+      expect(data).toEqual({ success: false, error: "Unauthorized" });
+      expect(writeBinaryS3).not.toHaveBeenCalled();
+    });
   });
 
   describe("input validation", () => {

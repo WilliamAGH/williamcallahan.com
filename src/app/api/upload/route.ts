@@ -10,6 +10,7 @@
  * 3. Parse content (ePub or PDF) to validate the file and extract basic stats
  */
 
+import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { writeBinaryS3 } from "@/lib/s3/binary";
 import { deleteFromS3 } from "@/lib/s3/objects";
@@ -22,7 +23,7 @@ import {
 import { parseEpubFromBuffer } from "@/lib/books/epub-parser";
 import { parsePdfFromBuffer } from "@/lib/books/pdf-parser";
 import { z } from "zod/v4";
-import { requireCloudflareHeaders } from "@/lib/utils/api-utils";
+import { isMissingClerkMiddlewareError, requireCloudflareHeaders } from "@/lib/utils/api-utils";
 
 // Maximum file size: 100MB
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
@@ -97,6 +98,25 @@ export async function POST(request: Request): Promise<Response> {
   });
   if (cloudflareResponse) {
     return cloudflareResponse;
+  }
+
+  try {
+    const { userId } = await auth();
+    if (!userId) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized" },
+        { status: 401, headers: CORS_HEADERS },
+      );
+    }
+  } catch (error) {
+    if (!isMissingClerkMiddlewareError(error)) {
+      throw error;
+    }
+
+    return NextResponse.json(
+      { success: false, error: "Unauthorized" },
+      { status: 401, headers: CORS_HEADERS },
+    );
   }
 
   const startTime = Date.now();
