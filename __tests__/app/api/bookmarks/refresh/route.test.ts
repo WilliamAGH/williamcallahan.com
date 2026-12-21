@@ -12,7 +12,9 @@ import type { DataFetchManager } from "@/lib/server/data-fetch-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockedAuth = vi.hoisted(() =>
-  vi.fn<() => Promise<{ userId: string | null }>>(() => Promise.resolve({ userId: null })),
+  vi.fn<() => Promise<{ userId: string | null; sessionClaims?: unknown }>>(() =>
+    Promise.resolve({ userId: null }),
+  ),
 );
 const mockedGetBookmarksIndex = vi.hoisted(() => vi.fn<typeof getBookmarksIndex>());
 const mockedIsOperationAllowed = vi.hoisted(() => vi.fn<typeof isOperationAllowed>());
@@ -166,11 +168,26 @@ describe("production refresh relay routes", () => {
     expect(relayFetch).not.toHaveBeenCalled();
   });
 
+  it("returns 403 before relaying when signed in without admin role", async () => {
+    vi.stubEnv("DEPLOYMENT_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "http://localhost:3000");
+    mockedAuth.mockResolvedValueOnce({ userId: "user_viewer", sessionClaims: {} });
+
+    const response = await refreshBookmarksProduction();
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ error: "Forbidden" });
+    expect(relayFetch).not.toHaveBeenCalled();
+  });
+
   it("rejects a 2xx production bookmark refresh error response", async () => {
     vi.stubEnv("DEPLOYMENT_ENV", "development");
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://dev.williamcallahan.com");
     vi.stubEnv("BOOKMARK_REFRESH_SECRET", "bookmark-refresh-secret");
-    mockedAuth.mockResolvedValueOnce({ userId: "user_test" });
+    mockedAuth.mockResolvedValueOnce({
+      userId: "user_test",
+      sessionClaims: { metadata: { role: "admin" } },
+    });
     relayFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({

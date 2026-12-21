@@ -27,8 +27,12 @@ import { standardApiErrorResponseSchema } from "@/types/schemas/api";
 import { connection, NextRequest } from "next/server";
 import type logger from "@/lib/utils/logger";
 
+const ADMIN_AUTH = { userId: "user_test", sessionClaims: { metadata: { role: "admin" } } } as const;
 const mockedAuth = vi.hoisted(() =>
-  vi.fn<(userId?: string | null) => { userId: string | null }>((userId = null) => ({ userId })),
+  vi.fn<() => { userId: string | null; sessionClaims?: unknown }>(() => ({
+    userId: null,
+    sessionClaims: null,
+  })),
 );
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: mockedAuth }));
@@ -47,9 +51,7 @@ vi.mock("@/lib/db/connection", () => ({
 vi.mock("@/lib/cache/invalidation", () => ({
   invalidateAllGitHubCaches: vi.fn<typeof invalidateAllGitHubCaches>(),
 }));
-vi.mock("@/lib/utils", () => ({
-  getMonotonicTime: vi.fn<typeof getMonotonicTime>(),
-}));
+vi.mock("@/lib/utils", () => ({ getMonotonicTime: vi.fn<typeof getMonotonicTime>() }));
 vi.mock("@/lib/utils/logger", () => ({
   default: {
     error: vi.fn<typeof logger.error>(),
@@ -90,6 +92,11 @@ const unavailableGitHubActivity = createUnavailableUserActivityView({ source: "e
 const githubActivityUrl = "http://localhost:3000/api/github-activity";
 const githubActivityRefreshUrl = `${githubActivityUrl}/refresh`;
 const cronRefreshSecret = "github-activity-refresh-secret";
+const devAccess = {
+  allowWrites: false,
+  environment: "development",
+  source: "NEXT_PUBLIC_SITE_URL",
+} satisfies ReturnType<typeof resolveDatabaseAccessMode>;
 const productionAccess = {
   allowWrites: true,
   environment: "production",
@@ -115,11 +122,7 @@ describe("GitHub activity refresh routes", () => {
     mockedInvalidateAllGitHubCaches.mockClear();
     mockedCaptureException.mockClear();
     mockedResolveDatabaseAccessMode.mockReset();
-    mockedResolveDatabaseAccessMode.mockReturnValue({
-      allowWrites: false,
-      environment: "development",
-      source: "NEXT_PUBLIC_SITE_URL",
-    });
+    mockedResolveDatabaseAccessMode.mockReturnValue(devAccess);
     vi.stubEnv("BOOKMARK_CRON_REFRESH_SECRET", cronRefreshSecret);
     vi.stubGlobal("fetch", relayFetch);
   });
@@ -195,23 +198,26 @@ describe("GitHub activity refresh routes", () => {
     mockedAuth.mockRejectedValueOnce(
       new Error("Clerk: auth() was called but Clerk can't detect usage of clerkMiddleware()."),
     );
-
     const response = await refreshGitHubActivityProduction();
-
     expect(response.status).toBe(401);
     expect(relayFetch).not.toHaveBeenCalled();
   });
 
   it("returns 401 before relaying without a Clerk user", async () => {
     const response = await refreshGitHubActivityProduction();
-
     expect(response.status).toBe(401);
+    expect(relayFetch).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 before relaying when signed in without admin role", async () => {
+    mockedAuth.mockReturnValueOnce({ userId: "user_viewer", sessionClaims: {} });
+    const response = await refreshGitHubActivityProduction();
+    expect(response.status).toBe(403);
     expect(relayFetch).not.toHaveBeenCalled();
   });
 
   it("surfaces unexpected Clerk failures", async () => {
     mockedAuth.mockRejectedValueOnce(new Error("Clerk authentication service unavailable"));
-
     await expect(refreshGitHubActivityProduction()).rejects.toThrow(
       "Clerk authentication service unavailable",
     );
@@ -224,16 +230,14 @@ describe("GitHub activity refresh routes", () => {
       environment: "production",
       source: "DEPLOYMENT_ENV",
     });
-
     const response = await refreshGitHubActivityProduction();
-
     expect(response.status).toBe(403);
     expect(relayFetch).not.toHaveBeenCalled();
   });
 
   it("relays an authenticated refresh with the production endpoint header", async () => {
     vi.stubEnv("GITHUB_REFRESH_SECRET", "github-refresh-secret");
-    mockedAuth.mockReturnValueOnce({ userId: "user_test" });
+    mockedAuth.mockReturnValueOnce(ADMIN_AUTH);
     relayFetch.mockResolvedValueOnce(
       Response.json({
         message: "GitHub activity data refresh completed successfully.",
@@ -257,7 +261,7 @@ describe("GitHub activity refresh routes", () => {
 
   it("forwards a canonical retryable production refresh response", async () => {
     vi.stubEnv("GITHUB_REFRESH_SECRET", "github-refresh-secret");
-    mockedAuth.mockReturnValueOnce({ userId: "user_test" });
+    mockedAuth.mockReturnValueOnce(ADMIN_AUTH);
     const frozenNow = new Date("2026-08-05T21:00:00.000Z");
     const retryableResponse = standardApiErrorResponseSchema.parse({
       code: "SERVICE_UNAVAILABLE",
@@ -296,7 +300,7 @@ describe("GitHub activity refresh routes", () => {
 
   it("does not reinterpret an inconsistent upstream 429 as service unavailable", async () => {
     vi.stubEnv("GITHUB_REFRESH_SECRET", "github-refresh-secret");
-    mockedAuth.mockReturnValueOnce({ userId: "user_test" });
+    mockedAuth.mockReturnValueOnce(ADMIN_AUTH);
     const inconsistentResponse = standardApiErrorResponseSchema.parse({
       code: "SERVICE_UNAVAILABLE",
       message: "Upstream response has inconsistent rate-limit semantics.",
@@ -325,7 +329,7 @@ describe("GitHub activity refresh routes", () => {
     ["invalid JSON", new Response("not-json"), "Production returned invalid response format"],
   ])("rejects %s from production", async (_case, productionResponse, message) => {
     vi.stubEnv("GITHUB_REFRESH_SECRET", "github-refresh-secret");
-    mockedAuth.mockReturnValueOnce({ userId: "user_test" });
+    mockedAuth.mockReturnValueOnce(ADMIN_AUTH);
     relayFetch.mockResolvedValueOnce(productionResponse);
 
     const response = await refreshGitHubActivityProduction();
@@ -399,12 +403,7 @@ describe("runGitHubActivityRefresh", () => {
   });
 
   it("reports a read-only deployment as a successful no-op", async () => {
-    mockedResolveDatabaseAccessMode.mockReturnValue({
-      allowWrites: false,
-      environment: "development",
-      source: "NEXT_PUBLIC_SITE_URL",
-    });
-
+    mockedResolveDatabaseAccessMode.mockReturnValue(devAccess);
     await expect(runGitHubActivityRefresh()).resolves.toEqual({
       success: true,
       operation: "github-activity",

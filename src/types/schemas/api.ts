@@ -7,6 +7,14 @@ export const apiErrorResponseSchema = z.object({
 
 export type ApiErrorResponse = z.infer<typeof apiErrorResponseSchema>;
 
+export const clerkAdminSessionClaimsSchema = z.object({
+  metadata: z.object({
+    role: z.literal("admin"),
+  }),
+});
+
+export type ClerkAdminSessionClaims = z.infer<typeof clerkAdminSessionClaimsSchema>;
+
 export const clientErrorSchema = z
   .object({
     message: z.string().optional(),

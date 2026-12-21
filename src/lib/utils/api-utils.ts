@@ -13,7 +13,11 @@ import { timingSafeEqual } from "node:crypto";
 import { getEnvironment } from "@/lib/config/environment";
 import logger from "@/lib/utils/logger";
 import { validateCloudflareHeaders } from "@/lib/utils/request-utils";
-import type { StandardApiErrorCode, StandardApiErrorResponse } from "@/types/schemas/api";
+import {
+  clerkAdminSessionClaimsSchema,
+  type StandardApiErrorCode,
+  type StandardApiErrorResponse,
+} from "@/types/schemas/api";
 
 /**
  * Standard headers to prevent caching in the response.
@@ -29,6 +33,10 @@ const CLERK_MIDDLEWARE_MISSING_MESSAGE =
 
 export function isMissingClerkMiddlewareError(error: unknown): error is Error {
   return error instanceof Error && error.message.startsWith(CLERK_MIDDLEWARE_MISSING_MESSAGE);
+}
+
+export function hasClerkAdminRole(sessionClaims: unknown): boolean {
+  return clerkAdminSessionClaimsSchema.safeParse(sessionClaims).success;
 }
 
 /**

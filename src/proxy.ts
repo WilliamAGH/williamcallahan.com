@@ -20,6 +20,7 @@ import { getEnvironment } from "@/lib/config/environment";
 import { buildCspHeader } from "@/lib/middleware/csp-header";
 import { NextResponse, type NextRequest } from "next/server";
 import { sitewideRateLimitMiddleware } from "@/lib/middleware/sitewide-rate-limit";
+import { hasClerkAdminRole } from "@/lib/utils/api-utils";
 import { getClientIp, shouldApplyHtmlCachePolicy } from "@/lib/utils/request-utils";
 import { emitStructuredEvent } from "@/lib/utils/logger";
 import type { ClerkMiddlewareAuth } from "@clerk/nextjs/server";
@@ -199,7 +200,15 @@ async function createProxy(): Promise<ProxyFunction> {
 
   const clerkHandler = clerkMiddleware(
     async (auth: ClerkMiddlewareAuth, request: NextRequest) => {
-      if (isProtectedRoute(request)) await auth.protect();
+      if (isProtectedRoute(request)) {
+        const { sessionClaims } = await auth.protect();
+        if (!hasClerkAdminRole(sessionClaims)) {
+          const forbiddenResponse = NextResponse.json({ error: "Forbidden" }, { status: 403 });
+          setSecurityHeaders(forbiddenResponse);
+          forbiddenResponse.headers.set("Cache-Control", NO_CACHE_VALUE);
+          return forbiddenResponse;
+        }
+      }
       return proxyHandler(request);
     },
     { signInUrl: "/sign-in" },

@@ -16,7 +16,11 @@ import { ingestEpubBuffer } from "@/lib/books/epub-ingestion";
 import { parseEpubFromBuffer } from "@/lib/books/epub-parser";
 import { writeBinaryS3 } from "@/lib/s3/binary";
 import { deleteFromS3 } from "@/lib/s3/objects";
-import { isMissingClerkMiddlewareError, requireCloudflareHeaders } from "@/lib/utils/api-utils";
+import {
+  hasClerkAdminRole,
+  isMissingClerkMiddlewareError,
+  requireCloudflareHeaders,
+} from "@/lib/utils/api-utils";
 import logger from "@/lib/utils/logger";
 import {
   UPLOAD_DESTINATION_CONFIGS,
@@ -111,11 +115,17 @@ export async function POST(request: Request): Promise<Response> {
   if (cloudflareResponse) return cloudflareResponse;
 
   try {
-    const { userId } = await auth();
+    const { userId, sessionClaims } = await auth();
     if (!userId) {
       return NextResponse.json(
         { success: false, error: "Sign in required to upload files" },
         { status: 401 },
+      );
+    }
+    if (!hasClerkAdminRole(sessionClaims)) {
+      return NextResponse.json(
+        { success: false, error: "Admin access required to upload files" },
+        { status: 403 },
       );
     }
   } catch (error) {
