@@ -434,44 +434,20 @@ function prepareExternalizedWorkerHandler(projectRoot) {
   }
   const openNextWorkerPath = path.resolve(projectRoot, ".open-next/worker.js");
   const innerWorkerPath = path.resolve(projectRoot, ".open-next/opennext-worker.js");
+  const placementSrcPath = path.resolve(projectRoot, "src/lib/worker-placement.mjs");
+  const placementDestPath = path.resolve(projectRoot, ".open-next/worker-placement.mjs");
   if (existsSync(openNextWorkerPath) && !existsSync(innerWorkerPath)) {
     const existingEntry = readFileSync(openNextWorkerPath, "utf8");
-    if (!existingEntry.includes("x-wc-origin-placed")) {
+    if (!existingEntry.includes("routeWithOriginPlacement")) {
       writeFileSync(innerWorkerPath, existingEntry, "utf8");
+      copyFileSync(placementSrcPath, placementDestPath);
       const wrapperSource = [
         'import inner from "./opennext-worker.js";',
+        'import { routeWithOriginPlacement } from "./worker-placement.mjs";',
         'export * from "./opennext-worker.js";',
-        'const MARKER = "x-wc-origin-placed";',
-        "const RETRYABLE = new Set([502, 503, 504]);",
-        "function eligible(req) {",
-        '  if (req.method !== "GET" && req.method !== "HEAD") return false;',
-        '  if (req.headers.get(MARKER) === "1") return false;',
-        '  if (req.headers.get("upgrade")?.toLowerCase() === "websocket") return false;',
-        "  const p = new URL(req.url).pathname;",
-        '  return p !== "/api/health" && !p.startsWith("/_next/static/");',
-        "}",
         "export default {",
-        "  async fetch(request, env, ctx) {",
-        "    if (env?.HOME_WORKER !== undefined || !env?.ORIGIN_LINK || !eligible(request)) {",
-        "      return inner.fetch(request, env, ctx);",
-        "    }",
-        "    const headers = new Headers(request.headers);",
-        '    headers.set(MARKER, "1");',
-        "    const ctrl = new AbortController();",
-        "    const timer = setTimeout(() => ctrl.abort(), 1500);",
-        "    try {",
-        '      const res = await env.ORIGIN_LINK.fetch(new Request(request.url, { method: request.method, headers, redirect: "manual", signal: ctrl.signal }));',
-        "      if (!RETRYABLE.has(res.status)) {",
-        "        const outHeaders = new Headers(res.headers);",
-        '        outHeaders.set("x-wc-placement", "home");',
-        "        return new Response(res.body, { status: res.status, statusText: res.statusText, headers: outHeaders });",
-        "      }",
-        "      await res.body?.cancel().catch(() => {});",
-        "    } catch {} finally { clearTimeout(timer); }",
-        "    const fb = await inner.fetch(request, env, ctx);",
-        "    const fbHeaders = new Headers(fb.headers);",
-        '    fbHeaders.set("x-wc-placement", "cloudflare");',
-        "    return new Response(fb.body, { status: fb.status, statusText: fb.statusText, headers: fbHeaders });",
+        "  fetch(request, env, ctx) {",
+        "    return routeWithOriginPlacement(request, env, ctx, inner);",
         "  },",
         "};",
         "",

@@ -1,31 +1,26 @@
 /**
  * Home-first placement wrapper for the williamcallahan.com Cloudflare Worker.
  *
- * Kept self-contained because this repository's CI does not carry private `@aventurevc/*`
- * registry credentials. Mirrors the OriginLink failover contract:
- * - Self-hosted `workerd` copies set `HOME_WORKER=1` and never dial `ORIGIN_LINK`.
- * - Eligible `GET`/`HEAD` requests try `ORIGIN_LINK` first under a strict timeout and
- *   automatically fall back to Worker-local execution on 502/503/504, timeout, or error.
+ * Self-hosted `workerd` copies never bind `ORIGIN_LINK`, so `!env?.ORIGIN_LINK` is the
+ * sole placement guard. Eligible `GET`/`HEAD` requests try `ORIGIN_LINK` first under a
+ * strict timeout and fall back to Worker-local execution on 502/503/504, timeout, or error.
  */
-
-export interface OriginLinkBinding {
-  fetch(request: Request): Promise<Response>;
-}
-
-export interface PlacementEnv {
-  readonly ORIGIN_LINK?: OriginLinkBinding;
-  readonly HOME_WORKER?: string;
-}
-
-export interface WorkerHandler<E extends PlacementEnv, C> {
-  fetch(request: Request, env: E, ctx: C): Promise<Response>;
-}
 
 export const PLACEMENT_MARKER_HEADER = "x-wc-origin-placed";
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 1_500;
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
-export function isEligibleForOriginPlacement(request: Request): boolean {
+/**
+ * @typedef {{ fetch(request: Request): Promise<Response> }} OriginLinkBinding
+ * @typedef {{ readonly ORIGIN_LINK?: OriginLinkBinding }} PlacementEnv
+ * @typedef {{ fetch(request: Request, env: any, ctx: any): Promise<Response> }} WorkerHandler
+ */
+
+/**
+ * @param {Request} request
+ * @returns {boolean}
+ */
+export function isEligibleForOriginPlacement(request) {
   if (request.method !== "GET" && request.method !== "HEAD") return false;
   if (request.headers.get(PLACEMENT_MARKER_HEADER) === "1") return false;
   if (request.headers.get("upgrade")?.toLowerCase() === "websocket") return false;
@@ -35,14 +30,22 @@ export function isEligibleForOriginPlacement(request: Request): boolean {
   return true;
 }
 
-export async function routeWithOriginPlacement<E extends PlacementEnv, C>(
-  request: Request,
-  env: E,
-  ctx: C,
-  localHandler: WorkerHandler<E, C>,
-  timeoutMs: number = DEFAULT_ATTEMPT_TIMEOUT_MS,
-): Promise<Response> {
-  if (env.HOME_WORKER !== undefined || !env.ORIGIN_LINK || !isEligibleForOriginPlacement(request)) {
+/**
+ * @param {Request} request
+ * @param {PlacementEnv | undefined} env
+ * @param {unknown} ctx
+ * @param {WorkerHandler} localHandler
+ * @param {number} [timeoutMs]
+ * @returns {Promise<Response>}
+ */
+export async function routeWithOriginPlacement(
+  request,
+  env,
+  ctx,
+  localHandler,
+  timeoutMs = DEFAULT_ATTEMPT_TIMEOUT_MS,
+) {
+  if (!env?.ORIGIN_LINK || !isEligibleForOriginPlacement(request)) {
     return localHandler.fetch(request, env, ctx);
   }
 
