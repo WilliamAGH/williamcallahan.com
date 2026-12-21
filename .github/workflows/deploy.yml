@@ -91,9 +91,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 62c54d01e68bf03f2001c399a75fd631
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://local:local@127.0.0.1:5432/local
           WRANGLER_ENV: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+          AI_GATEWAY_VPC_SERVICE_ID: ${{ secrets.AI_GATEWAY_VPC_SERVICE_ID }}
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Missing CF_API_TOKEN from Infisical}"
-          ./node_modules/.bin/opennextjs-cloudflare deploy --env "${WRANGLER_ENV}" -- --keep-vars
+          node scripts/render-worker-inference-config.mjs
+          trap 'rm -f -- .wrangler-deploy.json' EXIT
+          ./node_modules/.bin/opennextjs-cloudflare deploy --config .wrangler-deploy.json --env "${WRANGLER_ENV}" -- --keep-vars
 
       - name: Load Cloudflare Access probe identity
         if: github.ref_name != 'main'

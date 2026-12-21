@@ -148,6 +148,7 @@ describe("OpenAI-compatible client request policy", () => {
         apiKey: "test-key",
         baseURL: "https://example.com/v1",
         defaultHeaders: gatewayClientHostHeaders(),
+        fetch: expect.any(Function),
       },
     ]);
     expect(mockCreate).toHaveBeenCalledWith(

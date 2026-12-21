@@ -131,6 +131,12 @@ routes by service, not by the `dpl` query, so it is not used here [IO0e].
 
 Cloudflare Workers serves `.open-next/assets/*` directly from `ASSETS` without executing Next.js `headers()` in `next.config.ts`. `public/_headers` (copied into `.open-next/assets/_headers`) maintains the matching `Cache-Control` / `CDN-Cache-Control` policies plus `Access-Control-Allow-Origin: *` on `/_next/static/media/*` and `/fonts/*`, keeping overlapping patterns header-key disjoint so Workers Static Assets never comma-joins duplicate headers. In `src/app/layout.tsx`, `buildCopiedHtmlSnapshotScript()` (`src/lib/seo/copied-html-snapshot.ts`) prepends `<base>` and keeps `webpackChunk_N_E` / `TURBOPACK` chunk queues inert when `window.location.protocol` is neither `http:` nor `https:` (e.g., `about:blank` screenshot services), while leaving standard HTTP(S) hydration untouched.
 
+## Worker AI gateway connection
+
+The web release renders its private inference binding from `AI_GATEWAY_VPC_SERVICE_ID`, the masked release setting for the existing gateway service. This is a service identifier, not an API key. The Worker continues to authenticate itself with its existing gateway credential. Local and scheduler callers keep their normal connection; the public gateway allowlist is unchanged.
+
+To verify a Worker release, exercise both book and bookmark analysis with source text and no entity ID, so the result is not saved. Check the served revision, the model named by the stream, and the final validated JSON.
+
 ## Cloudflare Tunnel Connector Peers
 
 When the site is reached through a Cloudflare Tunnel, the last `x-forwarded-for` hop is the

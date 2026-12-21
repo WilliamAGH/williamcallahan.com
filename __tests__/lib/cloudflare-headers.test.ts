@@ -52,6 +52,66 @@ describe("Cloudflare header enforcement", () => {
     expect(validation.isValid).toBe(true);
     expect(validation.reasons).toEqual([]);
   });
+  describe("native Cloudflare requests", () => {
+    const contextSymbol = Symbol.for("__cloudflare-context__");
+    let previousContext: PropertyDescriptor | undefined;
+
+    beforeEach(() => {
+      previousContext = Object.getOwnPropertyDescriptor(globalThis, contextSymbol);
+      Object.defineProperty(globalThis, contextSymbol, {
+        configurable: true,
+        value: { cf: { colo: "SFO" }, env: {}, ctx: {} },
+      });
+      vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("API_BASE_URL", "https://williamcallahan.com");
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      if (previousContext) Object.defineProperty(globalThis, contextSymbol, previousContext);
+      else if (!Reflect.deleteProperty(globalThis, contextSymbol)) {
+        throw new Error("Could not remove Cloudflare test context");
+      }
+    });
+
+    it("accepts provider headers without a proxy hop", () => {
+      const headers = new Headers({
+        "cf-ray": "1234abcd-SFO",
+        "cf-connecting-ip": "203.0.113.5",
+        "x-forwarded-for": "192.0.2.1",
+      });
+      expect(requireCloudflareHeaders(headers, { route: "/api/ai/token" })).toBeNull();
+      expect(getClientIp(headers)).toBe("203.0.113.5");
+    });
+
+    it.each([
+      [{ "cf-connecting-ip": "203.0.113.5" }, "missing_cf_ray"],
+      [{ "cf-ray": "not a ray", "cf-connecting-ip": "203.0.113.5" }, "invalid_cf_ray"],
+      [{ "cf-ray": "1234abcd", "true-client-ip": "203.0.113.5" }, "missing_cf_ip"],
+      [{ "cf-ray": "1234abcd", "cf-connecting-ip": "not-an-ip" }, "invalid_cf_ip"],
+    ])("rejects invalid provider headers: %s", (input, reason) => {
+      const headers = new Headers(input);
+      expect(validateCloudflareHeaders(headers).reasons).toContain(reason);
+      expect(requireCloudflareHeaders(headers, { route: "/api/ai/token" })?.status).toBe(403);
+    });
+
+    it("rejects a context without request metadata", () => {
+      Object.defineProperty(globalThis, contextSymbol, {
+        configurable: true,
+        value: { env: {}, ctx: {} },
+      });
+      const headers = new Headers({ "cf-ray": "1234abcd", "cf-connecting-ip": "203.0.113.5" });
+      expect(validateCloudflareHeaders(headers).reasons).toContain("untrusted_proxy");
+    });
+
+    it("does not trust Node with a platform proxy context, env flag, or provider headers", () => {
+      vi.stubGlobal("navigator", { userAgent: "Node.js/24" });
+      vi.stubEnv("CLOUDFLARE_WORKER", "1");
+      const headers = new Headers({ "cf-ray": "1234abcd", "cf-connecting-ip": "203.0.113.5" });
+      expect(requireCloudflareHeaders(headers, { route: "/api/ai/token" })?.status).toBe(403);
+    });
+  });
   describe("tunnel connector peers", () => {
     const CF = { "cf-ray": "1234abcd", "cf-connecting-ip": "203.0.113.5" };
     const make = (xff: string, extra: Record<string, string> = CF) =>

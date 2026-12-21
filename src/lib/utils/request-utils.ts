@@ -8,6 +8,7 @@
  */
 
 import { BlockList, isIPv4, isIPv6 } from "node:net";
+import { readCloudflareContext } from "@/lib/utils/cloudflare-runtime";
 import type { CloudflareHeaderValidation } from "@/types/http";
 import type { ProxyRequestClass } from "@/types/middleware";
 
@@ -130,6 +131,11 @@ function getCloudflareClientIp(headers: Headers): string | undefined {
  * const ip = getClientIp(request.headers, { fallback: "anonymous" });
  */
 export function getClientIp(headers: Headers, options: { fallback?: string } = {}): string {
+  if (isNativeCloudflareRequest()) {
+    return (
+      getValidIp(headers.get("cf-connecting-ip") ?? undefined) ?? options.fallback ?? "unknown"
+    );
+  }
   const peerIp = getProxyPeerIp(headers);
   if (!peerIp) return options.fallback ?? "unknown";
   if (!isCloudflareIp(peerIp) && !isTunnelConnectorPeer(peerIp)) return peerIp;
@@ -141,14 +147,28 @@ function normalizeHeaderValue(value: string | null): string | undefined {
   return trimmed || undefined;
 }
 
+function isNativeCloudflareRequest(): boolean {
+  if (typeof navigator === "undefined" || navigator.userAgent !== "Cloudflare-Workers")
+    return false;
+  const cloudflare = readCloudflareContext();
+  return (
+    cloudflare.available &&
+    typeof cloudflare.context.cf === "object" &&
+    cloudflare.context.cf !== null
+  );
+}
+
 export function validateCloudflareHeaders(headers: Headers): CloudflareHeaderValidation {
+  const nativeCloudflare = isNativeCloudflareRequest();
   const host = normalizeHeaderValue(headers.get("host"));
   const cfRay = normalizeHeaderValue(headers.get(CLOUDFLARE_REQUIRED_HEADERS[0]));
   const cfConnectingIp = normalizeHeaderValue(headers.get(CLOUDFLARE_IP_HEADERS[0]));
   const trueClientIp = normalizeHeaderValue(headers.get(CLOUDFLARE_IP_HEADERS[1]));
   const forwardedProto = normalizeHeaderValue(headers.get("x-forwarded-proto"));
   const peerIp = getProxyPeerIp(headers);
-  const candidateIp = (cfConnectingIp ?? trueClientIp)?.split(",")[0]?.trim();
+  const candidateIp = nativeCloudflare
+    ? cfConnectingIp
+    : (cfConnectingIp ?? trueClientIp)?.split(",")[0]?.trim();
 
   const reasons: string[] = [];
 
@@ -156,7 +176,14 @@ export function validateCloudflareHeaders(headers: Headers): CloudflareHeaderVal
     reasons.push("missing_cf_ray");
   }
 
-  if (!peerIp || !(isCloudflareIp(peerIp) || isTunnelConnectorPeer(peerIp))) {
+  if (nativeCloudflare && cfRay && !/^[a-f\d]+(?:-[a-z]{3})?$/i.test(cfRay)) {
+    reasons.push("invalid_cf_ray");
+  }
+
+  if (
+    !nativeCloudflare &&
+    (!peerIp || !(isCloudflareIp(peerIp) || isTunnelConnectorPeer(peerIp)))
+  ) {
     reasons.push("untrusted_proxy");
   }
 

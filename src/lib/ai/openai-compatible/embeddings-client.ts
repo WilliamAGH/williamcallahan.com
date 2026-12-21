@@ -4,6 +4,7 @@ import {
 } from "@/types/schemas/ai-openai-compatible";
 import { buildOpenAiApiBaseUrl } from "@/lib/ai/openai-compatible/feature-config";
 import { gatewayClientHostHeaders } from "@/lib/ai/openai-compatible/gateway-client-host.mjs";
+import { fetchInference } from "./gateway-transport";
 import { retryWithThrow } from "@/lib/utils/retry";
 import type {
   EndpointCompatibleEmbeddingConfig,
@@ -225,7 +226,7 @@ export async function embedTextsWithEndpointCompatibleModel(args: {
     const requestSignal = args.signal
       ? AbortSignal.any([args.signal, timeoutSignal])
       : timeoutSignal;
-    const response = await fetch(`${apiBaseUrl}/embeddings`, {
+    const response = await fetchInference(`${apiBaseUrl}/embeddings`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
