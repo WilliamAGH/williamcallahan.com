@@ -93,15 +93,15 @@ describe("scheduler advisory lock", () => {
     expect(harness.endSpy).toHaveBeenCalledWith({ timeout: 5 });
   });
 
-  it("skips run and closes client when lock query fails", async () => {
+  it("fails open and closes client when lock query fails", async () => {
     const harness = createMockSql(false, true);
-    const task = vi.fn<() => Promise<void>>(async () => {});
+    const task = vi.fn<() => Promise<string>>(async () => "fallback");
     const result = await withSchedulerAdvisoryLock("Logos", task, {
       databaseUrl: "postgres://example/db",
       createClient: () => harness.client,
     });
-    expect(result).toEqual({ ran: false, locked: false });
-    expect(task).not.toHaveBeenCalled();
+    expect(result).toEqual({ ran: true, locked: false, value: "fallback" });
+    expect(task).toHaveBeenCalledTimes(1);
     expect(harness.endSpy).toHaveBeenCalledWith({ timeout: 5 });
   });
 });

@@ -12,7 +12,7 @@ import type { Sql } from "postgres";
 import logger from "@/lib/utils/logger";
 
 export const SCHEDULER_ADVISORY_LOCK_CLASS_ID = 0x5743_5343;
-const ADVISORY_LOCK_CONNECT_TIMEOUT_SECONDS = 5;
+const ADVISORY_LOCK_CONNECT_TIMEOUT_SECONDS = 3;
 const ADVISORY_LOCK_END_TIMEOUT_SECONDS = 5;
 
 export interface AdvisoryLockResult<T> {
@@ -88,14 +88,15 @@ export async function withSchedulerAdvisoryLock<T>(
       return { ran: false, locked: false };
     }
   } catch (error: unknown) {
-    logger.error(
-      `[Scheduler] [${jobName}] Failed to acquire advisory lock; skipping run:`,
+    console.warn(
+      `[Scheduler] [${jobName}] Failed to acquire advisory lock; running without lock:`,
       error instanceof Error ? error.message : String(error),
     );
     if (sqlClient) {
       await closeAdvisoryLockClient(jobName, sqlClient);
     }
-    return { ran: false, locked: false };
+    const value = await task();
+    return { ran: true, locked: false, value };
   }
 
   try {
