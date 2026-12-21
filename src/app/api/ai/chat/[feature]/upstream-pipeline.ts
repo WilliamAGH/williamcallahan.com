@@ -82,13 +82,17 @@ export function buildChatPipeline(params: {
   ctx: ValidatedRequestContext;
   ragResult: { augmentedPrompt: string | undefined; status: RagContextStatus };
   signal: AbortSignal;
+  bookCategory?: string | undefined;
 }): ChatPipeline {
-  const { feature, ctx, ragResult, signal } = params;
+  const { feature, ctx, ragResult, signal, bookCategory } = params;
 
+  const groundedAnalysis = feature === "book-analysis" || feature === "bookmark-analysis";
   const messages = buildChatMessages({
     featureSystemPrompt: resolveFeatureSystemPrompt(feature, ragResult.augmentedPrompt),
-    system: ctx.parsedBody.system,
-    messages: ctx.parsedBody.messages,
+    system: groundedAnalysis ? undefined : ctx.parsedBody.system,
+    messages: groundedAnalysis
+      ? ctx.parsedBody.messages?.filter((message) => message.role !== "system")
+      : ctx.parsedBody.messages,
     userText: ctx.parsedBody.userText,
   });
 
@@ -127,6 +131,7 @@ export function buildChatPipeline(params: {
     hasToolSupport,
     forcedToolName,
     latestUserMessage,
+    bookCategory,
     modelParams,
     signal,
   });

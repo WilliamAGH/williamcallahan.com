@@ -7,8 +7,15 @@
  * and accessibility support.
  */
 
+import { useEffect, useRef } from "react";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { SelectionView } from "@/components/ui/terminal/selection-view.client";
+import { TerminalSearchHint } from "@/components/ui/terminal/terminal-search-hint";
+import {
+  GlobalWindowRegistryProvider,
+  useSafeWindowRegistry,
+} from "@/lib/context/global-window-registry-context.client";
+import { TERMINAL_WINDOW_ID } from "@/types/ui/window";
 import type { SelectionEntry } from "@/types/terminal";
 import type { SelectionViewProps } from "@/types/ui/terminal";
 
@@ -272,5 +279,56 @@ describe("SelectionView Component", () => {
 
     // But no options
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("handles navigation keys from the scroll container without synthetic KeyboardEvent dispatch", () => {
+    function ScrollContainerHarness() {
+      const scrollContainerRef = useRef<HTMLDivElement>(null);
+      return (
+        <div ref={scrollContainerRef} tabIndex={-1} data-testid="terminal-scroll">
+          <SelectionView
+            items={mockItems}
+            onSelectAction={mockHandlers.onSelectAction}
+            onExitAction={mockHandlers.onExitAction}
+            scrollContainerRef={scrollContainerRef}
+          />
+        </div>
+      );
+    }
+
+    render(<ScrollContainerHarness />);
+    const scrollContainer = screen.getByTestId("terminal-scroll");
+    const options = within(screen.getByRole("list", { name: "Search results" })).getAllByRole(
+      "button",
+    );
+
+    scrollContainer.focus();
+    act(() => {
+      fireEvent.keyDown(scrollContainer, { key: "ArrowDown" });
+    });
+
+    expect(options[1]).toHaveAttribute("aria-current", "true");
+    expect(document.activeElement).toBe(
+      screen.getByRole("toolbar", { name: "Terminal search results" }),
+    );
+  });
+
+  it("activates the registered terminal focus handler when TerminalSearchHint is clicked", () => {
+    const focusHandler = vi.fn<() => void>();
+
+    function HintHarness() {
+      const { registerWindowFocus } = useSafeWindowRegistry();
+      useEffect(() => registerWindowFocus(TERMINAL_WINDOW_ID, focusHandler), [registerWindowFocus]);
+      return <TerminalSearchHint context="bookmarks" />;
+    }
+
+    render(
+      <GlobalWindowRegistryProvider>
+        <HintHarness />
+      </GlobalWindowRegistryProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Activate search for bookmarks" }));
+    expect(focusHandler).toHaveBeenCalledTimes(1);
   });
 });

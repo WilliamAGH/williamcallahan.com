@@ -37,11 +37,6 @@
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 222.2 84% 4.9%;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
     --radius: 0.5rem;
   }
 
@@ -65,11 +60,6 @@
     --border: 217.2 32.6% 17.5%;
     --input: 217.2 32.6% 17.5%;
     --ring: 212.7 26.8% 83.9%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
   }
 
   * {
@@ -213,20 +203,20 @@ html {
   left: 0;
   width: 100%;
   height: 100%;
+  opacity: 0.75;
+  animation: glitch var(--glitch-duration) infinite;
 }
 
 .animate-glitch::before {
-  animation: glitch 500ms infinite;
+  --glitch-duration: 500ms;
   clip-path: polygon(0 0, 100% 0, 100% 35%, 0 35%);
   transform: translate(-0.04em, -0.04em);
-  opacity: 0.75;
 }
 
 .animate-glitch::after {
-  animation: glitch 375ms infinite;
+  --glitch-duration: 375ms;
   clip-path: polygon(0 65%, 100% 65%, 100% 100%, 0 100%);
   transform: translate(0.04em, 0.04em);
-  opacity: 0.75;
 }
 
 /* --- Project Card Entrance Animation --- */
@@ -278,6 +268,11 @@ html {
     word-wrap: break-word;
   }
 
+  /* Ensure tweet embeds use parent spacing only */
+  .blog-content blockquote.twitter-tweet {
+    margin: 0;
+  }
+
   /* Positioning is handled by components */
   /* Hiding secondary elements is handled here via body classes */
 
@@ -314,6 +309,9 @@ html {
     overflow-wrap: break-word; /* Ensure wrapping for all prose elements */
   }
 
+  /* !important policy: permitted only for overriding third-party styles
+     (here @tailwindcss/typography .prose width utilities on MDX figures). */
+  /* stylelint-disable declaration-no-important */
   /* MDX figure percentage width modifiers (5% increments). */
   .mdx-figure-w-0 {
     width: 0% !important;
@@ -485,6 +483,7 @@ html {
     width: 100vw !important;
     max-width: 100%;
   }
+  /* stylelint-enable declaration-no-important */
 }
 
 /* The following fix is no longer needed with our simplified approach */

@@ -18,8 +18,8 @@ type PassThroughMiddleware = (_request: unknown) => { status: number };
 type RouteMatcher = (request: RequestLike) => boolean;
 
 interface MockServerAuth {
-  userId: null;
-  sessionId: null;
+  userId: string | null;
+  sessionId: string | null;
   sessionClaims: null;
   getToken: Mock<() => Promise<string | null>>;
   protect: Mock<() => void>;

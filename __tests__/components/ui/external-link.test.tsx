@@ -36,4 +36,18 @@ describe("ExternalLink", () => {
     expect(container.querySelector("a")).not.toBeInTheDocument();
     expect(container.querySelector("span")).toHaveTextContent("Unavailable destination");
   });
+
+  it("passes explicit titles verbatim and omits synthetic default titles", () => {
+    const { container: withTitle } = render(
+      <ExternalLink href="https://example.com" title="Example Documentation">
+        Docs
+      </ExternalLink>,
+    );
+    expect(withTitle.querySelector("a")).toHaveAttribute("title", "Example Documentation");
+
+    const { container: withoutTitle } = render(
+      <ExternalLink href="https://example.com">Docs</ExternalLink>,
+    );
+    expect(withoutTitle.querySelector("a")).not.toHaveAttribute("title");
+  });
 });

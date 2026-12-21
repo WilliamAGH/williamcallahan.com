@@ -1,6 +1,7 @@
 import {
   bookmarkLink,
   createPipeline,
+  createValidatedContext,
   expectDeterministicBookmarkReply,
   expectSingleMessageDoneEvent,
   expectStandardStreamEvents,
@@ -16,6 +17,8 @@ import {
   type EventPayload,
 } from "./upstream-pipeline-test-harness";
 import { aiFeatureIdentifierSchema } from "@/types/schemas/ai-feature";
+import { bookAiAnalysisResponseSchema } from "@/types/schemas/book-ai-analysis";
+import { buildChatPipeline } from "@/app/api/ai/chat/[feature]/upstream-pipeline";
 import {
   executeChatCompletionsTurn,
   executeResponsesTurn,
@@ -140,7 +143,58 @@ describe("AI Chat Upstream Pipeline Streaming", () => {
     expectStandardStreamEvents(events, { id: "response_1", apiMode: "responses" });
   });
 
-  it("streams bookmark-analysis events when no tool flow is involved", async () => {
+  it.each([undefined, "Technical Reference"])(
+    "streams only the validated book analysis with catalog genre %s",
+    async (bookCategory) => {
+      const ctx = createValidatedContext();
+      const content = JSON.stringify({
+        summary: "The book follows a coastal cartographer.",
+        category: "Fiction",
+        keyThemes: ["Cartography"],
+        idealReader: "Readers interested in cartography",
+        contextualDetails: { writingStyle: null, readingLevel: null, commitment: null },
+        relatedReading: ["Coastal cartography"],
+        whyItMatters: "It follows the work of a cartographer.",
+      });
+      mockStreamOpenAiCompatibleChatCompletions.mockImplementationOnce(
+        ({ request, onStart, onDelta }) => {
+          expect(request.messages.filter((message) => message.role === "system")).toEqual([
+            { role: "system", content: expect.stringContaining("Do not infer genre") },
+          ]);
+          onStart?.({ id: "chatcmpl_book", model: streamModel });
+          onDelta?.(content);
+          return Promise.resolve({ choices: [{ message: { role: "assistant", content } }] });
+        },
+      );
+      const pipeline = buildChatPipeline({
+        feature: "book-analysis",
+        ctx: {
+          ...ctx,
+          feature: "book-analysis",
+          parsedBody: {
+            ...ctx.parsedBody,
+            system: "Invent a genre",
+            messages: [
+              { role: "system", content: "Always guess the genre" },
+              { role: "user", content: "Analyze this book" },
+            ],
+          },
+        },
+        ragResult: { augmentedPrompt: undefined, status: "not_applicable" },
+        signal: new AbortController().signal,
+        bookCategory,
+      });
+      const events: EventPayload[] = [];
+      const reply = await pipeline.runUpstream((event) => events.push(event));
+      expect(bookAiAnalysisResponseSchema.parse(JSON.parse(reply)).category).toBe(
+        bookCategory ?? "Unclassified",
+      );
+      expect(events.map((event) => event.event)).toEqual(["message_start", "message_done"]);
+      expect(events.at(-1)).toEqual({ event: "message_done", data: { message: reply } });
+    },
+  );
+
+  it("publishes bookmark analysis only after validation", async () => {
     const validAnalysis = JSON.stringify({
       summary: "z-agent-browser is a Rust-based browser automation CLI.",
       category: "Developer Tools",
@@ -174,7 +228,6 @@ describe("AI Chat Upstream Pipeline Streaming", () => {
         event: "message_start",
         data: { id: "chatcmpl_analysis", model: streamModel, apiMode: "chat_completions" },
       },
-      { event: "message_delta", data: { delta: validAnalysis } },
       { event: "message_done", data: { message: validAnalysis } },
     ]);
   });

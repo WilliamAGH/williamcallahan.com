@@ -68,6 +68,7 @@ redoc-demo.html
 
 # Task worktrees (inside-repo checkouts, never committed)
 .worktrees/
+/.wrangler-deploy.json
 
 # S3 reset audits directory
 .s3-reset-audits/

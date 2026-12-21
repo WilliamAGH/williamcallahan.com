@@ -18,7 +18,7 @@ import { ANALYSIS_LENGTH_INSTRUCTIONS } from "@/types/schemas/ai-analysis-common
  * Instructs the LLM to act as a bookmark analyst and return JSON.
  */
 export function buildBookmarkAnalysisSystemPrompt(): string {
-  return `You analyze bookmarked content and extract structured insights. Bookmarks can be about any topic: software, cooking, art, finance, travel, music, science, etc. Adapt your analysis to fit the content's domain.`;
+  return "Describe the bookmark from its supplied metadata, description, and excerpt. A URL or title alone does not establish the format, access terms, license, or author. Use null when a contextual detail is not stated. If only the title is available, describe what it suggests and say the content was not supplied. Suggest related topics rather than inventing links or named resources.";
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -59,10 +59,6 @@ export function buildBookmarkAnalysisUserPrompt(context: BookmarkAnalysisContext
     sections.push(`- Publisher: ${context.publisher}`);
   }
 
-  if (context.existingSummary) {
-    sections.push(`- Existing Summary: ${context.existingSummary}`);
-  }
-
   if (context.note) {
     sections.push(`- User Note: ${context.note}`);
   }
@@ -84,8 +80,8 @@ export function buildBookmarkAnalysisUserPrompt(context: BookmarkAnalysisContext
   "highlights": ["3-5 key points, notable aspects, or main takeaways"],
   "contextualDetails": {
     "primaryDomain": "main subject area (e.g., 'Machine Learning', 'Italian Cuisine', 'Jazz Music') or null if not applicable",
-    "format": "content format (e.g., 'interactive tool', 'long-form article', 'video tutorial', 'podcast') or null",
-    "accessMethod": "how to access (e.g., 'free online', 'open source', 'subscription required') or null"
+    "format": "format explicitly stated in the supplied description or excerpt, or null",
+    "accessMethod": "access terms explicitly stated in the supplied description or excerpt, or null"
   },
   "relatedResources": ["related topics, tools, or references (concise keywords or titles only, no sentences)"],
   "targetAudience": "who would find this valuable (e.g., 'Developers', 'Home Cooks') - use descriptive text, avoid symbols"

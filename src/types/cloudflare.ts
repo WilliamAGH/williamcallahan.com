@@ -7,6 +7,7 @@ export interface HyperdriveBinding {
 declare global {
   interface CloudflareEnv {
     HYPERDRIVE?: HyperdriveBinding;
+    AI_GATEWAY_VPC?: { fetch(request: Request): Promise<Response> };
     CLOUDFLARE_WORKER?: string;
     DEPLOYMENT_ENV?: string;
     NEXT_PUBLIC_SITE_URL?: string;

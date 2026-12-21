@@ -39,8 +39,14 @@ const cycleRepairSchema = z.array(
   }),
 );
 
+// A shared namespace is not equivalence: repositories and projects are distinct GitHub tags.
+function areSiblingLabels(left, right) {
+  const separator = left.indexOf("-");
+  return left !== right && separator > 0 && right.startsWith(left.slice(0, separator + 1));
+}
+
 /** Called after acquiring the taxonomy writer lock, or in a read-only preview transaction. */
-export async function normalizeAliasMappings(tx, mappings) {
+export async function normalizeAliasMappings(tx, mappings, allowedTags) {
   if (mappings.length === 0) return [];
   const edges = aliasEdgesSchema.parse(
     await tx`
@@ -49,30 +55,80 @@ export async function normalizeAliasMappings(tx, mappings) {
   );
   const tags = tagNamesSchema.parse(await tx`SELECT tag_slug, tag_name FROM bookmarks_tags`);
   const targets = new Map(edges.map((edge) => [edge.source_tag_slug, edge.target_tag_slug]));
+  const reservedTargets = new Set(targets.values());
   const names = new Map(tags.map((tag) => [tag.tag_slug, tag.tag_name]));
+  const resolve = (source) => {
+    const visited = new Set();
+    let terminal = source;
+    while (targets.has(terminal)) {
+      if (visited.has(terminal))
+        throw new Error(`Alias plan rejected: cycle reachable from ${source} at ${terminal}.`);
+      visited.add(terminal);
+      terminal = targets.get(terminal);
+    }
+    if (!names.has(terminal)) throw new Error(`Alias target has no tag identity: ${terminal}`);
+    return terminal;
+  };
+  let rejected = 0;
+  const accepted = [];
   for (const mapping of mappings) {
-    targets.set(mapping.aliasSlug, mapping.canonicalSlug);
+    if (targets.has(mapping.aliasSlug) || reservedTargets.has(mapping.aliasSlug)) {
+      resolve(mapping.aliasSlug);
+      rejected += 1;
+      continue;
+    }
+    const alias = [...(allowedTags.get(mapping.aliasSlug) ?? [])].find(
+      (name) => name.toLowerCase() === mapping.alias.trim().toLowerCase(),
+    );
+    const canonical = [...(allowedTags.get(mapping.canonicalSlug) ?? [])].find(
+      (name) => name.toLowerCase() === mapping.canonical.trim().toLowerCase(),
+    );
+    if (!alias || !canonical || areSiblingLabels(mapping.aliasSlug, mapping.canonicalSlug)) {
+      rejected += 1;
+      continue;
+    }
+    if (targets.has(mapping.canonicalSlug)) resolve(mapping.canonicalSlug);
+    accepted.push({ ...mapping, alias, canonical });
+  }
+  const proposalsBySource = new Map();
+  for (const mapping of accepted) {
+    if (!proposalsBySource.has(mapping.aliasSlug)) proposalsBySource.set(mapping.aliasSlug, []);
+    proposalsBySource.get(mapping.aliasSlug).push(mapping);
+  }
+  const uniqueMappings = [];
+  for (const proposals of proposalsBySource.values()) {
+    if (new Set(proposals.map((mapping) => mapping.canonicalSlug)).size > 1) {
+      rejected += proposals.length;
+      continue;
+    }
+    uniqueMappings.push(proposals[0]);
+  }
+  for (const mapping of uniqueMappings) {
     if (!names.has(mapping.canonicalSlug)) names.set(mapping.canonicalSlug, mapping.canonical);
   }
+  for (const mapping of uniqueMappings) targets.set(mapping.aliasSlug, mapping.canonicalSlug);
   // Evaluate the entire proposal together: two individually safe edges can form a cycle.
-  return mappings.map((mapping) => {
-    const visited = new Set([mapping.aliasSlug]);
-    let terminal = mapping.canonicalSlug;
-    while (true) {
-      if (visited.has(terminal)) {
-        throw new Error(
-          `Alias plan rejected: cycle reachable from ${mapping.aliasSlug} at ${terminal}. Correct the proposal; use scoped repair only for existing cycles.`,
-        );
+  const normalized = uniqueMappings
+    .map((mapping) => {
+      const terminal = resolve(mapping.aliasSlug);
+      const canonical = names.get(terminal);
+      const observed = allowedTags.get(terminal);
+      if (!observed || areSiblingLabels(mapping.aliasSlug, terminal)) {
+        rejected += 1;
+        return null;
       }
-      visited.add(terminal);
-      const next = targets.get(terminal);
-      if (!next) break;
-      terminal = next;
-    }
-    const canonical = names.get(terminal);
-    if (!canonical) throw new Error(`Alias target has no tag identity: ${terminal}`);
-    return { ...mapping, canonicalSlug: terminal, canonical };
-  });
+      const observedCanonical =
+        terminal === mapping.canonicalSlug
+          ? mapping.canonical
+          : ([...observed].find((name) => name === canonical) ?? [...observed][0]);
+      return { ...mapping, canonicalSlug: terminal, canonical: observedCanonical };
+    })
+    .filter(Boolean);
+  if (rejected)
+    console.warn(
+      `[WARN] [BookmarkTagIngestion] Omitted ${rejected} unsafe or established alias mappings.`,
+    );
+  return normalized;
 }
 
 export async function lockAliasWriters(tx) {
@@ -94,8 +150,7 @@ export async function persistAliasPlan(tx, { now, tagUniverse, normalizedMapping
       INSERT INTO bookmarks_tags (tag_slug, tag_name, tag_status, created_at, updated_at)
       SELECT slug, name, 'primary', ${now}, ${now}
       FROM UNNEST(${tx.array(primarySlugs)}::text[], ${tx.array(primaryNames)}::text[]) AS t(slug, name)
-      ON CONFLICT (tag_slug) DO UPDATE
-      SET tag_status = 'primary', updated_at = EXCLUDED.updated_at
+      ON CONFLICT (tag_slug) DO NOTHING
     `;
   }
 

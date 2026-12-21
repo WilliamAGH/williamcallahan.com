@@ -41,11 +41,14 @@ const NOOP_WINDOW_REGISTRY: GlobalWindowRegistryContextType = {
   closeWindow: () => {},
   restoreWindow: () => {},
   getWindowState: () => undefined,
+  registerWindowFocus: () => () => {},
+  focusWindow: () => {},
 };
 
 // Define the provider component
 export const GlobalWindowRegistryProvider = ({ children }: GlobalWindowRegistryProviderProps) => {
   const [windows, setWindows] = useState<Record<string, WindowInstance>>({});
+  const focusHandlersRef = useRef<Map<string, () => void>>(new Map());
 
   const registerWindow = useCallback(
     (id: string, icon: LucideIcon, title: string, initialState: WindowStateValue = "normal") => {
@@ -106,6 +109,27 @@ export const GlobalWindowRegistryProvider = ({ children }: GlobalWindowRegistryP
     [windows],
   );
 
+  const registerWindowFocus = useCallback((id: string, focusHandler: () => void) => {
+    focusHandlersRef.current.set(id, focusHandler);
+    return () => {
+      if (focusHandlersRef.current.get(id) === focusHandler) {
+        focusHandlersRef.current.delete(id);
+      }
+    };
+  }, []);
+
+  const focusWindow = useCallback(
+    (id: string) => {
+      const handler = focusHandlersRef.current.get(id);
+      if (handler) {
+        handler();
+        return;
+      }
+      restoreWindow(id);
+    },
+    [restoreWindow],
+  );
+
   // Memoize context value
   const value = useMemo(
     () => ({
@@ -118,6 +142,8 @@ export const GlobalWindowRegistryProvider = ({ children }: GlobalWindowRegistryP
       closeWindow,
       restoreWindow,
       getWindowState,
+      registerWindowFocus,
+      focusWindow,
     }),
     [
       windows,
@@ -129,6 +155,8 @@ export const GlobalWindowRegistryProvider = ({ children }: GlobalWindowRegistryP
       closeWindow,
       restoreWindow,
       getWindowState,
+      registerWindowFocus,
+      focusWindow,
     ],
   );
 
@@ -178,6 +206,7 @@ export const useRegisteredWindowState = (
     closeWindow,
     restoreWindow,
     setWindowState,
+    registerWindowFocus,
   } = useSafeWindowRegistry();
 
   useEffect(() => {
@@ -199,6 +228,7 @@ export const useRegisteredWindowState = (
       close: () => closeWindow(id),
       restore: () => restoreWindow(id),
       setState: (state: WindowStateValue) => setWindowState(id, state),
+      registerFocus: (focusHandler: () => void) => registerWindowFocus(id, focusHandler),
       isRegistered: Boolean(windowInfo),
     }),
     [
@@ -210,6 +240,7 @@ export const useRegisteredWindowState = (
       closeWindow,
       restoreWindow,
       setWindowState,
+      registerWindowFocus,
     ],
   );
 };

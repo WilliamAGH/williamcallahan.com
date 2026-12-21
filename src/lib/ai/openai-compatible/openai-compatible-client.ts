@@ -30,6 +30,7 @@ import {
 } from "@/types/schemas/ai-openai-compatible";
 import { buildOpenAiApiBaseUrl } from "@/lib/ai/openai-compatible/feature-config";
 import { gatewayClientHostHeaders } from "@/lib/ai/openai-compatible/gateway-client-host.mjs";
+import { fetchInference } from "./gateway-transport";
 import {
   toChatRequest,
   toRequestOptions,
@@ -62,6 +63,7 @@ function resolveClient(args: { baseUrl: string; apiKey?: string }): OpenAIClient
     apiKey,
     baseURL: apiBaseUrl,
     defaultHeaders: gatewayClientHostHeaders(),
+    fetch: fetchInference,
   });
 
   clientByConfig.set(clientKey, client);

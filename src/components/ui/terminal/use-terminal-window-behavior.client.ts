@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { TerminalWindowBehaviorParams } from "@/types/ui/terminal";
 
 /**
@@ -15,9 +15,25 @@ export function useTerminalWindowBehavior({
   maximizeWindow,
   restoreWindow,
   focusInput,
+  registerFocus,
 }: TerminalWindowBehaviorParams): void {
-  // Track pending focus request from Cmd/Ctrl+K when the terminal was closed/minimized
+  // Track pending focus request from Cmd/Ctrl+K or search hint activation when closed/minimized
   const pendingFocusRef = useRef(false);
+
+  const activateTerminal = useCallback(() => {
+    // If terminal is closed or minimized, restore it first
+    if (windowState === "closed" || windowState === "minimized") {
+      // Mark that we need to focus once the terminal is restored
+      pendingFocusRef.current = true;
+      restoreWindow();
+    } else {
+      // Terminal is already visible, focus immediately
+      focusInput();
+      inputRef.current?.focus();
+    }
+  }, [windowState, focusInput, inputRef, restoreWindow]);
+
+  useEffect(() => registerFocus?.(activateTerminal), [registerFocus, activateTerminal]);
 
   // Scroll to the bottom on mount so the latest output is visible.
   useEffect(() => {
@@ -115,16 +131,7 @@ export function useTerminalWindowBehavior({
       const isCmdOrCtrl = event.metaKey || event.ctrlKey;
       if (isCmdOrCtrl && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        // If terminal is closed or minimized, restore it first
-        if (windowState === "closed" || windowState === "minimized") {
-          // Mark that we need to focus once the terminal is restored
-          pendingFocusRef.current = true;
-          restoreWindow();
-        } else {
-          // Terminal is already visible, focus immediately
-          focusInput();
-          inputRef.current?.focus();
-        }
+        activateTerminal();
       }
     };
 
@@ -133,7 +140,7 @@ export function useTerminalWindowBehavior({
     return () => {
       document.removeEventListener("keydown", handleGlobalKeyDown);
     };
-  }, [windowState, focusInput, inputRef, restoreWindow]);
+  }, [activateTerminal]);
 
   // Effect to handle pending focus after terminal is restored from closed/minimized state
   useEffect(() => {

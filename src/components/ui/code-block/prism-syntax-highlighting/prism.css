@@ -147,13 +147,3 @@ pre[class*="language-"] ::selection {
 .language-javascript .token.keyword {
   color: #60a5fa; /* blue-400 for TS/JS keywords */
 }
-
-/* Ensure proper contrast for inline code in light mode */
-.light code[class*="language-"] {
-  /* Inline code gets slightly different colors for light backgrounds */
-}
-
-/* Ensure proper contrast for inline code in dark mode */
-.dark code[class*="language-"] {
-  /* Block code already has good contrast on dark backgrounds */
-}

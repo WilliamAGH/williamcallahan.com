@@ -74,7 +74,7 @@ export type UploadCompleteRequest = z.infer<typeof UploadCompleteRequestSchema>;
  */
 export const UploadCompleteResponseSchema = z.object({
   success: z.boolean(),
-  vectorIndexStatus: z.enum(["disabled", "skipped"]).optional(),
+  vectorIndexStatus: z.enum(["indexed", "cached", "disabled", "skipped"]).optional(),
   processingTimeMs: z.number().optional(),
   error: z.string().optional(),
 });

@@ -15,7 +15,7 @@ import type { BookAnalysisContext } from "@/types/book-ai-analysis";
  * @param book - The book to extract context from
  * @returns Normalized context object for prompt building
  */
-export function extractBookAnalysisContext(book: Book): BookAnalysisContext {
+export function extractBookAnalysisContext(book: Book, excerpts?: string[]): BookAnalysisContext {
   return {
     title: book.title,
     subtitle: book.subtitle ?? null,
@@ -25,7 +25,7 @@ export function extractBookAnalysisContext(book: Book): BookAnalysisContext {
     publisher: book.publisher ?? null,
     publishedYear: book.publishedYear ?? null,
     narrators: book.audioNarrators ?? [],
-    existingSummary: book.aiSummary ?? null,
     thoughts: book.thoughts ?? null,
+    ...(excerpts && excerpts.length > 0 ? { excerpts } : {}),
   };
 }

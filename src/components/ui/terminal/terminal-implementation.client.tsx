@@ -9,6 +9,7 @@
 
 // Import the new generalized context hook
 import { useRegisteredWindowState } from "@/lib/context/global-window-registry-context.client";
+import { TERMINAL_WINDOW_ID } from "@/types/ui/window";
 import { cn } from "@/lib/utils";
 import { TerminalSquare } from "lucide-react"; // Import specific icon
 import { useRef } from "react";
@@ -22,9 +23,6 @@ import { useTerminal } from "./use-terminal.client";
 import { useTerminalInteractionGuards } from "./use-terminal-interaction-guards.client";
 import { useTerminalWindowBehavior } from "./use-terminal-window-behavior.client";
 import { AiChatHeader, AiChatInput, AiChatEmptyState } from "./ai-chat-tui.client";
-
-// Define a unique ID for this instance of a window-like component
-const TERMINAL_WINDOW_ID = "main-terminal";
 
 export function Terminal() {
   // Ref for the scrollable content area
@@ -45,6 +43,7 @@ export function Terminal() {
     minimize: minimizeWindow,
     maximize: maximizeWindow,
     restore: restoreWindow, // Used by ⌘K shortcut to restore closed/minimized terminal
+    registerFocus,
   } = useRegisteredWindowState(TERMINAL_WINDOW_ID, TerminalSquare, "Restore Terminal", "normal");
 
   // Local terminal interaction logic (input, selection, etc.)
@@ -80,6 +79,7 @@ export function Terminal() {
     maximizeWindow,
     restoreWindow,
     focusInput,
+    registerFocus,
   });
   useTerminalInteractionGuards({
     scrollContainerRef,

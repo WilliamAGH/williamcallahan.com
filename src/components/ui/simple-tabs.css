@@ -1,15 +1,12 @@
-/* Simple CSS-based tabs for MDX content */
+/* Dynamic data-attribute tabs for MDX content (supports any number of tabs) */
 
 /* Hide all tab panels by default */
 .mdx-tab-panel {
   display: none;
 }
 
-/* Show the active tab panel */
-.mdx-tab-group[data-active-tab="pnpm"] .mdx-tab-panel[data-tab="pnpm"],
-.mdx-tab-group[data-active-tab="bun"] .mdx-tab-panel[data-tab="bun"],
-.mdx-tab-group[data-active-tab="yarn"] .mdx-tab-panel[data-tab="yarn"],
-.mdx-tab-group[data-active-tab="npm"] .mdx-tab-panel[data-tab="npm"] {
+/* Show whichever tab panel is currently active via data-active */
+.mdx-tab-panel[data-active="true"] {
   display: block;
 }
 

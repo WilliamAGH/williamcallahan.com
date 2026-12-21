@@ -8,6 +8,7 @@
  */
 
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { SignIn } from "@clerk/nextjs";
 import { redirect } from "next/navigation";
 
@@ -30,16 +31,26 @@ export default function SignInPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background">
-      <SignIn
-        appearance={{
-          elements: {
-            rootBox: "mx-auto",
-            card: "shadow-lg",
-          },
-        }}
-        routing="path"
-        path="/sign-in"
-      />
+      <Suspense
+        fallback={
+          <div
+            className="h-[420px] w-full max-w-[400px] rounded-[12px] bg-gray-100 dark:bg-gray-900 animate-pulse"
+            aria-hidden="true"
+          />
+        }
+      >
+        <SignIn
+          appearance={{
+            elements: {
+              rootBox: "mx-auto",
+              card: "shadow-lg",
+            },
+          }}
+          fallbackRedirectUrl="/admin"
+          routing="path"
+          path="/sign-in"
+        />
+      </Suspense>
     </main>
   );
 }

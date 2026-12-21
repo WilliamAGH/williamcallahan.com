@@ -100,11 +100,11 @@ DEPLOYMENT_ENV=production NODE_ENV=production node scripts/backfill-bookmark-emb
 
 ### Tag Alias Canonicalization Ingestion
 
-- `scripts/ingest-bookmark-tag-aliases.node.mjs` runs tag alias canonicalization from bookmark tag context plus embedding-nearest related bookmarks.
+- `scripts/ingest-bookmark-tag-aliases.node.mjs` asks `muse-glimmer-1.5-self-hosted` to propose equivalent tags using the seed bookmark and its embedding-nearest neighbors. The job does not inherit the model used for interactive bookmark analysis.
 - Each run can process one seed bookmark (plus up to 8 similar bookmarks by default), ask the LLM for alias-to-canonical tag mappings, and write results to `bookmarks_tags` + `bookmarks_tags_links`.
 - Alias tags are stored in `bookmarks_tags` (`tag_status='alias'`) and mapped to canonical primary tags through `bookmarks_tags_links`.
 - Runtime taxonomy reads and the CLI share terminal/cycle-safe SQL in `src/lib/db/bookmark-tag-aliases.mjs`. Existing cycles resolve deterministically by primary status, member count, creation time, then slug; tag identities and bookmark member links are retained.
-- `scripts/lib/bookmark-tag-alias-plan.mjs` validates the whole proposed alias graph together, rejects reachable cycles, and flattens proposed mappings to terminal targets. Writes serialize with refresh through the bookmarks/taxonomy table locks.
+- The planner rejects proposed cycles and only applies mappings between tags from the supplied context and their established targets. It keeps distinct labels with the same namespace separate and does not change existing aliases or redirect their canonical tags. Preview and ingest use the same planner; writes serialize with refresh through the bookmarks/taxonomy table locks.
 - Incremental mode: `node scripts/ingest-bookmark-tag-aliases.node.mjs --limit=1`
 - Retrofit mode: `node scripts/ingest-bookmark-tag-aliases.node.mjs --retrofit --limit=1`
 - One-bookmark test run: `node scripts/ingest-bookmark-tag-aliases.node.mjs --bookmark-id=<bookmark-id>`

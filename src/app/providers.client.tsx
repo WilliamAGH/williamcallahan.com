@@ -8,6 +8,7 @@
 
 "use client";
 
+import { Suspense } from "react";
 import { ClerkProvider, useClerk } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
 import { ThemeProvider, useTheme } from "@/components/ui/theme/theme-provider.client";
@@ -33,18 +34,20 @@ function ThemedClerkProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <ClerkProvider
-      appearance={{
-        theme: isDark ? dark : undefined,
-        variables: {
-          colorPrimary: isDark ? "#60a5fa" : "#2563eb",
-          colorBackground: isDark ? "#1a1b26" : "#ffffff",
-          colorForeground: isDark ? "#e5e7eb" : "#1f2937",
-        },
-      }}
-    >
-      <ConfiguredClerkSafeProvider>{children}</ConfiguredClerkSafeProvider>
-    </ClerkProvider>
+    <Suspense fallback={<ClerkSafeProvider value={noOpClerk}>{children}</ClerkSafeProvider>}>
+      <ClerkProvider
+        appearance={{
+          theme: isDark ? dark : undefined,
+          variables: {
+            colorPrimary: isDark ? "#60a5fa" : "#2563eb",
+            colorBackground: isDark ? "#1a1b26" : "#ffffff",
+            colorForeground: isDark ? "#e5e7eb" : "#1f2937",
+          },
+        }}
+      >
+        <ConfiguredClerkSafeProvider>{children}</ConfiguredClerkSafeProvider>
+      </ClerkProvider>
+    </Suspense>
   );
 }
 

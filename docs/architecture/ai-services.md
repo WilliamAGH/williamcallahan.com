@@ -64,6 +64,7 @@ This system is designed to support multiple AI-backed site features where each f
     - `message_start` with `{ id, model, apiMode }`
     - `message_delta` with `{ delta }`
     - `message_done` with `{ message }`
+  - Book and bookmark analysis send the validated result as `message_done` without exposing draft deltas.
   - The existing terminal contract remains stable:
     - queue lifecycle: `queued`, `queue`, `started`
     - queue payloads do not expose internal upstream topology keys
@@ -85,7 +86,8 @@ For a route param `feature`, the server resolves configuration with this precede
    - `AI_DEFAULT_OPENAI_API_KEY` (optional for config resolution; required before upstream calls when no feature key is set)
    - `AI_DEFAULT_MAX_PARALLEL` (optional; default: 1)
 3. Built-in non-secret defaults:
-   - `model = qwen3.8-27b-self-hosted`
+   - Book and bookmark analysis use `muse-glimmer-1.5-self-hosted` unless their own `AI_<FEATURE>_LLM_MODEL` is set. They do not inherit `AI_DEFAULT_LLM_MODEL`.
+   - Other features fall back to `qwen3.8-27b-self-hosted`.
    - `maxParallel = 1`
    - no API key
 
@@ -93,6 +95,8 @@ Set a feature-specific URL or `AI_DEFAULT_OPENAI_BASE_URL` before calling the ga
 (for example, `https://llm.example.com`). There is no built-in upstream URL.
 
 `<FEATURE>` is normalized server-side as: uppercase, non-alphanumerics replaced with `_`.
+
+Book analysis uses the first usable catalog genre or `Unclassified`; the model does not set that field. Book and bookmark prompts use the source description and metadata rather than a previous generated summary. Bookmark format and access terms are nullable when the source does not state them.
 
 ### Endpoint-Compatible Embeddings
 

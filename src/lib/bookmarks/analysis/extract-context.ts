@@ -71,11 +71,11 @@ export function extractBookmarkAnalysisContext(bookmark: UnifiedBookmark): Bookm
   return {
     title: bookmark.title,
     url: bookmark.url,
-    description: bookmark.description || null,
+    // The display description can fall back to a generated summary.
+    description: bookmark.ogDescription?.trim() || null,
     tags: extractTagNames(bookmark.tags),
     author: bookmark.content?.author ?? null,
     publisher: bookmark.content?.publisher ?? null,
-    existingSummary: bookmark.summary ?? null,
     note: bookmark.note ?? null,
     contentExcerpt,
   };
