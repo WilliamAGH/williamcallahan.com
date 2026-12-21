@@ -54,6 +54,11 @@ File/Path Functionality Description
     - [x] `section-break.client.tsx` `bookmarks` - Thematic section dividers between feed clusters
     - [x] `share-button.client.tsx` `bookmarks` - Share button for bookmarks
     - [x] `tags-list.client.tsx` `bookmarks` - UI for displaying bookmark tags
+  - [x] **admin/**
+    - [x] `admin-header.client.tsx` `admin` - Compact admin navigation bar with conditional Clerk UserButton
+    - [x] `admin-overview.client.tsx` `admin` - Admin destination overview and S3 EPUB ingestion form
+    - [x] `admin-upload-details.client.tsx` `admin` - Upload destination summary and recent session upload list
+    - [x] `admin-upload-workspace.client.tsx` `admin` - Destination-scoped S3 drag-and-drop uploader with progress and recent uploads
   - [x] **books/**
     - [x] `book-ai-analysis.client.tsx` `books` - AI analysis component for books with SSR cache support
     - [x] `book-card.client.tsx` `books` - Book card UI
@@ -141,6 +146,8 @@ File/Path Functionality Description
     - [x] `command-input.client.tsx` `terminal` - Terminal input UI
     - [x] `history.tsx` `terminal` - Terminal history view
     - [x] `selection-view.client.tsx` `terminal` - Terminal selection view
+    - [x] `schema-org-diagnostics.client.ts` `terminal` - Schema.org and OpenGraph DOM inspection helper for terminal diagnostics
+    - [x] `protected-commands.client.ts` `terminal` - Auth-aware terminal navigation for `/admin` and `/admin/upload` destinations
     - [x] `use-terminal.client.tsx` `terminal` - Terminal hook
     - [x] `use-ai-chat-queue.client.tsx` `terminal` - AI chat queue hook for serialized terminal chat dispatch
     - [x] `use-terminal-window-behavior.client.ts` `terminal` - Maximized-scroll, dismiss, and Cmd/Ctrl+K window behavior hook
@@ -649,6 +656,8 @@ File/Path Functionality Description
       - [x] **`[feature]`/`analysis-output-config.ts`** `ai-shared-services` - Analysis schema/field/domain configuration metadata shared by validation and persistence helpers
       - [x] **`[feature]`/`analysis-persistence.ts`** `ai-shared-services` - Persists a finished, validated analysis server-side so a started generation survives the viewer leaving
       - [x] **`[feature]`/`analysis-output-validation.ts`** `ai-shared-services` - Structured analysis output parse/normalize/leakage validation and repair prompt builder
+  - [x] **admin/**
+    - [x] **upload/`route.ts`** `admin` - Authenticated multipart destination S3 upload API with EPUB ingestion trigger
   - [x] **books/**
     - [x] **ingest/`route.ts`** `books` - Authenticated S3 EPUB ingestion endpoint writing chapter embeddings to pgvector
     - [x] **search/`route.ts`** `books` - Semantic book chapter passage search API
@@ -680,6 +689,10 @@ File/Path Functionality Description
   - [x] **tunnel/`route.ts`** `log-error-debug-handling` - Sentry tunnel API
   - [x] **twitter-image/[...path]/`route.ts`** `blog-article` - Twitter image proxy API
   - [x] **validate-logo/`route.ts`** `image-handling` - Validate logo API
+- [x] **admin/**
+  - [x] `layout.tsx` `admin` - Protected noindex admin shell layout
+  - [x] `page.tsx` `admin` - Admin workspace overview page
+  - [x] `upload/page.tsx` `admin` - Destination file upload page wrapped in Suspense
 - [x] **blog/**
   - [x] `page.tsx` `blog` - Blog index page (ISR)
   - [x] `[slug]/page.tsx` `blog` - Blog post page

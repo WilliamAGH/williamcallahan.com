@@ -7,9 +7,12 @@
 "use client";
 
 import type { CommandResult, SelectionEntry } from "@/types/terminal";
+import type { TerminalAuthState } from "@/types/features/clerk";
 import { searchResultsSchema } from "@/types/schemas/search";
 import { transformSearchResultToTerminalResult } from "@/lib/utils/search-helpers";
 import { aiChat } from "@/lib/ai/openai-compatible/browser-client";
+import { getSchemaOrgData } from "./schema-org-diagnostics.client";
+import { resolveProtectedCommand } from "./protected-commands.client";
 import { isSectionKey, sections, terminalNavigationHelp } from "./sections";
 
 const HTTP_RATE_LIMITED = 429;
@@ -64,6 +67,8 @@ Available commands:
   help               Show this help message
   clear              Clear terminal history
   ai | chat | ai-chat AI chat (modal or one-shot)
+  upload [target]    Upload files (books, covers, images, documents)
+  admin              Open admin workspace
 
 Navigate:
   ${terminalNavigationHelp.navigate}
@@ -84,78 +89,11 @@ Or just type anything to search the entire site.
 On /bookmarks, site-wide searches focus bookmarks without the flag.
 `.trim();
 
-/**
- * Get the Schema.org data for the current page
- * @param includeDebug - Whether to include debug information (path, URL, timestamp)
- * @returns Schema.org JSON-LD data as a formatted string
- */
-function getSchemaOrgData(includeDebug = false): string {
-  try {
-    // Find all script tags with type application/ld+json
-    const scripts = document.querySelectorAll('script[type="application/ld+json"]');
-
-    if (!scripts || scripts.length === 0) {
-      return "No Schema.org data found on this page.";
-    }
-
-    // Collect all JSON-LD data from scripts
-    const schemas: unknown[] = Array.from(scripts).map((script) => {
-      try {
-        const parsed: unknown = JSON.parse(script.textContent ?? "{}");
-        return parsed;
-      } catch (err: unknown) {
-        return {
-          error: "Invalid JSON in schema",
-          details: err instanceof Error ? err.message : String(err),
-        };
-      }
-    });
-
-    // Collect OpenGraph metadata (e.g., <meta property="og:title" content="..." />)
-    const ogMetaElements = document.querySelectorAll<HTMLMetaElement>(
-      'meta[property^="og:"], meta[name^="og:"]',
-    );
-
-    const ogMetadata: Record<string, string> = {};
-    ogMetaElements.forEach((meta) => {
-      const key = meta.getAttribute("property") ?? meta.getAttribute("name");
-      const value = meta.getAttribute("content") ?? "";
-      if (key && value) {
-        ogMetadata[key] = value;
-      }
-    });
-
-    // For non-debug mode, just return the clean output
-    if (!includeDebug) {
-      const output = {
-        schemas,
-        opengraph: ogMetadata,
-      };
-      return JSON.stringify(output, null, 2);
-    }
-
-    // Debug mode includes additional information
-    const path = window.location.pathname;
-    const debugOutput = {
-      path,
-      url: window.location.href,
-      timestamp: new Date().toISOString(),
-      schemas,
-      opengraph: ogMetadata,
-    };
-
-    // Return formatted JSON with debug header
-    return `Schema.org Diagnostics for ${path}:\n\n${JSON.stringify(debugOutput, null, 2)}`;
-  } catch (error: unknown) {
-    console.error(
-      "Error retrieving schema data:",
-      error instanceof Error ? error.message : "Unknown error",
-    );
-    return "Error retrieving Schema.org data. Check the console for details.";
-  }
-}
-
-export async function handleCommand(input: string, signal?: AbortSignal): Promise<CommandResult> {
+export async function handleCommand(
+  input: string,
+  signal?: AbortSignal,
+  authState?: TerminalAuthState,
+): Promise<CommandResult> {
   // Process the input
   const trimmedInput = input.toLowerCase().trim();
 
@@ -342,6 +280,12 @@ export async function handleCommand(input: string, signal?: AbortSignal): Promis
       ],
       action: "signOut",
     };
+  }
+
+  // Protected admin & file upload commands (e.g. "admin", "upload", "upload books")
+  const protectedResult = command ? resolveProtectedCommand(command, args, authState) : null;
+  if (protectedResult) {
+    return protectedResult;
   }
 
   // 2. Check for navigation commands (e.g., "blog")

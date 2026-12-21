@@ -133,7 +133,7 @@ jobs:
           body_file="${RUNNER_TEMP}/workers-probe-body.html"
           while ((streak < required_streak)); do
             http_code="$(printf '%s' "${probe_headers}" | curl -q -sS --connect-timeout 10 --max-time 30 \
-              -H @- -H 'cache-control: no-cache' -D "${headers_file}" -o "${body_file}" \
+              -H @- -H 'cache-control: no-cache' -H 'x-wc-origin-placed: 1' -D "${headers_file}" -o "${body_file}" \
               -w '%{http_code}' "${SITE_URL%/}/?release-probe=${EXPECTED_RELEASE_ID}-${SECONDS}")" || http_code="000"
             server_hdr="$(grep -i '^server:' "${headers_file}" | tail -n 1 | tr -d '\r' || true)"
             served="$(grep -oE 'dpl=[A-Za-z0-9_-]+' "${body_file}" | sort -u | tr '\n' ' ' || true)"
@@ -181,10 +181,10 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        image: [scheduler]
+        image: [web, scheduler]
         platform: [linux/amd64, linux/arm64]
     env:
-      DOCKERFILE: scheduler/Dockerfile
+      DOCKERFILE: ${{ matrix.image == 'web' && 'Dockerfile' || 'scheduler/Dockerfile' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -354,8 +354,8 @@ jobs:
     name: Publish and deploy ${{ matrix.image }}
     needs: build
     runs-on: ubuntu-24.04
-    # Dokploy completion budget (25m) for scheduler rollout convergence.
-    timeout-minutes: 35
+    # Dokploy completion budget (25m) plus web release-convergence probe (15m).
+    timeout-minutes: 45
     environment:
       name: production
     permissions:
@@ -364,7 +364,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [scheduler]
+        image: [web, scheduler]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -432,7 +432,7 @@ jobs:
           DOKPLOY_WEB_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
           DOKPLOY_SCHEDULER_APPLICATION_ID: ${{ vars.DOKPLOY_SCHEDULER_APPLICATION_ID }}
           IMAGE_REF: ${{ steps.index.outputs.image_ref }}
-          SITE_URL: ""
+          SITE_URL: ${{ matrix.image == 'web' && 'https://williamcallahan.com' || '' }}
           RELEASE_PROBE_ACCESS: false
         run: |
           printf 'CF_ACCESS_CLIENT_ID=\nCF_ACCESS_CLIENT_SECRET=\nDOKPLOY_ACCESS_ORIGIN=\n' >> "${GITHUB_ENV}"

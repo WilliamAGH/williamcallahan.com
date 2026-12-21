@@ -2,7 +2,7 @@
  * Safe Clerk Hook
  *
  * Provides a safe Clerk context that always exists, even when Clerk is disabled.
- * The actual Clerk hook stays inside the configured provider boundary.
+ * The actual Clerk hooks stay inside the configured provider boundary.
  */
 
 "use client";
@@ -15,6 +15,10 @@ import type { ClerkSafeInterface, SignOutOptions } from "@/types/features/clerk"
  * Stable reference - never recreated.
  */
 export const noOpClerk: ClerkSafeInterface = {
+  isSignedIn: false,
+  isLoaded: true,
+  userId: null,
+  isConfigured: false,
   signOut: (_options?: SignOutOptions) => {
     console.warn("[Clerk] signOut called but Clerk is not configured");
     return Promise.resolve();
@@ -34,7 +38,7 @@ export function ClerkSafeProvider({
 }
 
 /**
- * Safe version of Clerk access for components that only need the minimal action surface.
+ * Safe version of Clerk access for components that need session status or sign-out.
  */
 export function useClerkSafe(): ClerkSafeInterface {
   return useContext(ClerkSafeContext);

@@ -74,7 +74,7 @@ const TerminalImpl = dynamic(
 export function TerminalLoader() {
   const pathname = usePathname();
 
-  if (pathname === "/cv") {
+  if (pathname === "/cv" || pathname.startsWith("/admin") || pathname.startsWith("/sign-in")) {
     return null;
   }
 

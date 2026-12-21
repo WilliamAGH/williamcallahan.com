@@ -7,7 +7,6 @@
 
 /**
  * SignOut options - subset of Clerk's SignOutOptions
- * @see node_modules/@clerk/shared/dist/types/index.d.ts line 8071
  */
 export interface SignOutOptions {
   /** Redirect URL to navigate to after sign out */
@@ -18,9 +17,20 @@ export interface SignOutOptions {
 
 /**
  * Minimal Clerk interface for safe hook usage.
- * Contains only the methods actually used by this codebase.
- * This allows components to work identically whether Clerk is configured or not.
+ * Contains only the state and action surface actually used by this codebase.
  */
 export interface ClerkSafeInterface {
+  isSignedIn: boolean;
+  isLoaded: boolean;
+  userId: string | null;
+  isConfigured: boolean;
   signOut: (options?: SignOutOptions) => Promise<void>;
+}
+
+/**
+ * Auth state passed into client terminal commands for protected-route redirects.
+ */
+export interface TerminalAuthState {
+  isSignedIn: boolean;
+  isConfigured: boolean;
 }

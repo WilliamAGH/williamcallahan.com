@@ -42,7 +42,7 @@ export function useTerminal() {
   // Flag to indicate whether a selection list is currently active
   const isSelecting = selection !== null;
   const router = useRouter();
-  const { signOut } = useClerkSafe();
+  const { signOut, isSignedIn, isConfigured } = useClerkSafe();
   const inputRef = useRef<HTMLInputElement>(null);
   const animationFrameRef = useRef<number | null>(null);
   const activeCommandController = useRef<AbortController | null>(null);
@@ -192,7 +192,21 @@ export function useTerminal() {
       sectionDefinition !== null && args.length > 0 ? sectionDefinition.searchScope : null;
     const isSiteWideSearch =
       command.length > 0 &&
-      !["help", "clear", "schema", "schema.org"].includes(command) &&
+      ![
+        "help",
+        "clear",
+        "schema",
+        "schema.org",
+        "upload",
+        "admin",
+        "auth",
+        "sign-in",
+        "signin",
+        "login",
+        "sign-out",
+        "signout",
+        "logout",
+      ].includes(command) &&
       (sectionDefinition === null || (args.length > 0 && sectionDefinition.searchScope === null));
     const isSearchCommand = searchScope !== null || isSiteWideSearch;
 
@@ -215,7 +229,10 @@ export function useTerminal() {
         setInput("");
       });
 
-      const result = await handleCommand(commandInput, controller.signal);
+      const result = await handleCommand(commandInput, controller.signal, {
+        isSignedIn,
+        isConfigured,
+      });
 
       // Remove the temporary searching message if we added one
       if (isSearchCommand) {
