@@ -94,9 +94,10 @@ jobs:
           AI_GATEWAY_VPC_SERVICE_ID: ${{ secrets.AI_GATEWAY_VPC_SERVICE_ID }}
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Missing CF_API_TOKEN from Infisical}"
+          ./node_modules/.bin/opennextjs-cloudflare populateCache remote --env "${WRANGLER_ENV}"
           node scripts/render-worker-inference-config.mjs
           trap 'rm -f -- .wrangler-deploy.json' EXIT
-          ./node_modules/.bin/opennextjs-cloudflare deploy --config .wrangler-deploy.json --env "${WRANGLER_ENV}" -- --keep-vars
+          OPEN_NEXT_DEPLOY=true CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false ./node_modules/.bin/wrangler deploy --config .wrangler-deploy.json --env "${WRANGLER_ENV}" --keep-vars
 
       - name: Load Cloudflare Access probe identity
         if: github.ref_name != 'main'
