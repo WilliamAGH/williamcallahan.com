@@ -26,6 +26,7 @@ function ThemedClerkProvider({ children }: { children: React.ReactNode }) {
   return (
     <Suspense fallback={<ClerkSafeProvider value={noOpClerk}>{children}</ClerkSafeProvider>}>
       <ClerkProvider
+        afterSignOutUrl="/"
         appearance={{
           theme: isDark ? dark : undefined,
           variables: {
