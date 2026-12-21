@@ -144,7 +144,10 @@ describe("Concurrent Command Prevention", () => {
     });
 
     expect(mockHandleCommand).toHaveBeenCalledTimes(1);
-    expect(mockHandleCommand).toHaveBeenCalledWith("blog test", expect.any(AbortSignal));
+    expect(mockHandleCommand).toHaveBeenCalledWith("blog test", expect.any(AbortSignal), {
+      isConfigured: false,
+      isSignedIn: false,
+    });
 
     deferred.resolve({ results: [] });
 
