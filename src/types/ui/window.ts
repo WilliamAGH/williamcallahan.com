@@ -86,6 +86,8 @@ export interface ImageWindowProps extends ImageProps {
   isMaximized?: boolean;
 }
 
+export const TERMINAL_WINDOW_ID = "main-terminal";
+
 export type WindowStateValue = "normal" | "minimized" | "maximized" | "closed";
 
 export interface WindowInstance {
@@ -110,6 +112,8 @@ export interface GlobalWindowRegistryContextType {
   closeWindow: (id: string) => void;
   restoreWindow: (id: string) => void;
   getWindowState: (id: string) => WindowInstance | undefined;
+  registerWindowFocus: (id: string, focusHandler: () => void) => () => void;
+  focusWindow: (id: string) => void;
 }
 
 export interface GlobalWindowRegistryProviderProps {
@@ -123,5 +127,6 @@ export interface RegisteredWindowState {
   close: () => void;
   restore: () => void;
   setState: (state: WindowStateValue) => void;
+  registerFocus?: (focusHandler: () => void) => () => void;
   isRegistered: boolean;
 }

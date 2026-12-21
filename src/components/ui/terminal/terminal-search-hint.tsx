@@ -13,7 +13,9 @@
 "use client";
 
 import type { TerminalSearchHintProps } from "@/types/ui/terminal";
+import { TERMINAL_WINDOW_ID } from "@/types/ui/window";
 import { useMount } from "@/components/ui/theme/use-mount";
+import { useSafeWindowRegistry } from "@/lib/context/global-window-registry-context.client";
 
 /**
  * Elegant keyboard shortcut badge that points users to the terminal
@@ -22,6 +24,7 @@ import { useMount } from "@/components/ui/theme/use-mount";
  */
 export function TerminalSearchHint({ context = "bookmarks" }: TerminalSearchHintProps) {
   const mounted = useMount();
+  const { focusWindow } = useSafeWindowRegistry();
 
   const contextText =
     context === "bookmarks"
@@ -41,20 +44,8 @@ export function TerminalSearchHint({ context = "bookmarks" }: TerminalSearchHint
 
   const isMac = navigator.platform.toLowerCase().includes("mac");
 
-  /**
-   * Trigger terminal focus by dispatching a synthetic keyboard event.
-   * The terminal listens globally for ⌘K/Ctrl+K, so we simulate that keypress.
-   */
   const activateTerminal = () => {
-    const event = new KeyboardEvent("keydown", {
-      key: "k",
-      code: "KeyK",
-      metaKey: isMac,
-      ctrlKey: !isMac,
-      bubbles: true,
-      cancelable: true,
-    });
-    document.dispatchEvent(event);
+    focusWindow(TERMINAL_WINDOW_ID);
   };
 
   return (
