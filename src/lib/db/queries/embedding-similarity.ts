@@ -181,20 +181,39 @@ export async function findSimilarByEmbedding(
     WHERE e1.domain = ${domain}
       AND e1.entity_id = ${entityId}
       AND e2.qwen_4b_fp16_embedding IS NOT NULL
-      AND NOT (e2.domain = e1.domain AND e2.entity_id = e1.entity_id)
+      AND NOT (
+        e2.domain = e1.domain
+        AND split_part(e2.entity_id, '#chunk-', 1) = split_part(e1.entity_id, '#chunk-', 1)
+      )
     ORDER BY e2.qwen_4b_fp16_embedding <=> e1.qwen_4b_fp16_embedding
-    LIMIT ${limit}
+    LIMIT ${limit * 2}
   `);
 
-  return rows
-    .filter((row) => !(row.domain === domain && row.entity_id === entityId))
-    .map((row) => ({
-      domain: row.domain,
-      entityId: row.entity_id,
-      title: row.title,
-      similarity: row.similarity,
-      contentDate: row.content_date,
-    }));
+  const deduped = new Map<string, SimilarityCandidate>();
+  for (const row of rows) {
+    const normalizedEntityId =
+      row.domain === "book" ? (row.entity_id.split("#chunk-")[0] ?? row.entity_id) : row.entity_id;
+    if (
+      row.domain === domain &&
+      normalizedEntityId === (entityId.split("#chunk-")[0] ?? entityId)
+    ) {
+      continue;
+    }
+    const key = `${row.domain}:${normalizedEntityId}`;
+    const existing = deduped.get(key);
+    if (!existing || row.similarity > existing.similarity) {
+      deduped.set(key, {
+        domain: row.domain,
+        entityId: normalizedEntityId,
+        title: row.title,
+        similarity: row.similarity,
+        contentDate: row.content_date,
+      });
+    }
+    if (deduped.size >= limit) break;
+  }
+
+  return Array.from(deduped.values());
 }
 
 export async function findRelatedBookmarkIdsForSeeds(options: {

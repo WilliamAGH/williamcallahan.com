@@ -1,46 +1,30 @@
 /**
- * Environment-aware logging utility
+ * Environment-Aware Logging Utility (Consolidated onto Canonical Structured Logger)
  *
- * Provides condensed logging in production and verbose logging in development.
- * Uses DEPLOYMENT_ENV to determine the current environment.
+ * Provides condensed structured logging in production and readable verbose
+ * logging in development, delegating serialization and output routing to
+ * `@/lib/utils/logger`.
  *
- * During test runs, verbose logging is disabled by default to reduce noise.
- * Set VERBOSE_TEST_LOGS=true to enable verbose logging in tests.
+ * During test runs, output is suppressed by default to reduce noise.
+ * Set VERBOSE_TEST_LOGS=true to enable logging in tests.
+ *
+ * @module lib/utils/env-logger
  */
 
 import { getEnvironment } from "@/lib/config/environment";
+import { createLogger, emitStructuredEvent, safeJsonStringify } from "@/lib/utils/logger";
 import type { Environment } from "@/types/config";
 import type { LogOptions } from "@/types/logging";
 
-// String truncation configuration
 const STRING_TRUNCATE_LENGTH = 50;
 const TITLE_PREVIEW_LENGTH = 30;
 const ELLIPSIS = "...";
 
-// Detect test environment - all envLogger output is suppressed during tests by default
-// Set VERBOSE_TEST_LOGS=true to enable logging in tests for debugging
 const isTestEnvironment =
   typeof process !== "undefined" &&
   (process.env.NODE_ENV === "test" || process.env.VITEST === "true" || process.env.TEST === "true");
 const verboseTestLogsEnabled = process.env.VERBOSE_TEST_LOGS === "true";
 const isSilentInTests = isTestEnvironment && !verboseTestLogsEnabled;
-
-/**
- * Safely stringify data, handling Proxy objects (test mocks) and circular references
- */
-function safeStringify(data: unknown, indent?: number): string {
-  try {
-    return JSON.stringify(data, null, indent);
-  } catch {
-    // Handle circular references or Proxy objects that can't be serialized
-    if (typeof data === "object" && data !== null) {
-      const keys = Object.keys(data);
-      const MAX_PREVIEW_KEYS = 3;
-      return `{${keys.length} props: ${keys.slice(0, MAX_PREVIEW_KEYS).join(", ")}${keys.length > MAX_PREVIEW_KEYS ? "..." : ""}}`;
-    }
-    return String(data);
-  }
-}
 
 class EnvLogger {
   private readonly isDevelopment: boolean;
@@ -48,111 +32,99 @@ class EnvLogger {
 
   constructor() {
     this.environment = getEnvironment();
-    // In tests, default to non-verbose unless VERBOSE_TEST_LOGS is set
     this.isDevelopment =
       this.environment === "development" && (!isTestEnvironment || verboseTestLogsEnabled);
   }
 
   /**
-   * Log a message with environment-aware formatting
-   * In production: Single line with essential info
-   * In development: Detailed multi-line output
-   * In tests: Silent by default (set VERBOSE_TEST_LOGS=true to enable)
+   * Log a message with environment-aware formatting.
+   * In production: Single structured JSON line with essential metadata.
+   * In development: Detailed human-readable output.
+   * In tests: Silent by default (set VERBOSE_TEST_LOGS=true to enable).
    */
   log(message: string, data?: unknown, options: LogOptions = {}): void {
-    // Silent in tests unless explicitly enabled
     if (isSilentInTests) return;
 
     const { forceVerbose = false, context = {}, category } = options;
-    const prefix = category ? `[${category}]` : "";
+    const scopedLogger = createLogger(category ? { category } : {});
     const shouldBeVerbose = this.isDevelopment || forceVerbose;
 
     if (shouldBeVerbose && data !== undefined) {
-      // Development mode: Verbose logging
-      console.log(`${prefix} ${message}`);
-      if (typeof data === "object" && data !== null) {
-        console.log(safeStringify(data, 2));
-      } else {
-        console.log(data);
-      }
-    } else {
-      // Production mode: Condensed single-line logging
-      const condensedData = this.condenseData(data);
-      const contextStr = Object.keys(context).length > 0 ? ` | ${safeStringify(context)}` : "";
+      scopedLogger.info(
+        message,
+        typeof data === "object" && data !== null ? safeJsonStringify(data, 2) : data,
+      );
+      return;
+    }
 
-      if (condensedData) {
-        console.log(`${prefix} ${message}: ${condensedData}${contextStr}`);
-      } else {
-        console.log(`${prefix} ${message}${contextStr}`);
-      }
+    const condensedData = this.condenseData(data);
+    const hasContext = Object.keys(context).length > 0;
+    if (condensedData || hasContext) {
+      scopedLogger.info(message, {
+        ...(condensedData ? { summary: condensedData } : {}),
+        ...(hasContext ? { context } : {}),
+      });
+    } else {
+      scopedLogger.info(message);
     }
   }
 
   /**
-   * Log verbose details only in development
-   * Completely silent in production unless forceVerbose is true
-   * In tests: Silent by default (set VERBOSE_TEST_LOGS=true to enable)
+   * Log verbose details only in development (or when forceVerbose is true).
    */
   debug(message: string, data?: unknown, options: LogOptions = {}): void {
-    // Silent in tests unless explicitly enabled
     if (isSilentInTests) return;
 
     const { forceVerbose = false, category } = options;
+    if (!this.isDevelopment && !forceVerbose) return;
 
-    if (this.isDevelopment || forceVerbose) {
-      const prefix = category ? `[${category}]` : "";
-      console.log(`${prefix} ${message}`);
-      if (data !== undefined) {
-        console.log(safeStringify(data, 2));
-      }
+    const scopedLogger = createLogger(category ? { category } : {});
+    if (data !== undefined) {
+      scopedLogger.info(message, safeJsonStringify(data, 2));
+    } else {
+      scopedLogger.info(message);
     }
   }
 
   /**
-   * Log a group of related messages
-   * In development: Shows all messages with separators
-   * In production: Shows only the summary
-   * In tests: Silent by default (set VERBOSE_TEST_LOGS=true to enable)
+   * Log a group of related messages.
    */
   group(
     summary: string,
     details: Array<{ message: string; data?: unknown }>,
     options: LogOptions = {},
   ): void {
-    // Silent in tests unless explicitly enabled
     if (isSilentInTests) return;
 
     const { category } = options;
-    const prefix = category ? `[${category}]` : "";
+    const scopedLogger = createLogger(category ? { category } : {});
 
     if (this.isDevelopment) {
-      console.log(`${prefix} ========== ${summary.toUpperCase()} ==========`);
-      details.forEach(({ message, data }) => {
-        console.log(`${prefix} ${message}`);
+      scopedLogger.info(`========== ${summary.toUpperCase()} ==========`);
+      for (const { message, data } of details) {
         if (data !== undefined) {
-          console.log(safeStringify(data, 2));
+          scopedLogger.info(message, safeJsonStringify(data, 2));
+        } else {
+          scopedLogger.info(message);
         }
-      });
-      console.log(`${prefix} ${"=".repeat(summary.length + 22)}`);
-    } else {
-      // In production, just log a summary
-      const detailCount = details.length;
-      const dataPoints = details
-        .filter((d) => d.data !== undefined)
-        .map((d) => this.condenseData(d.data))
-        .filter(Boolean)
-        .slice(0, 2); // Only show first 2 data points in production
-
-      const dataStr = dataPoints.length > 0 ? `: ${dataPoints.join(", ")}` : "";
-      console.log(`${prefix} ${summary} (${detailCount} items)${dataStr}`);
+      }
+      return;
     }
+
+    const dataPoints = details
+      .filter((d) => d.data !== undefined)
+      .map((d) => this.condenseData(d.data))
+      .filter(Boolean)
+      .slice(0, 2);
+
+    scopedLogger.info(`${summary} (${details.length} items)`, {
+      count: details.length,
+      ...(dataPoints.length > 0 ? { preview: dataPoints } : {}),
+    });
   }
 
   /**
-   * Log structured data (like service calls)
-   * In development: Multi-line with indentation
-   * In production: Single line with key info
-   * In tests: Silent by default (set VERBOSE_TEST_LOGS=true to enable)
+   * Log structured service call metadata.
    */
   service(
     serviceName: string,
@@ -160,50 +132,39 @@ class EnvLogger {
     data?: Record<string, unknown>,
     result?: unknown,
   ): void {
-    // Silent in tests unless explicitly enabled
     if (isSilentInTests) return;
 
+    const scopedLogger = createLogger({ category: serviceName });
     if (this.isDevelopment) {
-      console.log(`[${serviceName}] ${method} called${data ? " with options:" : ""}`);
-      if (data) {
-        console.log(safeStringify(data, 2));
-      }
-      if (result !== undefined) {
-        console.log(`[${serviceName}] ${method} result:`, result);
-      }
-    } else {
-      // Production: Condensed format
-      const dataStr = data ? ` (${Object.keys(data).length} params)` : "";
-      const resultStr = this.getResultSummary(result);
-      console.log(`[${serviceName}] ${method}${dataStr}${resultStr ? ` → ${resultStr}` : ""}`);
+      scopedLogger.info(`${method} called`, {
+        ...(data ? { options: data } : {}),
+        ...(result !== undefined ? { result } : {}),
+      });
+      return;
     }
+
+    const resultSummary = this.getResultSummary(result);
+    scopedLogger.info(method, {
+      ...(data ? { paramCount: Object.keys(data).length } : {}),
+      ...(resultSummary ? { result: resultSummary } : {}),
+    });
   }
 
   /**
-   * Special method for analytics/pageview logs that should remain detailed
-   * In tests: Silent by default (set VERBOSE_TEST_LOGS=true to enable)
+   * Emit structured analytics/pageview telemetry.
    */
   analytics(data: Record<string, unknown>): void {
-    // Silent in tests unless explicitly enabled
     if (isSilentInTests) return;
 
-    // Analytics logs should always be detailed for monitoring
-    console.log(
-      safeStringify({
-        timestamp: new Date().toISOString(),
-        type: "server_pageview",
-        data,
-      }),
-    );
+    emitStructuredEvent("info", {
+      timestamp: new Date().toISOString(),
+      type: "server_pageview",
+      data,
+    });
   }
 
-  /**
-   * Condense data for production logging
-   */
   private condenseData(data: unknown): string {
-    if (data === undefined || data === null) {
-      return "";
-    }
+    if (data === undefined || data === null) return "";
 
     if (typeof data === "string") {
       return data.length > STRING_TRUNCATE_LENGTH
@@ -223,7 +184,6 @@ class EnvLogger {
       const obj = data as { readonly [k: string]: unknown };
       const keys = Object.keys(obj);
 
-      // Special handling for common patterns
       if ("id" in obj && "title" in obj) {
         const rawTitle = obj.title;
         const titleValue =
@@ -233,7 +193,7 @@ class EnvLogger {
               ? rawTitle
               : typeof rawTitle === "number" || typeof rawTitle === "boolean"
                 ? String(rawTitle)
-                : safeStringify(rawTitle);
+                : safeJsonStringify(rawTitle);
         const title = titleValue.substring(0, TITLE_PREVIEW_LENGTH);
         return `id=${String(obj.id)}, title="${title}${titleValue.length > TITLE_PREVIEW_LENGTH ? ELLIPSIS : ""}"`;
       }
@@ -245,35 +205,17 @@ class EnvLogger {
       return `{${keys.length} props}`;
     }
 
-    // At this point, data could be null, undefined, or other primitive
-    if (data == null) {
-      return String(data);
-    }
-
-    // For any remaining types (symbols, functions, etc.)
-    return typeof data === "string" ? data : safeStringify(data);
+    return typeof data === "string" ? data : safeJsonStringify(data);
   }
 
-  /**
-   * Get a summary of a result value
-   */
   private getResultSummary(result: unknown): string {
-    if (result === undefined || result === null) {
-      return "";
-    }
-
-    if (Array.isArray(result)) {
-      return `${result.length} items`;
-    }
+    if (result === undefined || result === null) return "";
+    if (Array.isArray(result)) return `${result.length} items`;
 
     if (typeof result === "object") {
       const obj = result as { readonly [k: string]: unknown };
-      if ("length" in obj) {
-        return `${String(obj.length)} items`;
-      }
-      if ("count" in obj) {
-        return `count=${String(obj.count)}`;
-      }
+      if ("length" in obj) return `${String(obj.length)} items`;
+      if ("count" in obj) return `count=${String(obj.count)}`;
       return "success";
     }
 
@@ -281,10 +223,8 @@ class EnvLogger {
   }
 }
 
-// Export singleton instance
 export const envLogger = new EnvLogger();
 
-// Export convenience methods
 export const logDev = envLogger.debug.bind(envLogger);
 export const logProd = envLogger.log.bind(envLogger);
 export const logService = envLogger.service.bind(envLogger);

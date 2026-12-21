@@ -114,7 +114,14 @@ describe("analysis execution correlation", () => {
     releaseUpstream();
 
     await vi.waitFor(() => expect(terminalLines()).toHaveLength(1));
-    const errorLines = terminalOutput.map(([line]) => String(line));
+    const errorLines = terminalOutput.map(([line]) => {
+      const text = String(line);
+      if (text.startsWith("{")) {
+        const parsed = JSON.parse(text) as { message?: unknown };
+        if (typeof parsed.message === "string") return parsed.message;
+      }
+      return text;
+    });
     expect(errorLines).toHaveLength(1);
     expect(errorLines[0]).toContain("status=502");
     expect(errorLines[0]).toContain("upstreamStatus=503");

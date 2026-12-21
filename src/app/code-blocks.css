@@ -1,14 +1,10 @@
 /**
- * Custom Code Block Styling
+ * Active Dark Mode Code Block Overrides
  *
- * Base styles are now handled by the PrismJS theme imported in app/layout.tsx
- * (components/ui/code-block/prism-syntax-highlighting/prism.css)
- * and Tailwind classes applied in the CodeBlock component.
- * This file is kept for potential future overrides if needed.
+ * Supplements the base PrismJS theme imported in app/layout.tsx
+ * (components/ui/code-block/prism-syntax-highlighting/prism.css) with active
+ * `.dark` Dracula-palette token colors and selection styling.
  */
-
-/* Add any specific overrides below if necessary, but prefer using Tailwind */
-/* or adjusting the PrismJS theme if possible. */
 
 /* Dark mode overrides for Prism syntax highlighting */
 .dark code[class*="language-"],
