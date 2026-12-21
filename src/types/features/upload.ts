@@ -143,3 +143,12 @@ export interface UploadApiResponse {
   s3Key?: string;
   error?: string;
 }
+
+/**
+ * Client-side status for manual S3 EPUB ingestion in the admin overview.
+ */
+export interface AdminIngestStatus {
+  status: "idle" | "running" | "success" | "error";
+  message: string;
+  bookSlug?: string;
+}
