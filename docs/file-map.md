@@ -123,7 +123,7 @@ File/Path Functionality Description
   - [x] **social/**
     - [x] `contact.client.tsx` `social-links` - Contact form
     - [x] `index.ts` `social-links` - Removed; import social components from concrete files
-    - [x] `social-card-effects.client.tsx` `social-links` - Handles social card hover effects
+    - [x] `social-card.module.css` `css` - Scoped CSS module for social card hover effects
     - [x] `social-card.client.tsx` `social-links` - Individual social link card with native initial HTML, without a mount timer gate
     - [x] `social-list.client.tsx` `social-links` - List of social links rendered outside the window's streamed loading boundary
     - [x] `social-window.client.tsx` `social-links` - Social window renders its normal initial state before effect-based registration
@@ -278,6 +278,8 @@ File/Path Functionality Description
 - [x] **books/**
   - [x] `audiobookshelf.server.ts` `books` - AudioBookShelf API integration (used by generation scripts)
   - [x] `books-data-access.server.ts` `books` - PostgreSQL-backed book data reader (runtime, replaces ABS for web requests)
+  - [x] `epub-ingestion.ts` `books` - EPUB chapter chunking, SHA-256 cache check, and pgvector halfvec(2560) ingestion pipeline
+  - [x] `epub-s3.ts` `books` - S3 path conventions and streaming SHA-256 EPUB reader
   - [x] `generate.ts` `books` - Core books dataset generation logic (ABS → enrichments → AI → blur → PostgreSQL)
   - [x] `slug-helpers.ts` `books` - Book slug generation and lookup
   - [x] **analysis/**
@@ -346,6 +348,7 @@ File/Path Functionality Description
     - [x] `github-activity.ts` `github-activity` - GitHub activity/summary/repo-weekly/aggregated read queries from PostgreSQL
     - [x] `content-graph.ts` `search` - Related-content/books-related artifact reads from PostgreSQL
     - [x] `books.ts` `books` - Books dataset read queries (latest pointer, snapshot, combined)
+    - [x] `book-chunks.ts` `books` - Semantic pgvector passage search and opening excerpt queries for ingested EPUB chapters
     - [x] `ai-analysis.ts` `ai-analysis` - AI analysis latest/versions/listing read queries
     - [x] `opengraph.ts` `seo` - OpenGraph metadata/override read queries with Zod validation
     - [x] `hybrid-search.ts` `search` - Hybrid search (bookmarks, thoughts): FTS + word trigram + pgvector, merged by reciprocal rank fusion
@@ -474,6 +477,8 @@ File/Path Functionality Description
 - [x] `analytics.d.ts` `analytics` - TypeScript definitions for analytics
 - [x] `blog.ts` `blog` - Types for blog posts and authors
 - [x] `book-ai-analysis.ts` `books` - Types for book AI analysis (state, props, context)
+- [x] **books/**
+  - [x] `ingestion.ts` `books` - Zod schemas and types for EPUB ingestion requests and semantic passage search results
 - [x] `bookmark.ts` `bookmarks` - Types for bookmarks
 - [x] `bookmark-ai-analysis.ts` `bookmarks` - Types for bookmark AI analysis (state, props, context)
 - [x] `component-types.ts` `interactive-containers` - Shared component prop types
@@ -644,6 +649,9 @@ File/Path Functionality Description
       - [x] **`[feature]`/`analysis-output-config.ts`** `ai-shared-services` - Analysis schema/field/domain configuration metadata shared by validation and persistence helpers
       - [x] **`[feature]`/`analysis-persistence.ts`** `ai-shared-services` - Persists a finished, validated analysis server-side so a started generation survives the viewer leaving
       - [x] **`[feature]`/`analysis-output-validation.ts`** `ai-shared-services` - Structured analysis output parse/normalize/leakage validation and repair prompt builder
+  - [x] **books/**
+    - [x] **ingest/`route.ts`** `books` - Authenticated S3 EPUB ingestion endpoint writing chapter embeddings to pgvector
+    - [x] **search/`route.ts`** `books` - Semantic book chapter passage search API
   - [x] **debug/`posts`/`route.ts`** `log-error-debug-handling` - Debug API for posts (bearer auth)
   - [x] **github-activity/**
     - [x] `route.ts` `github-activity` - GitHub activity API
@@ -759,7 +767,7 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
 
 ## Styles Directory
 
-- [x] `social-styles.css` `css` - Social media card hover effects
+- [x] `social-styles.css` `css` - Removed; migrated to `src/components/features/social/social-card.module.css` and `src/app/globals.css`
 - [~] **globals/**
   - [ ] `*.css` `css` - Global CSS files (directory does not exist)
 

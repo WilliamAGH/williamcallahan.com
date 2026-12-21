@@ -57,12 +57,24 @@ export async function hybridSearchBooks(options: {
         ORDER BY keyword_rank
         LIMIT ${KEYWORD_CANDIDATE_LIMIT}
       ),
+      semantic_candidates AS (
+        SELECT
+          split_part(entity_id, '#chunk-', 1) AS entity_id,
+          MIN(qwen_4b_fp16_embedding <=> ${castVec}) AS distance
+        FROM (
+          SELECT entity_id, qwen_4b_fp16_embedding
+          FROM embeddings
+          WHERE domain = 'book' AND qwen_4b_fp16_embedding IS NOT NULL
+          ORDER BY qwen_4b_fp16_embedding <=> ${castVec}, entity_id
+          LIMIT ${SEMANTIC_CANDIDATE_LIMIT * 4}
+        ) raw_candidates
+        GROUP BY split_part(entity_id, '#chunk-', 1)
+      ),
       semantic_results AS (
         SELECT entity_id AS id,
-          row_number() OVER (ORDER BY qwen_4b_fp16_embedding <=> ${castVec}, entity_id) AS semantic_rank
-        FROM embeddings
-        WHERE domain = 'book' AND qwen_4b_fp16_embedding IS NOT NULL
-        ORDER BY qwen_4b_fp16_embedding <=> ${castVec}, entity_id
+          row_number() OVER (ORDER BY distance, entity_id) AS semantic_rank
+        FROM semantic_candidates
+        ORDER BY distance, entity_id
         LIMIT ${SEMANTIC_CANDIDATE_LIMIT}
       ),
       combined AS (

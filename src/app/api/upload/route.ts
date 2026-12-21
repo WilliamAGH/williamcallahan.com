@@ -21,9 +21,12 @@ import {
   type UploadFileType,
 } from "@/types/schemas/upload";
 import { parseEpubFromBuffer } from "@/lib/books/epub-parser";
+import { ingestEpubBuffer } from "@/lib/books/epub-ingestion";
 import { parsePdfFromBuffer } from "@/lib/books/pdf-parser";
+import { resolveDefaultEndpointCompatibleEmbeddingConfig } from "@/lib/ai/openai-compatible/feature-config";
 import { z } from "zod/v4";
 import { isMissingClerkMiddlewareError, requireCloudflareHeaders } from "@/lib/utils/api-utils";
+import logger from "@/lib/utils/logger";
 
 // Maximum file size: 100MB
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
@@ -61,16 +64,32 @@ function getContentType(fileType: UploadFileType): string {
 }
 
 /**
- * Process ePub file: parse for validation + stats.
+ * Process ePub file: parse for validation + stats, and persist chapter
+ * embeddings when embedding configuration is available.
  */
 async function processEpubFile(
   buffer: Buffer,
-): Promise<{ chunksIndexed: number; totalWords: number }> {
-  const parsed = await parseEpubFromBuffer(buffer, { includeHtml: false });
+  s3Key: string,
+): Promise<{
+  chunksIndexed: number;
+  totalWords: number;
+  vectorIndexStatus: "indexed" | "cached" | "disabled";
+}> {
+  const embeddingConfig = resolveDefaultEndpointCompatibleEmbeddingConfig();
+  if (embeddingConfig && process.env.DATABASE_URL?.trim()) {
+    const ingested = await ingestEpubBuffer({ buffer, s3Key });
+    return {
+      chunksIndexed: ingested.chunksIndexed,
+      totalWords: ingested.totalWords,
+      vectorIndexStatus: ingested.cached ? "cached" : "indexed",
+    };
+  }
 
+  const parsed = await parseEpubFromBuffer(buffer, { includeHtml: false });
   return {
     chunksIndexed: 0,
     totalWords: parsed.totalWordCount,
+    vectorIndexStatus: "disabled",
   };
 }
 
@@ -79,12 +98,13 @@ async function processEpubFile(
  */
 async function processPdfFile(
   buffer: Buffer,
-): Promise<{ chunksIndexed: number; totalWords: number }> {
+): Promise<{ chunksIndexed: number; totalWords: number; vectorIndexStatus: "disabled" }> {
   const parsed = await parsePdfFromBuffer(buffer);
 
   return {
     chunksIndexed: 0,
     totalWords: parsed.totalWordCount,
+    vectorIndexStatus: "disabled",
   };
 }
 
@@ -191,11 +211,15 @@ export async function POST(request: Request): Promise<Response> {
     uploadCompleted = true;
 
     // Process and index based on file type
-    let processingResult: { chunksIndexed: number; totalWords: number };
+    let processingResult: {
+      chunksIndexed: number;
+      totalWords: number;
+      vectorIndexStatus: "indexed" | "cached" | "disabled";
+    };
 
     try {
       if (fileType === "book-epub") {
-        processingResult = await processEpubFile(buffer);
+        processingResult = await processEpubFile(buffer, s3Key);
       } else if (fileType === "book-pdf") {
         processingResult = await processPdfFile(buffer);
       } else {
@@ -214,22 +238,28 @@ export async function POST(request: Request): Promise<Response> {
       if (uploadCompleted && s3Key) {
         try {
           await deleteFromS3(s3Key);
-          console.log(`[Upload API] Cleaned up S3 file after processing failure: ${s3Key}`);
+          logger.info("[Upload API] Cleaned up S3 file after processing failure", { s3Key });
         } catch (cleanupError) {
-          console.error(`[Upload API] Failed to clean up S3 file ${s3Key}:`, cleanupError);
+          logger.error("[Upload API] Failed to clean up S3 file", { s3Key }, cleanupError);
         }
       }
       throw processingError;
     }
 
     const processingTimeMs = Date.now() - startTime;
+    const statusMessage =
+      processingResult.vectorIndexStatus === "indexed"
+        ? `File uploaded and indexed (${processingResult.chunksIndexed} chunks)`
+        : processingResult.vectorIndexStatus === "cached"
+          ? "File uploaded (unchanged EPUB already indexed)"
+          : "File uploaded successfully (vector indexing is disabled)";
 
     return NextResponse.json(
       {
         success: true,
         s3Key,
-        message: "File uploaded successfully (vector indexing is disabled)",
-        vectorIndexStatus: "disabled",
+        message: statusMessage,
+        vectorIndexStatus: processingResult.vectorIndexStatus,
         stats: {
           chunksIndexed: processingResult.chunksIndexed,
           totalWords: processingResult.totalWords,
@@ -239,7 +269,7 @@ export async function POST(request: Request): Promise<Response> {
       { headers: CORS_HEADERS },
     );
   } catch (error) {
-    console.error("[Upload API] Error:", error);
+    logger.error("[Upload API] Upload request failed", error);
 
     // Handle Zod validation errors
     if (error instanceof z.ZodError) {
