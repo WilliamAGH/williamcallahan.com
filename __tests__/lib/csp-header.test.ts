@@ -50,4 +50,15 @@ describe("buildCspHeader (emitted CSP header)", () => {
       expect(scriptSrc).toContain(source);
     }
   });
+
+  it("permits production Clerk custom-domain and Turnstile origins in script, connect, and frame directives", async () => {
+    const header = await buildCspHeader();
+
+    for (const directive of ["script-src", "connect-src", "frame-src"]) {
+      const tokens = getDirective(header, directive).split(" ");
+      expect(tokens).toContain("https://clerk.williamcallahan.com");
+      expect(tokens).toContain("https://accounts.williamcallahan.com");
+      expect(tokens).toContain("https://challenges.cloudflare.com");
+    }
+  });
 });
