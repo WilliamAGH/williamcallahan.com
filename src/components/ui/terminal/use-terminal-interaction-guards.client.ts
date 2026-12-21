@@ -6,7 +6,7 @@ import type { TerminalInteractionGuardsParams } from "@/types/ui/terminal";
 /**
  * Keyboard and pointer guards while the terminal is visible: global clear shortcuts,
  * dismissing search results on outside taps, keeping page scroll from moving under the
- * terminal, and forwarding navigation keys to the selection view.
+ * terminal, and preserving focus inside the active terminal surface.
  */
 export function useTerminalInteractionGuards({
   scrollContainerRef,
@@ -143,13 +143,19 @@ export function useTerminalInteractionGuards({
     };
 
     const handleContentClick = (event: MouseEvent) => {
-      if (
-        !selection &&
-        activeApp !== "ai-chat" &&
-        event.target instanceof Node &&
-        scrollContainerRef.current?.contains(event.target)
-      ) {
-        focusInput();
+      if (event.target instanceof Node && scrollContainerRef.current?.contains(event.target)) {
+        if (selection) {
+          const clickedControl =
+            event.target instanceof Element &&
+            Boolean(event.target.closest("button, a, input, textarea"));
+          if (!clickedControl) {
+            scrollContainerRef.current
+              .querySelector<HTMLElement>('[data-testid="selection-view"]')
+              ?.focus({ preventScroll: true });
+          }
+        } else if (activeApp !== "ai-chat") {
+          focusInput();
+        }
       }
     };
 
@@ -188,41 +194,4 @@ export function useTerminalInteractionGuards({
       window.removeEventListener("wheel", handleWheel, { capture: true });
     };
   }, [activeApp, focusInput, selection, scrollContainerRef]);
-
-  // Effect for forwarding keyboard events to SelectionView when it's active
-  useEffect(() => {
-    if (selection && scrollContainerRef.current) {
-      const handleContainerKeyDown = (e: KeyboardEvent) => {
-        // Forward navigation keys to SelectionView when it's active
-        if (["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)) {
-          const selectionView = scrollContainerRef.current?.querySelector(
-            '[data-testid="selection-view"]',
-          );
-          if (selectionView && document.activeElement !== selectionView) {
-            // Create and dispatch a synthetic keyboard event to the SelectionView
-            const syntheticEvent = new KeyboardEvent("keydown", {
-              key: e.key,
-              code: e.code,
-              shiftKey: e.shiftKey,
-              ctrlKey: e.ctrlKey,
-              altKey: e.altKey,
-              metaKey: e.metaKey,
-              bubbles: true,
-              cancelable: true,
-            });
-            selectionView.dispatchEvent(syntheticEvent);
-          }
-        }
-      };
-
-      // Use capture phase to intercept events before they reach other elements
-      const container = scrollContainerRef.current;
-      container.addEventListener("keydown", handleContainerKeyDown, { capture: true });
-
-      return () => {
-        container.removeEventListener("keydown", handleContainerKeyDown, { capture: true });
-      };
-    }
-    return undefined;
-  }, [selection, scrollContainerRef]);
 }

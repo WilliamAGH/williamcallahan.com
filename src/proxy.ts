@@ -21,6 +21,7 @@ import { buildCspHeader } from "@/lib/middleware/csp-header";
 import { NextResponse, type NextRequest } from "next/server";
 import { sitewideRateLimitMiddleware } from "@/lib/middleware/sitewide-rate-limit";
 import { getClientIp, shouldApplyHtmlCachePolicy } from "@/lib/utils/request-utils";
+import { emitStructuredEvent } from "@/lib/utils/logger";
 import type { ClerkMiddlewareAuth } from "@clerk/nextjs/server";
 import type { ProxyFunction } from "@/types/middleware";
 
@@ -168,7 +169,7 @@ async function proxyHandler(request: NextRequest): Promise<NextResponse> {
       },
     };
 
-    console.log(JSON.stringify(log));
+    emitStructuredEvent("info", { ...log });
   }
 
   return response;

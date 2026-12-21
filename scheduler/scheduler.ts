@@ -72,6 +72,7 @@ import cron from "node-cron";
 import { spawn, type ChildProcess } from "node:child_process";
 import { DATA_UPDATER_FLAGS } from "@/lib/constants/cli-flags";
 import type { DataUpdaterFlag } from "@/types/lib";
+import { withSchedulerAdvisoryLock } from "./lib/advisory-lock";
 import { resolveBootstrapUpdatePlan } from "./lib/bootstrap-staleness";
 
 // Verify modules loaded
@@ -316,7 +317,7 @@ async function runInitialBootstrap(): Promise<void> {
   // Held for the whole sequence so cron jobs never overlap a later bootstrap phase.
   runningJobs.add(BOOTSTRAP_JOB);
   try {
-    await runBootstrapPhases();
+    await withSchedulerAdvisoryLock(BOOTSTRAP_JOB, runBootstrapPhases);
   } finally {
     runningJobs.delete(BOOTSTRAP_JOB);
   }
@@ -410,21 +411,23 @@ const scheduleCronJob = (
       }
 
       const finishRun = async (): Promise<void> => {
-        const code = await runTrackedChild(name, ["--run", "update-data", "--", flag]);
-        if (shuttingDown) return;
-        if (code !== 0) {
-          logger.error(
-            `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Script failed (code ${code})`,
-          );
-          return;
-        }
+        await withSchedulerAdvisoryLock(name, async () => {
+          const code = await runTrackedChild(name, ["--run", "update-data", "--", flag]);
+          if (shuttingDown) return;
+          if (code !== 0) {
+            logger.error(
+              `[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Script failed (code ${code})`,
+            );
+            return;
+          }
 
-        console.log(`[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Script completed`);
+          console.log(`[Scheduler] [${SCHEDULER_INSTANCE_ID}] [${name}] Script completed`);
 
-        // Logos need no explicit revalidation (handled by manifest reload).
-        if (name !== "Logos" && revalidationTarget) {
-          await invalidateWebCache(name, revalidationTarget);
-        }
+          // Logos need no explicit revalidation (handled by manifest reload).
+          if (name !== "Logos" && revalidationTarget) {
+            await invalidateWebCache(name, revalidationTarget);
+          }
+        });
       };
       void finishRun();
     }, jitter);

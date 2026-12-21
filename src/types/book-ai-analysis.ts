@@ -36,6 +36,8 @@ export interface BookAnalysisContext {
   narrators: string[];
   /** User's personal thoughts */
   thoughts: string | null;
+  /** Optional indexed EPUB passage excerpts for deeper LLM context */
+  excerpts?: string[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

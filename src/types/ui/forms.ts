@@ -14,6 +14,4 @@ export interface ExternalLinkProps extends HTMLAttributes<HTMLAnchorElement> {
   showIcon?: boolean;
   /** Custom icon component */
   icon?: ReactNode;
-  /** If true, uses the raw title attribute value instead of the default formatted one */
-  rawTitle?: boolean;
 }

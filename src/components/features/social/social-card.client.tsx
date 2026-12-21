@@ -33,6 +33,7 @@ import {
   getSocialAccentColors,
   getUserHandle,
 } from "./social-card-config";
+import styles from "./social-card.module.css";
 
 /**
  * Client-side component for rendering a social media profile card.
@@ -146,6 +147,7 @@ export function SocialCardClient({ social }: SocialCardProps): JSX.Element {
     <div
       className={cn(
         "relative flex flex-col bg-gray-50 dark:bg-gray-800/40 ring-0 rounded-2xl overflow-hidden shadow-md border border-transparent group h-full social-card transition-transform min-h-[260px]",
+        styles.socialCard,
         cardBrandClass,
       )}
       style={{ "--accent": accentHex, "--accent-rgb": accentRgb } as React.CSSProperties}
@@ -193,7 +195,7 @@ export function SocialCardClient({ social }: SocialCardProps): JSX.Element {
               <Image
                 src={domainImageUrl}
                 alt={`${serviceName} branding`}
-                className={cn("w-full h-full object-cover social-banner", {
+                className={cn("w-full h-full object-cover", styles.socialBanner, {
                   "linkedin-banner": domain.includes("linkedin"),
                 })}
                 fill

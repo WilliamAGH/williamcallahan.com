@@ -200,6 +200,7 @@ export interface TerminalWindowBehaviorParams {
   maximizeWindow: () => void;
   restoreWindow: () => void;
   focusInput: () => void;
+  registerFocus?: (focusHandler: () => void) => () => void;
 }
 
 export interface TerminalInteractionGuardsParams {

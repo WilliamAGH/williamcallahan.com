@@ -12,6 +12,7 @@ import { sanitizeSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
 import { hybridSearchBookmarks } from "@/lib/db/queries/hybrid-search";
 import { hybridSearchBooks } from "@/lib/db/queries/hybrid-search-books-blog";
+import { searchBookChunks } from "@/lib/db/queries/book-chunks";
 import { generateBookSlug } from "@/lib/books/slug-helpers";
 import { buildBookmarkPath } from "@/lib/bookmarks/bookmark-helpers";
 import { getBooksIndex } from "@/lib/search/loaders/dynamic-content";
@@ -79,9 +80,26 @@ export async function searchBooks(
   if (!sanitizedQuery) return [];
 
   let rows: Awaited<ReturnType<typeof hybridSearchBooks>>;
+  const topExcerptByBookId = new Map<string, string>();
   try {
     const embedding = await buildQueryEmbedding(sanitizedQuery, "[searchBooks]", "book", context);
     rows = await hybridSearchBooks({ query: sanitizedQuery, embedding, limit: SEARCH_LIMIT });
+    if (rows.length > 0) {
+      try {
+        const chunkHits = await searchBookChunks({
+          query: sanitizedQuery,
+          embedding,
+          limit: Math.min(rows.length * 2, 10),
+        });
+        for (const hit of chunkHits) {
+          if (!topExcerptByBookId.has(hit.bookId) && hit.excerpt) {
+            topExcerptByBookId.set(hit.bookId, `${hit.chapterTitle}: ${hit.excerpt}`);
+          }
+        }
+      } catch {
+        // Chapter excerpt enrichment is additive; book results stay intact if chunk lookup fails.
+      }
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     envLogger.log(
@@ -92,12 +110,17 @@ export async function searchBooks(
     return searchBooksIndex(sanitizedQuery);
   }
 
-  return rows.map((r) => ({
-    id: r.id,
-    type: "book" as const,
-    title: r.title,
-    description: r.authors?.join(", "),
-    url: `/books/${r.slug}`,
-    score: r.score,
-  }));
+  return rows.map((r) => {
+    const excerpt = topExcerptByBookId.get(r.id);
+    const authorLabel = r.authors?.join(", ");
+    const description = excerpt ? [authorLabel, excerpt].filter(Boolean).join(" — ") : authorLabel;
+    return {
+      id: r.id,
+      type: "book" as const,
+      title: r.title,
+      description,
+      url: `/books/${r.slug}`,
+      score: r.score,
+    };
+  });
 }

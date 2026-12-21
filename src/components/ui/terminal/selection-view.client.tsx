@@ -17,7 +17,7 @@
 
 "use client";
 
-import { useEffect, useRef, useState, useLayoutEffect } from "react";
+import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
 import type { SelectionViewProps } from "@/types/ui/terminal";
 
 const ITEMS_PER_PAGE = 24;
@@ -78,6 +78,7 @@ export function SelectionView({
   // ensure it stays in view when the user navigates with the keyboard. We
   // intentionally use a mutable ref to avoid unnecessary re-renders.
   const selectedRef = useRef<HTMLButtonElement | null>(null);
+  const selectionViewRef = useRef<HTMLDivElement>(null);
 
   // Reset to the last page & last item when items change
   useEffect(() => {
@@ -88,6 +89,7 @@ export function SelectionView({
       setPage(lastPage);
       setSelectedIndex(lastIndexOnPage);
       prevItemsRef.current = items;
+      selectionViewRef.current?.focus({ preventScroll: true });
     }
   }, [items]);
 
@@ -107,71 +109,103 @@ export function SelectionView({
     }
   });
 
-  // --- Keyboard navigation (element-scoped) ---
+  // --- Keyboard navigation (element-scoped + scroll-container fallback) ---
+  const applyNavigationKey = useCallback(
+    (key: string): boolean => {
+      switch (key) {
+        case "ArrowUp": {
+          setIsKeyboardMode(true);
+          const hasPrev = page > 0;
+
+          // Skip pagination buttons - only navigate through actual items
+          if (selectedIndex > 0) {
+            setSelectedIndex((i) => i - 1);
+          } else if (hasPrev) {
+            // Seamlessly load previous page and position cursor at last item
+            setPage((p) => p - 1);
+            // Calculate the last item index on the previous page
+            const prevPageStartIdx = (page - 1) * ITEMS_PER_PAGE;
+            const prevPageEndIdx = Math.min(prevPageStartIdx + ITEMS_PER_PAGE, validItems.length);
+            const lastItemIndex = prevPageEndIdx - prevPageStartIdx - 1;
+            setSelectedIndex(lastItemIndex);
+          } else {
+            // At the very first item - stay there
+            setSelectedIndex(0);
+          }
+          return true;
+        }
+        case "ArrowDown": {
+          setIsKeyboardMode(true);
+          // Skip pagination buttons - only navigate through actual items
+          if (selectedIndex < visibleItems.length - 1) {
+            setSelectedIndex((i) => i + 1);
+          } else if (hasMoreResults) {
+            // Seamlessly load next page and position cursor at first item
+            setPage((p) => p + 1);
+            setSelectedIndex(0);
+          } else {
+            // At the very last item - stay there
+            setSelectedIndex(visibleItems.length - 1);
+          }
+          return true;
+        }
+        case "Enter": {
+          // Only handle actual item selection, not pagination
+          if (selectedIndex < visibleItems.length && visibleItems[selectedIndex]) {
+            onSelectAction(visibleItems[selectedIndex]);
+          }
+          return true;
+        }
+        case "Escape": {
+          onExitAction();
+          return true;
+        }
+        default:
+          return false;
+      }
+    },
+    [
+      page,
+      selectedIndex,
+      validItems.length,
+      visibleItems,
+      hasMoreResults,
+      onSelectAction,
+      onExitAction,
+    ],
+  );
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    // Only prevent default for keys we're handling
-    if (["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)) {
+    if (e.defaultPrevented) return;
+    if (applyNavigationKey(e.key)) {
       e.preventDefault();
-
-      // Enter keyboard mode when arrow keys are used
-      if (["ArrowUp", "ArrowDown"].includes(e.key)) {
-        setIsKeyboardMode(true);
-      }
-    }
-    switch (e.key) {
-      case "ArrowUp": {
-        const hasPrev = page > 0;
-
-        // Skip pagination buttons - only navigate through actual items
-        if (selectedIndex > 0) {
-          setSelectedIndex((i) => i - 1);
-        } else if (hasPrev) {
-          // Seamlessly load previous page and position cursor at last item
-          setPage((p) => p - 1);
-          // Calculate the last item index on the previous page
-          const prevPageStartIdx = (page - 1) * ITEMS_PER_PAGE;
-          const prevPageEndIdx = Math.min(prevPageStartIdx + ITEMS_PER_PAGE, validItems.length);
-          const lastItemIndex = prevPageEndIdx - prevPageStartIdx - 1;
-          setSelectedIndex(lastItemIndex);
-        } else {
-          // At the very first item - stay there
-          setSelectedIndex(0);
-        }
-        break;
-      }
-      case "ArrowDown": {
-        // Skip pagination buttons - only navigate through actual items
-        if (selectedIndex < visibleItems.length - 1) {
-          setSelectedIndex((i) => i + 1);
-        } else if (hasMoreResults) {
-          // Seamlessly load next page and position cursor at first item
-          setPage((p) => p + 1);
-          setSelectedIndex(0);
-        } else {
-          // At the very last item - stay there
-          setSelectedIndex(visibleItems.length - 1);
-        }
-        break;
-      }
-      case "Enter": {
-        // Only handle actual item selection, not pagination
-        if (selectedIndex < visibleItems.length && visibleItems[selectedIndex]) {
-          onSelectAction(visibleItems[selectedIndex]);
-        }
-        break;
-      }
-      case "Escape": {
-        onExitAction();
-        break;
-      }
     }
   };
 
   // Auto-focus the selection view on mount so keyboard navigation works immediately
-  const selectionViewRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    selectionViewRef.current?.focus();
+    selectionViewRef.current?.focus({ preventScroll: true });
   }, []);
+
+  // Handle navigation keys directly when the terminal scroll container holds focus outside SelectionView.
+  useEffect(() => {
+    const container = scrollContainerRef?.current;
+    if (!container) return undefined;
+
+    const handleContainerKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.target instanceof Node && selectionViewRef.current?.contains(e.target)) return;
+      if (applyNavigationKey(e.key)) {
+        e.preventDefault();
+        selectionViewRef.current?.focus({ preventScroll: true });
+      }
+    };
+
+    container.addEventListener("keydown", handleContainerKeyDown);
+    return () => {
+      container.removeEventListener("keydown", handleContainerKeyDown);
+    };
+  }, [applyNavigationKey, scrollContainerRef]);
 
   // No longer exit keyboard mode on mouse move - too aggressive
 
@@ -281,6 +315,7 @@ export function SelectionView({
               const prevPageStartIdx = (page - 1) * ITEMS_PER_PAGE;
               const prevPageEndIdx = Math.min(prevPageStartIdx + ITEMS_PER_PAGE, validItems.length);
               setSelectedIndex(prevPageEndIdx - prevPageStartIdx - 1);
+              selectionViewRef.current?.focus({ preventScroll: true });
             }}
             aria-label={`Show previous ${ITEMS_PER_PAGE} results`}
           >
@@ -296,6 +331,7 @@ export function SelectionView({
             onClick={() => {
               setPage((p) => p + 1);
               setSelectedIndex(0);
+              selectionViewRef.current?.focus({ preventScroll: true });
             }}
             aria-label={`Show next ${Math.min(ITEMS_PER_PAGE, validItems.length - endIdx)} results`}
           >

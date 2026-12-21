@@ -1,0 +1,32 @@
+/**
+ * Social Media Card Hover Effects (CSS Module)
+ * Scoped component styling for SocialCardClient.
+ */
+
+.socialCard {
+  position: relative;
+  border: 1px solid transparent;
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.4s ease;
+  --accent: #3b82f6;
+  --accent-rgb: 59 130 246;
+}
+
+.socialBanner {
+  transition: transform 0.4s ease;
+}
+
+.socialCard:hover .socialBanner {
+  transform: scale(1.02);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .socialCard:hover {
+    box-shadow: 0 6px 18px -4px rgb(var(--accent-rgb) / 0.45);
+  }
+
+  .socialCard:hover .socialBanner {
+    transform: scale(1.04);
+  }
+}

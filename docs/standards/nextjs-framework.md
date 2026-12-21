@@ -15,7 +15,7 @@ application behavior; do not infer behavior from a major-version label.
 | ----------------------- | ------------------------------------------------------ | ---------------- |
 | Next.js                 | `package.json`, `node_modules/next/package.json`       | 16.4.6           |
 | React                   | `package.json`, `node_modules/react/package.json`      | 19.2.4           |
-| Vitest                  | `package.json`, `node_modules/vitest/package.json`     | 4.1.2            |
+| Vitest                  | `package.json`, `node_modules/vitest/package.json`     | 4.1.12           |
 | next-mdx-remote         | `package.json`, `node_modules/next-mdx-remote`         | 6.0.0            |
 | remark-gfm              | `package.json`, `node_modules/remark-gfm/package.json` | 4.0.1            |
 | Node package floor      | `node_modules/next/package.json`                       | `>=20.9.0`       |
@@ -69,7 +69,7 @@ Installed-source evidence: `node_modules/next/dist/server/config.js:330-331` rej
 The Next 16 transform rejects route segment configurations while Cache Components are
 enabled. Verify this against the installed version before changing a segment.
 
-Installed Next 16.1.6 reads `NEXT_DEPLOYMENT_ID` in
+Installed Next 16.4.6 reads `NEXT_DEPLOYMENT_ID` in
 `node_modules/next/dist/server/config.js` and appends it through
 `node_modules/next/dist/shared/lib/deployment-id.js`. `generateBuildId` is separate and
 does not version static asset URLs by itself. `NEXT_DEPLOYMENT_ID` is the canonical input:
