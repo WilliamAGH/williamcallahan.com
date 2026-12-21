@@ -34,7 +34,7 @@ const GLOBAL_IGNORES = [
   "**/*.mdx", // Skip MDX files entirely - the parser doesn't handle JSX in lists correctly
 ];
 
-const CODE_FILES = ["**/*.{js,jsx,ts,tsx}"];
+const CODE_FILES = ["**/*.{js,mjs,jsx,ts,tsx}"];
 const CODE_FILES_IGNORES = ["**/*.mdx", "**/*.d.ts", "scripts/**/*", "config/**/*"];
 
 const config = defineConfig(
