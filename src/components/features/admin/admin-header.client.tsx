@@ -59,7 +59,6 @@ export function AdminHeader() {
       {isClerkConfigured && (
         <div className="flex items-center">
           <UserButton
-            afterSignOutUrl="/"
             appearance={{
               elements: {
                 avatarBox: "h-[32px] w-[32px]",

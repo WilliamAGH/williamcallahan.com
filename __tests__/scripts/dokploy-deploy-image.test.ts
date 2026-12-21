@@ -376,7 +376,8 @@ esac
       }
       const [code] = await once(child, "close");
       expect(output).not.toMatch(/access-(id|secret)-canary|dokploy-key-canary/);
-      const calls = (await readFile(callLog, "utf8")).split("CALL\n").filter(Boolean);
+      const rawCallLog = await readFile(callLog, "utf8");
+      const calls = rawCallLog.split("CALL\n").filter(Boolean);
       return { code, output, probes: calls.filter((call) => call.includes("release-probe=")) };
     };
 
