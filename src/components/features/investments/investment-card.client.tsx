@@ -87,13 +87,7 @@ export function InvestmentCardClient({
                 {/* Partition repeated image markup, not the native company text or financial values. */}
                 <Suspense fallback={null}>
                   {website ? (
-                    <ExternalLink
-                      href={website}
-                      title={name}
-                      rawTitle={true}
-                      showIcon={false}
-                      className="block"
-                    >
+                    <ExternalLink href={website} title={name} showIcon={false} className="block">
                       <LogoImage
                         src={logoData.url}
                         width={48}

@@ -36,7 +36,6 @@ export function ExternalLink({
   showIcon = true,
   className = "",
   title,
-  rawTitle = false,
   icon,
   target,
   rel,
@@ -75,7 +74,7 @@ export function ExternalLink({
       target="_blank"
       rel="noopener noreferrer"
       className={cn(className, "hover:text-gray-600 dark:hover:text-gray-300 transition-colors")}
-      title={rawTitle ? title : title || `Visit ${href} (opens in new tab)`}
+      title={title}
     >
       {normalizedChildren}
       {icon ??

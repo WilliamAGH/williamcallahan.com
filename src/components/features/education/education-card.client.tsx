@@ -57,7 +57,6 @@ export function EducationCardClient({
             <ExternalLink
               href={website}
               title={institution}
-              rawTitle={true}
               showIcon={false}
               className="block w-full h-full"
             >
