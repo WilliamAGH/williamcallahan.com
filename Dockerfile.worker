@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+##
+## Self-hosted `workerd` placement of the williamcallahan.com Cloudflare Worker.
+## Runs the OpenNext `.open-next` standalone bundle using the existing DATABASE_URL fallback
+## in src/lib/db/connection.ts while keeping the existing Node `Dockerfile` untouched.
+##
+
+ARG BASE_REGISTRY=docker.io/library
+ARG NODE_VERSION=24.22.1
+# Mirrors the `workerd` version pinned in pnpm-lock.yaml.
+ARG WORKERD_VERSION=1.20261207.1
+
+FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/node:${NODE_VERSION}-bookworm-slim AS workerd-binary
+ARG TARGETARCH
+ARG WORKERD_VERSION
+WORKDIR /tmp/workerd
+RUN case "$TARGETARCH" in \
+      amd64) package="workerd-linux-64" ;; \
+      arm64) package="workerd-linux-arm64" ;; \
+      *) echo "ERROR: unsupported TARGETARCH $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && npm pack "@cloudflare/${package}@${WORKERD_VERSION}" \
+    && tar -xzf ./*.tgz \
+    && install -m 0755 package/bin/workerd /workerd
+
+FROM ${BASE_REGISTRY}/node:${NODE_VERSION}-bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 worker \
+    && useradd --uid 10001 --gid worker --home-dir /srv/wc-worker --no-create-home --shell /usr/sbin/nologin worker \
+    && mkdir -p /srv/wc-worker/do \
+    && chown -R worker:worker /srv/wc-worker
+
+COPY --from=workerd-binary /workerd /usr/local/bin/workerd
+COPY workerd.capnp /srv/wc-worker/workerd.capnp
+COPY .open-next/ /srv/wc-worker/.open-next/
+
+ENV HOME_WORKER=1 \
+    OTEL_RESOURCE_ATTRIBUTES=cloud.platform=dokploy
+
+USER worker
+EXPOSE 3000
+
+HEALTHCHECK --interval=10s --timeout=15s --start-period=30s --retries=3 \
+  CMD ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/health"]
+
+CMD ["workerd", "serve", "/srv/wc-worker/workerd.capnp", "--experimental"]
