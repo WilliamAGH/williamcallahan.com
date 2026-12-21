@@ -146,7 +146,7 @@ export function SocialCardClient({ social }: SocialCardProps): JSX.Element {
   return (
     <div
       className={cn(
-        "relative flex flex-col bg-gray-50 dark:bg-gray-800/40 ring-0 rounded-2xl overflow-hidden shadow-md border border-transparent group h-full transition-transform min-h-[260px]",
+        "relative flex flex-col bg-gray-50 dark:bg-gray-800/40 ring-0 rounded-2xl overflow-hidden shadow-md border border-transparent group h-full social-card transition-transform min-h-[260px]",
         styles.socialCard,
         cardBrandClass,
       )}
