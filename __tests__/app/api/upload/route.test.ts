@@ -8,8 +8,8 @@ import { parsePdfFromBuffer } from "@/lib/books/pdf-parser";
 import { parseEpubFromBuffer } from "@/lib/books/epub-parser";
 
 const mockedAuth = vi.hoisted(() =>
-  vi.fn<() => Promise<{ userId: string | null }>>(() =>
-    Promise.resolve({ userId: "user_test_123" }),
+  vi.fn<() => Promise<{ userId: string | null; sessionClaims?: unknown }>>(() =>
+    Promise.resolve({ userId: "user_test_123", sessionClaims: { metadata: { role: "admin" } } }),
   ),
 );
 
@@ -36,7 +36,10 @@ vi.mock("@/lib/books/epub-parser", () => ({
 describe("Upload API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedAuth.mockResolvedValue({ userId: "user_test_123" });
+    mockedAuth.mockResolvedValue({
+      userId: "user_test_123",
+      sessionClaims: { metadata: { role: "admin" } },
+    });
   });
 
   describe("authentication", () => {
@@ -77,6 +80,25 @@ describe("Upload API", () => {
 
       const data = await response.json();
       expect(data).toEqual({ success: false, error: "Unauthorized" });
+      expect(writeBinaryS3).not.toHaveBeenCalled();
+    });
+
+    it("returns 403 when signed in without admin role", async () => {
+      mockedAuth.mockResolvedValueOnce({ userId: "user_viewer", sessionClaims: {} });
+      const formData = new FormData();
+      formData.set("fileType", "book-pdf");
+
+      const request = new Request("http://localhost/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const response = await POST(request);
+      expect(response.status).toBe(403);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+
+      const data = await response.json();
+      expect(data).toEqual({ success: false, error: "Forbidden" });
       expect(writeBinaryS3).not.toHaveBeenCalled();
     });
   });

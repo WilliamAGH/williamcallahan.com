@@ -36,8 +36,7 @@ COPY --from=workerd-binary /workerd /usr/local/bin/workerd
 COPY workerd.capnp /srv/wc-worker/workerd.capnp
 COPY .open-next/ /srv/wc-worker/.open-next/
 
-ENV HOME_WORKER=1 \
-    OTEL_RESOURCE_ATTRIBUTES=cloud.platform=dokploy
+ENV OTEL_RESOURCE_ATTRIBUTES=cloud.platform=dokploy
 
 USER worker
 EXPOSE 3000

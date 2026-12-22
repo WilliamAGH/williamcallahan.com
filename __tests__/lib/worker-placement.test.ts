@@ -3,7 +3,7 @@ import {
   PLACEMENT_MARKER_HEADER,
   isEligibleForOriginPlacement,
   routeWithOriginPlacement,
-} from "@/lib/worker-placement";
+} from "@/lib/worker-placement.mjs";
 
 describe("worker-placement", () => {
   it("treats GET/HEAD page requests as eligible and skips POST, static assets, and marked requests", () => {
@@ -83,18 +83,17 @@ describe("worker-placement", () => {
     expect(localFetch).toHaveBeenCalledTimes(2);
   });
 
-  it("never calls ORIGIN_LINK when HOME_WORKER is set (prevents recursion)", async () => {
-    const originFetch = vi.fn<() => Promise<Response>>(async () => new Response("should-not-run"));
+  it("serves locally without error when ORIGIN_LINK is not bound", async () => {
     const localFetch = vi.fn<() => Promise<Response>>(
       async () => new Response("direct-home", { status: 200 }),
     );
     const res = await routeWithOriginPlacement(
       new Request("https://williamcallahan.com/"),
-      { HOME_WORKER: "1", ORIGIN_LINK: { fetch: originFetch } },
+      {},
       {},
       { fetch: localFetch },
     );
     expect(await res.text()).toBe("direct-home");
-    expect(originFetch).not.toHaveBeenCalled();
+    expect(localFetch).toHaveBeenCalledTimes(1);
   });
 });

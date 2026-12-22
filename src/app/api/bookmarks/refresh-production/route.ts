@@ -12,7 +12,7 @@ import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { z } from "zod/v4";
 import { resolveDatabaseAccessMode } from "@/lib/db/connection";
-import { isMissingClerkMiddlewareError } from "@/lib/utils/api-utils";
+import { hasClerkAdminRole, isMissingClerkMiddlewareError } from "@/lib/utils/api-utils";
 import { envLogger } from "@/lib/utils/env-logger";
 import { getErrorMessage } from "@/lib/utils/error-utils";
 import { bookmarkRefreshResponseSchema } from "@/types/schemas/bookmark";
@@ -39,10 +39,13 @@ export async function POST(): Promise<NextResponse> {
   }
 
   try {
-    const { userId } = await auth();
+    const { userId, sessionClaims } = await auth();
 
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!hasClerkAdminRole(sessionClaims)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
   } catch (error) {
     if (!isMissingClerkMiddlewareError(error)) {

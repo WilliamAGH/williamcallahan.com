@@ -12,7 +12,7 @@ import type { deleteFromS3 } from "@/lib/s3/objects";
 import type { resolveDefaultEndpointCompatibleEmbeddingConfig } from "@/lib/ai/openai-compatible/feature-config";
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn<() => Promise<{ userId: string | null }>>(),
+  auth: vi.fn<() => Promise<{ userId: string | null; sessionClaims?: unknown }>>(),
   writeBinaryS3: vi.fn<typeof writeBinaryS3>(),
   deleteFromS3: vi.fn<typeof deleteFromS3>(),
   ingestEpubBuffer: vi.fn<typeof ingestEpubBuffer>(),
@@ -47,7 +47,10 @@ vi.mock("@/lib/ai/openai-compatible/feature-config", () => ({
 describe("POST /api/admin/upload", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.auth.mockResolvedValue({ userId: "user_admin" });
+    mocks.auth.mockResolvedValue({
+      userId: "user_admin",
+      sessionClaims: { metadata: { role: "admin" } },
+    });
     mocks.writeBinaryS3.mockResolvedValue(undefined);
     mocks.deleteFromS3.mockResolvedValue(undefined);
     mocks.resolveEmbeddingConfig.mockReturnValue(null);
@@ -66,6 +69,18 @@ describe("POST /api/admin/upload", () => {
       new Request("http://localhost/api/admin/upload", { method: "POST", body: form }),
     );
     expect(response.status).toBe(401);
+    expect(mocks.writeBinaryS3).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 when signed in without admin role", async () => {
+    mocks.auth.mockResolvedValueOnce({ userId: "user_viewer", sessionClaims: {} });
+    const form = new FormData();
+    form.set("destination", "images/");
+
+    const response = await POST(
+      new Request("http://localhost/api/admin/upload", { method: "POST", body: form }),
+    );
+    expect(response.status).toBe(403);
     expect(mocks.writeBinaryS3).not.toHaveBeenCalled();
   });
 

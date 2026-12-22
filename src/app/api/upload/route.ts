@@ -25,7 +25,11 @@ import { ingestEpubBuffer } from "@/lib/books/epub-ingestion";
 import { parsePdfFromBuffer } from "@/lib/books/pdf-parser";
 import { resolveDefaultEndpointCompatibleEmbeddingConfig } from "@/lib/ai/openai-compatible/feature-config";
 import { z } from "zod/v4";
-import { isMissingClerkMiddlewareError, requireCloudflareHeaders } from "@/lib/utils/api-utils";
+import {
+  hasClerkAdminRole,
+  isMissingClerkMiddlewareError,
+  requireCloudflareHeaders,
+} from "@/lib/utils/api-utils";
 import logger from "@/lib/utils/logger";
 
 // Maximum file size: 100MB
@@ -121,11 +125,17 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const { userId } = await auth();
+    const { userId, sessionClaims } = await auth();
     if (!userId) {
       return NextResponse.json(
         { success: false, error: "Unauthorized" },
         { status: 401, headers: CORS_HEADERS },
+      );
+    }
+    if (!hasClerkAdminRole(sessionClaims)) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden" },
+        { status: 403, headers: CORS_HEADERS },
       );
     }
   } catch (error) {

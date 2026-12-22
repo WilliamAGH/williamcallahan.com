@@ -20,9 +20,9 @@ type RouteMatcher = (request: RequestLike) => boolean;
 interface MockServerAuth {
   userId: string | null;
   sessionId: string | null;
-  sessionClaims: null;
+  sessionClaims: unknown;
   getToken: Mock<() => Promise<string | null>>;
-  protect: Mock<() => void>;
+  protect: Mock<() => Promise<{ userId: string; sessionClaims: unknown }>>;
 }
 
 // Mock clerkMiddleware - returns a pass-through middleware
@@ -59,7 +59,9 @@ export const auth = vi.fn<() => MockServerAuth>(() => ({
   sessionId: null,
   sessionClaims: null,
   getToken: vi.fn<() => Promise<string | null>>().mockResolvedValue(null),
-  protect: vi.fn<() => void>(),
+  protect: vi
+    .fn<() => Promise<{ userId: string; sessionClaims: unknown }>>()
+    .mockResolvedValue({ userId: "user_test", sessionClaims: { metadata: { role: "admin" } } }),
 }));
 
 // Mock currentUser() - returns null (no user in tests by default)

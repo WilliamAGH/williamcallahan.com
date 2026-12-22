@@ -10,7 +10,7 @@ import { S3NotFoundError } from "@/lib/s3/errors";
 import type { ingestEpubFromS3 } from "@/lib/books/epub-ingestion";
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn<() => Promise<{ userId: string | null }>>(),
+  auth: vi.fn<() => Promise<{ userId: string | null; sessionClaims?: unknown }>>(),
   ingestEpubFromS3: vi.fn<typeof ingestEpubFromS3>(),
 }));
 
@@ -25,7 +25,10 @@ vi.mock("@/lib/books/epub-ingestion", () => ({
 describe("POST /api/books/ingest", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.auth.mockResolvedValue({ userId: "user_admin_1" });
+    mocks.auth.mockResolvedValue({
+      userId: "user_admin_1",
+      sessionClaims: { metadata: { role: "admin" } },
+    });
   });
 
   it("returns 401 when unauthenticated", async () => {
@@ -38,6 +41,19 @@ describe("POST /api/books/ingest", () => {
 
     const res = await POST(req);
     expect(res.status).toBe(401);
+    expect(mocks.ingestEpubFromS3).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 when signed in without admin role", async () => {
+    mocks.auth.mockResolvedValueOnce({ userId: "user_viewer", sessionClaims: {} });
+    const req = new Request("http://localhost/api/books/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ s3Key: "books/epubs/book.epub" }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(403);
     expect(mocks.ingestEpubFromS3).not.toHaveBeenCalled();
   });
 

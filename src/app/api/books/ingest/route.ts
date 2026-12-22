@@ -14,7 +14,11 @@ import { NextResponse } from "next/server";
 import { ingestEpubFromS3 } from "@/lib/books/epub-ingestion";
 import { isAllowedEpubS3Key } from "@/lib/books/epub-s3";
 import { S3NotFoundError } from "@/lib/s3/errors";
-import { isMissingClerkMiddlewareError, requireCloudflareHeaders } from "@/lib/utils/api-utils";
+import {
+  hasClerkAdminRole,
+  isMissingClerkMiddlewareError,
+  requireCloudflareHeaders,
+} from "@/lib/utils/api-utils";
 import logger from "@/lib/utils/logger";
 import { epubIngestRequestSchema } from "@/types/books/ingestion";
 
@@ -30,15 +34,18 @@ function hasValidIngestSecret(request: Request): boolean {
   return timingSafeEqual(a, b);
 }
 
-async function isAuthorized(request: Request): Promise<boolean> {
-  if (hasValidIngestSecret(request)) return true;
+async function authorizeIngestRequest(
+  request: Request,
+): Promise<"authorized" | "unauthenticated" | "forbidden"> {
+  if (hasValidIngestSecret(request)) return "authorized";
 
   try {
-    const { userId } = await auth();
-    return Boolean(userId);
+    const { userId, sessionClaims } = await auth();
+    if (!userId) return "unauthenticated";
+    return hasClerkAdminRole(sessionClaims) ? "authorized" : "forbidden";
   } catch (error) {
     if (isMissingClerkMiddlewareError(error)) {
-      return false;
+      return "unauthenticated";
     }
     throw error;
   }
@@ -50,10 +57,17 @@ export async function POST(request: Request): Promise<Response> {
   });
   if (cloudflareResponse) return cloudflareResponse;
 
-  if (!(await isAuthorized(request))) {
+  const authStatus = await authorizeIngestRequest(request);
+  if (authStatus === "unauthenticated") {
     return NextResponse.json(
       { success: false, error: "Authentication required to ingest EPUB files." },
       { status: 401 },
+    );
+  }
+  if (authStatus === "forbidden") {
+    return NextResponse.json(
+      { success: false, error: "Admin access required to ingest EPUB files." },
+      { status: 403 },
     );
   }
 
