@@ -18,7 +18,7 @@ const DEFAULT_LIMIT = 1;
 const DEFAULT_RELATED_LIMIT = 8;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const BOOKMARK_SITE_ORIGIN = "https://williamcallahan.com";
-const DEFAULT_MODEL = "muse-glimmer-1.5-self-hosted";
+const DEFAULT_MODEL = "muse-glimmer-1.5";
 const AI_OUTPUT_SCHEMA = z.object({
   aliasMappings: z
     .array(z.object({ alias: z.string().min(1), canonical: z.string().min(1) }))

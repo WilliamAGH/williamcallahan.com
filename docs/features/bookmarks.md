@@ -100,7 +100,7 @@ DEPLOYMENT_ENV=production NODE_ENV=production node scripts/backfill-bookmark-emb
 
 ### Tag Alias Canonicalization Ingestion
 
-- `scripts/ingest-bookmark-tag-aliases.node.mjs` asks `muse-glimmer-1.5-self-hosted` to propose equivalent tags using the seed bookmark and its embedding-nearest neighbors. The job does not inherit the model used for interactive bookmark analysis.
+- `scripts/ingest-bookmark-tag-aliases.node.mjs` asks `muse-glimmer-1.5` to propose equivalent tags using the seed bookmark and its embedding-nearest neighbors. The job does not inherit the model used for interactive bookmark analysis.
 - Each run can process one seed bookmark (plus up to 8 similar bookmarks by default), ask the LLM for alias-to-canonical tag mappings, and write results to `bookmarks_tags` + `bookmarks_tags_links`.
 - Alias tags are stored in `bookmarks_tags` (`tag_status='alias'`) and mapped to canonical primary tags through `bookmarks_tags_links`.
 - Runtime taxonomy reads and the CLI share terminal/cycle-safe SQL in `src/lib/db/bookmark-tag-aliases.mjs`. Existing cycles resolve deterministically by primary status, member count, creation time, then slug; tag identities and bookmark member links are retained.
