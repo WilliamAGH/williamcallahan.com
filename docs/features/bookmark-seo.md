@@ -36,8 +36,9 @@ names no single page and stays a 404.
 
 `src/app/bookmarks/[slug]/page.tsx` sets `instant = false` and the segment has no `loading.tsx`. A
 crawler matched by `htmlLimitedBots` therefore receives a real 308 for a renamed bookmark and a real
-404 for a missing one. Other clients receive the static shell first and follow the same redirect in
-the browser.
+404 for a missing one. The Workers build matches every client.
+On the Node.js build, other clients receive the static shell first and follow the same redirect in the
+browser.
 
 `BookmarkTopicHubOverview` renders topic synthesis and a resource-comparison
 `<table>` on the server. These give canonical page-one hubs useful comparative
