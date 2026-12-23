@@ -112,11 +112,9 @@ describe("OpenAI-Compatible AI configuration and browser client", () => {
       vi.stubEnv("AI_BOOK_ANALYSIS_LLM_MODEL", undefined);
       vi.stubEnv("AI_BOOKMARK_ANALYSIS_LLM_MODEL", undefined);
 
-      expect(resolveOpenAiCompatibleFeatureConfig("book-analysis").model).toBe(
-        "muse-glimmer-1.5-self-hosted",
-      );
+      expect(resolveOpenAiCompatibleFeatureConfig("book-analysis").model).toBe("muse-glimmer-1.5");
       expect(resolveOpenAiCompatibleFeatureConfig("bookmark-analysis").model).toBe(
-        "muse-glimmer-1.5-self-hosted",
+        "muse-glimmer-1.5",
       );
       expect(resolveOpenAiCompatibleFeatureConfig("terminal_chat").model).toBe("default-model");
 
