@@ -230,23 +230,17 @@ async function loadUrlSlugOwners(): Promise<ReadonlyMap<string, string>> {
 }
 
 // Every unknown slug reaches this lookup and production disables `"use cache"`, so the process
-// holds one copy: probing made-up slugs costs one table read per TTL, not one per request.
-let urlSlugOwners: { expiresAt: number; owners: Promise<ReadonlyMap<string, string>> } | null =
-  null;
+// keeps the finished map: probing made-up slugs does not read the table on every request. It never
+// keeps the pending promise, because a Workers request that awaits a query started by another
+// request hangs when that request is canceled.
+let urlSlugOwners: { expiresAt: number; owners: ReadonlyMap<string, string> } | null = null;
 
 async function resolveRenamedBookmarkId(slug: string): Promise<string | null> {
   if (!urlSlugOwners || urlSlugOwners.expiresAt <= getMonotonicTime()) {
-    const loading = {
-      expiresAt: getMonotonicTime() + CACHE_TTL_SECONDS * 1000,
-      owners: loadUrlSlugOwners(),
-    };
-    urlSlugOwners = loading;
-    loading.owners.catch(() => {
-      if (urlSlugOwners === loading) urlSlugOwners = null;
-    });
+    const owners = await loadUrlSlugOwners();
+    urlSlugOwners = { expiresAt: getMonotonicTime() + CACHE_TTL_SECONDS * 1000, owners };
   }
-  const owners = await urlSlugOwners.owners;
-  return owners.get(slug) ?? null;
+  return urlSlugOwners.owners.get(slug) ?? null;
 }
 
 export async function resolveBookmarkIdFromSlug(slug: string): Promise<string | null> {

@@ -375,12 +375,14 @@ describe("Bookmark Slug Mapping", () => {
       },
     );
 
-    it("reads the bookmark table at most once while many unknown slugs are probed", async () => {
+    it("does not read the bookmark table again for each unknown slug", async () => {
       mockGetBookmarkIdBySlug.mockResolvedValue(null);
       queryMocks.getBookmarkSelectById.mockResolvedValue(false);
       mockGetSlugMappingRows.mockResolvedValue([]);
 
-      await Promise.all(["probe-1", "probe-2", "probe-3"].map(resolveBookmarkIdFromSlug));
+      await resolveBookmarkIdFromSlug("probe-1");
+      await resolveBookmarkIdFromSlug("probe-2");
+      await resolveBookmarkIdFromSlug("probe-3");
 
       expect(mockGetSlugMappingRows.mock.calls.length).toBeLessThanOrEqual(1);
     });
