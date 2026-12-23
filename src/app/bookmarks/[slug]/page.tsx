@@ -32,16 +32,18 @@ import { buildBookmarkPath, selectBestImage } from "@/lib/bookmarks/bookmark-hel
 import { resolveBookmarkIdFromSlug } from "@/lib/bookmarks/slug-helpers";
 import { envLogger } from "@/lib/utils/env-logger";
 import { cacheContextGuards } from "@/lib/cache";
-import { getDisplayHostname } from "@/lib/utils/url-utils";
+import { getDisplayHostname, safeExternalHref } from "@/lib/utils/url-utils";
 import { getCachedAnalysis } from "@/lib/ai-analysis/reader.server";
 import { isBookmarkSourceUnavailable } from "@/lib/bookmarks/analysis/extract-context";
 import type { BookmarkPageContext } from "@/types/api";
 import type { UnifiedBookmark } from "@/types/schemas/bookmark";
 import type { BookmarkAiAnalysisResponse } from "@/types/schemas/bookmark-ai-analysis";
-// CRITICAL: generateStaticParams() remains intentionally disabled for bookmarks.
-// The sitemap now streams paginated S3 data at request time, so the build no longer
-// enumerates bookmark slugs up-front. This keeps rendering dynamic while still
-// producing full SEO coverage.
+// CRITICAL: generateStaticParams() remains intentionally disabled for bookmarks: slugs live in
+// the database and change without a deploy.
+
+// A segment `loading.tsx` would commit a 200 before the slug lookup settles, so a renamed bookmark
+// could not answer 308 nor a missing one 404, and the article would arrive as a hidden segment.
+export const instant = false;
 
 const BOOKMARK_PAGE_CACHE_SECONDS = Math.max(
   3600,
@@ -117,6 +119,16 @@ async function findBookmarkBySlug(slug: string): Promise<UnifiedBookmark | null>
 }
 
 /**
+ * A failed read must fail the page: rendering with a null analysis would make the client
+ * regenerate and overwrite the persisted row, and would drop the page from search.
+ */
+async function loadBookmarkAnalysis(bookmark: UnifiedBookmark) {
+  return isBookmarkSourceUnavailable(bookmark)
+    ? null
+    : getCachedAnalysis<BookmarkAiAnalysisResponse>("bookmarks", bookmark.id);
+}
+
+/**
  * Generate metadata for this bookmark page
  */
 export async function generateMetadata({ params }: BookmarkPageContext): Promise<Metadata> {
@@ -132,23 +144,26 @@ export async function generateMetadata({ params }: BookmarkPageContext): Promise
   const isCanonicalSlug = canonicalSlug === slug;
   const baseMetadata = getStaticPageMetadata(canonicalPath, "bookmarks");
   const domainName = getDisplayHostname(bookmark.url);
+  const cachedAnalysis = isCanonicalSlug ? await loadBookmarkAnalysis(bookmark) : null;
   const graduationVerdict = evaluateBookmarkIndexability({
     note: bookmark.note,
     summary: bookmark.summary,
     description: bookmark.description,
+    hasAnalysis: cachedAnalysis !== null,
     archived: bookmark.archived,
     isPrivate: bookmark.isPrivate,
     isCanonicalSlug,
-    sourceUnavailable: isBookmarkSourceUnavailable(bookmark),
+    sourceUnavailable:
+      isBookmarkSourceUnavailable(bookmark) || safeExternalHref(bookmark.url) === null,
   });
-  const titleCore = graduationVerdict.indexable
+  const titleCore = graduationVerdict.hasFieldNotes
     ? buildGraduatedBookmarkTitle(bookmark.title || "Bookmark", domainName)
     : bookmark.title || "Bookmark";
   const customTitle = generateDynamicTitle(titleCore, "bookmarks");
   const customDescription = graduationVerdict.indexable
     ? buildGraduatedBookmarkDescription({
         note: bookmark.note,
-        summary: bookmark.summary,
+        summary: bookmark.summary || cachedAnalysis?.analysis.summary,
         description: bookmark.description,
         domainName,
       })
@@ -248,11 +263,7 @@ export default async function BookmarkPage({ params }: BookmarkPageContext) {
     { category: "BookmarkPage" },
   );
 
-  // A failed read must fail the page: rendering with a null analysis would make the
-  // client regenerate and overwrite the persisted row.
-  const cachedAnalysis = isBookmarkSourceUnavailable(foundBookmark)
-    ? null
-    : await getCachedAnalysis<BookmarkAiAnalysisResponse>("bookmarks", foundBookmark.id);
+  const cachedAnalysis = await loadBookmarkAnalysis(foundBookmark);
 
   if (cachedAnalysis) {
     envLogger.log(
@@ -267,10 +278,12 @@ export default async function BookmarkPage({ params }: BookmarkPageContext) {
     note: foundBookmark.note,
     summary: foundBookmark.summary,
     description: foundBookmark.description,
+    hasAnalysis: cachedAnalysis !== null,
     archived: foundBookmark.archived,
     isPrivate: foundBookmark.isPrivate,
     isCanonicalSlug: true,
-    sourceUnavailable: isBookmarkSourceUnavailable(foundBookmark),
+    sourceUnavailable:
+      isBookmarkSourceUnavailable(foundBookmark) || safeExternalHref(foundBookmark.url) === null,
   });
 
   const pageTitle = "Bookmark";
@@ -287,7 +300,7 @@ export default async function BookmarkPage({ params }: BookmarkPageContext) {
     description: graduationVerdict.indexable
       ? buildGraduatedBookmarkDescription({
           note: foundBookmark.note,
-          summary: foundBookmark.summary,
+          summary: foundBookmark.summary || cachedAnalysis?.analysis.summary,
           description: foundBookmark.description,
           domainName,
         })

@@ -121,9 +121,11 @@ describe("Search-engine discoverability contracts", () => {
       const result = robots();
       const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
       expect(rules?.disallow).toEqual(
-        expect.arrayContaining(["/api/admin/", "/api/upload/", "/api/debug/"]),
+        expect.arrayContaining(["/api/admin/", "/api/upload", "/api/debug/"]),
       );
       expect(rules?.disallow).not.toContain("/sign-in");
+      // Pages are excluded with noindex, which a crawler reads only when it may fetch the page.
+      expect([rules?.disallow].flat().every((path) => path?.startsWith("/api/"))).toBe(true);
     } finally {
       vi.unstubAllEnvs();
     }

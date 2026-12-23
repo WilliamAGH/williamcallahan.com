@@ -5,10 +5,16 @@
  * by using pre-computed mappings instead of generating slugs on-the-fly.
  */
 
-import { getBookmarkIdBySlug, getBookmarkSelectById } from "@/lib/db/queries/bookmarks";
+import {
+  getBookmarkIdBySlug,
+  getBookmarkSelectById,
+  getSlugMappingRowsFromDatabase,
+} from "@/lib/db/queries/bookmarks";
 import type { UnifiedBookmark, BookmarkSlugMapping } from "@/types/schemas/bookmark";
 import { getSlugCacheTTL } from "@/config/related-content.config";
 import { cacheContextGuards, USE_NEXTJS_CACHE, withCacheFallback } from "@/lib/cache";
+import { generateUniqueSlug } from "@/lib/utils/domain-utils";
+import { getMonotonicTime } from "@/lib/utils";
 import logger from "@/lib/utils/logger";
 
 const CACHE_TTL_SECONDS = Math.max(1, Math.ceil(getSlugCacheTTL() / 1000));
@@ -206,10 +212,35 @@ export async function getBulkBookmarkSlugs(
 }
 
 /**
- * Invalidate cached slug mapping reads.
+ * Bookmarks on content-sharing hosts (GitHub, YouTube) were first published under a slug derived
+ * from their URL and later renamed to one derived from their title. Search engines and inbound
+ * links still hold the first slug, which the stored URL reproduces. A URL slug that several
+ * bookmarks share (`youtube-com-watch`) names no single page and is left out.
  */
-export function resetSlugCache(): void {
-  cacheContextGuards.revalidateTag("SlugHelpers", SLUG_MAPPING_CACHE_TAG);
+async function loadUrlSlugOwners(): Promise<ReadonlyMap<string, string>> {
+  const owners = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const { id, url } of await getSlugMappingRowsFromDatabase()) {
+    const urlSlug = generateUniqueSlug(url, []);
+    if (owners.has(urlSlug)) shared.add(urlSlug);
+    owners.set(urlSlug, id);
+  }
+  for (const urlSlug of shared) owners.delete(urlSlug);
+  return owners;
+}
+
+// Every unknown slug reaches this lookup and production disables `"use cache"`, so the process
+// keeps the finished map: probing made-up slugs does not read the table on every request. It never
+// keeps the pending promise, because a Workers request that awaits a query started by another
+// request hangs when that request is canceled.
+let urlSlugOwners: { expiresAt: number; owners: ReadonlyMap<string, string> } | null = null;
+
+async function resolveRenamedBookmarkId(slug: string): Promise<string | null> {
+  if (!urlSlugOwners || urlSlugOwners.expiresAt <= getMonotonicTime()) {
+    const owners = await loadUrlSlugOwners();
+    urlSlugOwners = { expiresAt: getMonotonicTime() + CACHE_TTL_SECONDS * 1000, owners };
+  }
+  return urlSlugOwners.owners.get(slug) ?? null;
 }
 
 export async function resolveBookmarkIdFromSlug(slug: string): Promise<string | null> {
@@ -223,5 +254,5 @@ export async function resolveBookmarkIdFromSlug(slug: string): Promise<string | 
   }
 
   const bookmark = await getBookmarkSelectById(slug);
-  return bookmark?.id ?? null;
+  return bookmark?.id ?? (await resolveRenamedBookmarkId(slug));
 }

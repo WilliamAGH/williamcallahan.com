@@ -18,8 +18,9 @@
  * both the Dockerfile and the importing scripts.
  *
  * The sitemap lists only pages meant for search: static pages, project detail
- * pages, blog posts and thoughts. Bookmark, bookmark tag, blog tag and book
- * pages carry `noindex, follow` (`lib/seo/search-exclusion`) and stay out.
+ * pages, blog posts and thoughts. Blog tag and book pages carry `noindex, follow`
+ * (`lib/seo/search-exclusion`) and stay out; indexable bookmark and bookmark tag
+ * pages are listed in `/bookmarks-sitemap.xml`.
  *
  * @see {@link "../lib/sitemap/bookmark-collectors"} - Bookmark listing last-modified time
  * @see {@link "../lib/sitemap/content-collectors"} - Thought collector

@@ -341,12 +341,50 @@ describe("Bookmark Slug Mapping", () => {
       expect(queryMocks.getBookmarkSelectById).toHaveBeenCalledWith("bookmark1");
     });
 
-    it("returns null after two indexed misses", async () => {
+    it.each([
+      { requested: "github-com-mpfaffenberger-code-puppy", expected: "renamed" },
+      { requested: "youtube-com-watch", expected: null },
+      { requested: "missing", expected: null },
+    ])(
+      "resolves the URL-derived slug a renamed bookmark was first published under: $requested",
+      async ({ requested, expected }) => {
+        mockGetBookmarkIdBySlug.mockResolvedValue(null);
+        queryMocks.getBookmarkSelectById.mockResolvedValue(false);
+        mockGetSlugMappingRows.mockResolvedValue([
+          {
+            id: "renamed",
+            slug: "github-com-code-puppy-agentic-ai",
+            url: "https://github.com/mpfaffenberger/code_puppy",
+            title: "Code Puppy: agentic AI",
+          },
+          {
+            id: "video-1",
+            slug: "youtube-com-first-talk",
+            url: "https://www.youtube.com/watch?v=1",
+            title: "First talk",
+          },
+          {
+            id: "video-2",
+            slug: "youtube-com-second-talk",
+            url: "https://www.youtube.com/watch?v=2",
+            title: "Second talk",
+          },
+        ]);
+
+        await expect(resolveBookmarkIdFromSlug(requested)).resolves.toBe(expected);
+      },
+    );
+
+    it("does not read the bookmark table again for each unknown slug", async () => {
       mockGetBookmarkIdBySlug.mockResolvedValue(null);
       queryMocks.getBookmarkSelectById.mockResolvedValue(false);
+      mockGetSlugMappingRows.mockResolvedValue([]);
 
-      await expect(resolveBookmarkIdFromSlug("missing")).resolves.toBeNull();
-      expect(mockGetSlugMappingRows).not.toHaveBeenCalled();
+      await resolveBookmarkIdFromSlug("probe-1");
+      await resolveBookmarkIdFromSlug("probe-2");
+      await resolveBookmarkIdFromSlug("probe-3");
+
+      expect(mockGetSlugMappingRows.mock.calls.length).toBeLessThanOrEqual(1);
     });
   });
 

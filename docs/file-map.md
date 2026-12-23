@@ -278,7 +278,7 @@ File/Path Functionality Description
   - [x] `bookmark-helpers.ts` `bookmarks` - Canonical bookmark detail-path construction and card-image selection
   - [x] `content-dates.ts` `bookmarks` - Meaningful bookmark/member freshness from content dates, excluding operational timestamps
   - [x] `scraped-content.ts` `bookmarks` - Normalizes Karakeep HTML into clean plain-text bookmark content for persistence/embeddings
-  - [x] `slug-helpers.ts` `bookmarks` - Indexed slug and bookmark-ID resolution
+  - [x] `slug-helpers.ts` `bookmarks` - Slug, bookmark-ID, and renamed-slug resolution
   - [x] **analysis/**
     - [x] `build-prompt.ts` `bookmarks` - LLM prompt builder for bookmark analysis
     - [x] `extract-context.ts` `bookmarks` - Analysis context and blocked-without-retrieved-body availability predicate
@@ -981,7 +981,6 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
 ## Collection-shell loading boundaries
 
 - `src/app/books/[book-slug]/loading.tsx`: uncached book detail boundary (moved from books root).
-- `src/app/bookmarks/[slug]/loading.tsx`: bookmark detail skeleton (moved from bookmarks root).
 - `src/app/bookmarks/tags/loading.tsx`: uncached tag lookup boundary.
 - `src/app/bookmarks/domain/[domainSlug]/route.ts`: legacy HTTP redirects before streaming (replaces the page redirector).
 - `__tests__/app/bookmarks/domain-redirect-response.test.ts`: actual redirect responses under feed/slug-map skew, unknown IDs, and unresolved domains.

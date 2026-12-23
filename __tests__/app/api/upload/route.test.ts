@@ -258,6 +258,10 @@ describe("Upload API", () => {
   });
 
   describe("ePub processing", () => {
+    // With a database configured the route ingests the ePub for real; a landing gate exports one.
+    beforeEach(() => vi.stubEnv("DATABASE_URL", ""));
+    afterEach(() => vi.unstubAllEnvs());
+
     it("uploads and processes ePub successfully", async () => {
       const writeBinaryS3Mock = vi.mocked(writeBinaryS3);
       const parseEpubFromBufferMock = vi.mocked(parseEpubFromBuffer);

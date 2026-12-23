@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
 import { BOOKMARK_TAG_ALIAS_CTE } from "@/lib/db/bookmark-tag-aliases.mjs";
 import { db } from "@/lib/db/connection";
+import { getLatestDate, getSafeDate } from "@/lib/utils/date-format";
+import { safeExternalHref } from "@/lib/utils/url-utils";
 import {
   evaluateBookmarkIndexability,
-  MIN_BOOKMARK_COMBINED_CHARS,
   MIN_BOOKMARK_NOTE_CHARS,
   MIN_BOOKMARK_NOTE_WORDS,
   MIN_TAG_HUB_BOOKMARKS,
@@ -18,7 +19,7 @@ import {
   type GraduatedTagHubSitemapEntry,
 } from "@/types/schemas/bookmark-seo";
 
-const MAX_GRADUATED_BOOKMARK_SITEMAP_ROWS = 2000;
+const MAX_GRADUATED_BOOKMARK_SITEMAP_ROWS = 10_000;
 const MAX_GRADUATED_TAG_SITEMAP_ROWS = 500;
 const MAX_CANDIDATE_HUB_RESOURCES = 24;
 const MAX_MATRIX_RESOURCES = 15;
@@ -32,22 +33,17 @@ export async function listGraduatedBookmarkSitemapEntries(): Promise<
     SELECT b.slug AS "slug",
       coalesce(nullif(btrim(b.modified_at), ''), nullif(btrim(b.source_updated_at), ''),
         b.date_bookmarked) AS "lastModified",
-      b.note AS "note", b.summary AS "summary", b.description AS "description"
+      b.note AS "note", b.summary AS "summary", b.description AS "description",
+      b.url AS "url", a.generated_at AS "analysisGeneratedAt"
     FROM bookmarks b
+    LEFT JOIN ai_analysis_latest a ON a.domain = 'bookmarks' AND a.entity_id = b.id
     WHERE b.archived = false AND b.is_private = false
       AND btrim(b.slug) <> ''
       AND NOT (
         coalesce(b.content->>'crawlStatus', '') = 'blocked'
         AND btrim(coalesce(b.scraped_content_text, '')) = ''
       )
-      AND char_length(regexp_replace(btrim(coalesce(b.note, '')), '[[:space:]]+', ' ', 'g')) >= ${MIN_BOOKMARK_NOTE_CHARS}
-      AND cardinality(regexp_split_to_array(
-        regexp_replace(btrim(coalesce(b.note, '')), '[[:space:]]+', ' ', 'g'),
-        '[[:space:]]+')) >= ${MIN_BOOKMARK_NOTE_WORDS}
-      AND char_length(btrim(concat_ws(' ',
-        nullif(regexp_replace(btrim(coalesce(b.note, '')), '[[:space:]]+', ' ', 'g'), ''),
-        nullif(regexp_replace(btrim(coalesce(b.summary, '')), '[[:space:]]+', ' ', 'g'), ''),
-        nullif(regexp_replace(btrim(coalesce(b.description, '')), '[[:space:]]+', ' ', 'g'), '')))) >= ${MIN_BOOKMARK_COMBINED_CHARS}
+      AND (a.entity_id IS NOT NULL OR btrim(coalesce(b.note, '')) <> '')
     ORDER BY b.date_bookmarked DESC, b.slug ASC
     LIMIT ${MAX_GRADUATED_BOOKMARK_SITEMAP_ROWS}
   `);
@@ -62,13 +58,22 @@ export async function listGraduatedBookmarkSitemapEntries(): Promise<
           note: candidate.note,
           summary: candidate.summary,
           description: candidate.description,
+          hasAnalysis: candidate.analysisGeneratedAt !== null,
           archived: false,
           isPrivate: false,
           isCanonicalSlug: true,
-          sourceUnavailable: false,
+          sourceUnavailable: safeExternalHref(candidate.url) === null,
         }).indexable,
     )
-    .map((candidate) => ({ slug: candidate.slug, lastModified: candidate.lastModified }));
+    .map((candidate) => ({
+      slug: candidate.slug,
+      // The analysis is most of the page's text, so writing one changes the page.
+      lastModified:
+        getLatestDate(
+          getSafeDate(candidate.lastModified),
+          getSafeDate(candidate.analysisGeneratedAt),
+        )?.toISOString() ?? candidate.lastModified,
+    }));
 }
 
 export async function listGraduatedTagHubSitemapEntries(): Promise<GraduatedTagHubSitemapEntry[]> {
