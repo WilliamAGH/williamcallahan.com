@@ -83,6 +83,55 @@ describe("worker-placement", () => {
     expect(localFetch).toHaveBeenCalledTimes(2);
   });
 
+  const answerAfter =
+    (body: string, delayMs: number, status = 200) =>
+    () =>
+      new Promise<Response>((resolve) => {
+        setTimeout(() => resolve(new Response(body, { status })), delayMs);
+      });
+
+  it.each([
+    { name: "home finishes shortly after the delay", home: 30, local: 200, expected: "home" },
+    { name: "home stays silent", home: 5_000, local: 20, expected: "cloudflare" },
+  ])("answers with whichever finishes first when $name", async ({ home, local, expected }) => {
+    const res = await routeWithOriginPlacement(
+      new Request("https://williamcallahan.com/api/search/all?q=x"),
+      { ORIGIN_LINK: { fetch: answerAfter("home", home) } },
+      {},
+      { fetch: answerAfter("cloudflare", local) },
+      10,
+    );
+
+    expect(await res.text()).toBe(expected);
+    expect(res.headers.get("x-wc-placement")).toBe(expected);
+  });
+
+  it("waits for a slow home answer rather than returning a local server error", async () => {
+    const res = await routeWithOriginPlacement(
+      new Request("https://williamcallahan.com/api/bookmarks"),
+      { ORIGIN_LINK: { fetch: answerAfter("home", 60) } },
+      {},
+      { fetch: answerAfter("broken", 5, 500) },
+      10,
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("home");
+  });
+
+  it("returns the local answer when home fails after the delay", async () => {
+    const res = await routeWithOriginPlacement(
+      new Request("https://williamcallahan.com/blog"),
+      { ORIGIN_LINK: { fetch: answerAfter("down", 30, 503) } },
+      {},
+      { fetch: answerAfter("local 500", 5, 500) },
+      10,
+    );
+
+    expect(res.status).toBe(500);
+    expect(res.headers.get("x-wc-placement")).toBe("cloudflare");
+  });
+
   it("serves locally without error when ORIGIN_LINK is not bound", async () => {
     const localFetch = vi.fn<() => Promise<Response>>(
       async () => new Response("direct-home", { status: 200 }),

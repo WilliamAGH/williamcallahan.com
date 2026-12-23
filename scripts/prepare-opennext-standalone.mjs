@@ -434,20 +434,25 @@ function prepareExternalizedWorkerHandler(projectRoot) {
   }
   const openNextWorkerPath = path.resolve(projectRoot, ".open-next/worker.js");
   const innerWorkerPath = path.resolve(projectRoot, ".open-next/opennext-worker.js");
-  const placementSrcPath = path.resolve(projectRoot, "src/lib/worker-placement.mjs");
-  const placementDestPath = path.resolve(projectRoot, ".open-next/worker-placement.mjs");
   if (existsSync(openNextWorkerPath) && !existsSync(innerWorkerPath)) {
     const existingEntry = readFileSync(openNextWorkerPath, "utf8");
     if (!existingEntry.includes("routeWithOriginPlacement")) {
       writeFileSync(innerWorkerPath, existingEntry, "utf8");
-      copyFileSync(placementSrcPath, placementDestPath);
+      for (const moduleName of ["worker-placement.mjs", "worker-edge-cache.mjs"]) {
+        copyFileSync(
+          path.resolve(projectRoot, "src/lib", moduleName),
+          path.resolve(projectRoot, ".open-next", moduleName),
+        );
+      }
       const wrapperSource = [
         'import inner from "./opennext-worker.js";',
         'import { routeWithOriginPlacement } from "./worker-placement.mjs";',
+        'import { withEdgeCachePolicy } from "./worker-edge-cache.mjs";',
         'export * from "./opennext-worker.js";',
         "export default {",
-        "  fetch(request, env, ctx) {",
-        "    return routeWithOriginPlacement(request, env, ctx, inner);",
+        "  async fetch(request, env, ctx) {",
+        "    const response = await routeWithOriginPlacement(request, env, ctx, inner);",
+        "    return withEdgeCachePolicy(request, response, env);",
         "  },",
         "};",
         "",

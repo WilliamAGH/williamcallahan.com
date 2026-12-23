@@ -34,6 +34,11 @@
     "handle_cross_request_promise_resolution",
     "fetch_redirect_error",
   ],
+  // Safe only while src/lib/worker-edge-cache.mjs marks every response it does not name `no-store`.
+  "cache": {
+    "enabled": true,
+    "cross_version_cache": true,
+  },
   "workers_dev": true,
   "minify": true,
   "placement": {

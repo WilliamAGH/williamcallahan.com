@@ -131,6 +131,24 @@ routes by service, not by the `dpl` query, so it is not used here [IO0e].
 
 Cloudflare Workers serves `.open-next/assets/*` directly from `ASSETS` without executing Next.js `headers()` in `next.config.ts`. `public/_headers` (copied into `.open-next/assets/_headers`) maintains the matching `Cache-Control` / `CDN-Cache-Control` policies plus `Access-Control-Allow-Origin: *` on `/_next/static/media/*` and `/fonts/*`, keeping overlapping patterns header-key disjoint so Workers Static Assets never comma-joins duplicate headers. In `src/app/layout.tsx`, `buildCopiedHtmlSnapshotScript()` (`src/lib/seo/copied-html-snapshot.ts`) prepends `<base>` and keeps `webpackChunk_N_E` / `TURBOPACK` chunk queues inert when `window.location.protocol` is neither `http:` nor `https:` (e.g., `about:blank` screenshot services), while leaving standard HTTP(S) hydration untouched.
 
+## Edge Cache And Placement In Front Of The Worker
+
+The Worker route runs before the zone cache, so Cache Rules never see a response the Worker returns.
+Workers Caching (`cache.enabled` in `wrangler.jsonc`) sits in front of the Worker and obeys only the
+headers the Worker sends. It also stores responses that carry no `Cache-Control`, and its key ignores
+cookies and host, so `src/lib/worker-edge-cache.mjs` marks every response `no-store` unless a rule
+there names its path. Add a path only when every visitor may see the same bytes.
+
+The sitemaps, `robots.txt`, `llms.txt` and the feed are served from the edge and refresh in the
+background; hashed assets, optimized images and social images are stored under longer rules. A
+response that says `no-store`, sets a cookie, or arrives on an alternate host is never stored. Entries
+survive a deployment (`cross_version_cache`). Local runs do not exercise this cache: request a path
+twice on the development site and read `cf-cache-status`.
+
+`src/lib/worker-placement.mjs` tries the home origin first. Worker-local execution takes over at once
+when home fails, and starts beside it after a delay when home is only slow; the first answer wins and
+`x-wc-placement` names it.
+
 ## Worker AI gateway connection
 
 The web release renders its private inference binding from `AI_GATEWAY_VPC_SERVICE_ID`, the masked release setting for the existing gateway service. This is a service identifier, not an API key. The Worker continues to authenticate itself with its existing gateway credential. Local and scheduler callers keep their normal connection; the public gateway allowlist is unchanged.
@@ -148,6 +166,9 @@ and `cf-connecting-ip` are present, and its client IP is `CF-Connecting-IP`. Inv
 ignored. Unset, the last hop must be a Cloudflare edge address.
 
 ## Cloudflare Cache Rules
+
+These rules apply only to traffic that reaches the origin without passing through the Worker, such as
+after the Worker route is removed. The section above owns Worker responses.
 
 The optimized-image rule keys raw `Accept` variants whenever Next emits `Vary: Accept`,
 normalizes encoding, and bypasses unexpected Vary fields. This uses general Cache Rules Vary
