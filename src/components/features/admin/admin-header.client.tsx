@@ -10,9 +10,8 @@
 import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useClerkSafe } from "@/hooks/use-clerk-safe.client";
 import { cn } from "@/lib/utils";
-
-const isClerkConfigured = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
 const ADMIN_NAV_LINKS = [
   { href: "/admin", label: "Overview" },
@@ -21,6 +20,7 @@ const ADMIN_NAV_LINKS = [
 
 export function AdminHeader() {
   const pathname = usePathname();
+  const { isConfigured } = useClerkSafe();
 
   return (
     <div className="flex min-h-[48px] flex-wrap items-center justify-between gap-x-[16px] gap-y-[4px] border-b border-gray-200 dark:border-gray-800">
@@ -56,7 +56,7 @@ export function AdminHeader() {
         </nav>
       </div>
 
-      {isClerkConfigured && (
+      {isConfigured && (
         <div className="flex items-center">
           <UserButton
             appearance={{
