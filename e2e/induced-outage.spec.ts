@@ -6,6 +6,7 @@ import { BLOG_RENDER_CANARIES } from "../config/blog-render-canaries";
 // matching [WebServer] error lines are the expected evidence of that outage, not diagnostics:
 //   "Error fetching related content"             -> related content renders nothing
 //   "Error fetching project analysis"            -> project page renders without the analysis
+//   "Failed query" for a bookmark slug          -> the bookmark page answers 500
 //   "Image cache error" / "[AsyncMonitor]"       -> /api/cache/images answers 500
 //   "upstream image ... resolved to private IP"  -> /_next/image answers 400 (the loopback origin is
 //                                                  allowed by remotePatterns through NEXT_PUBLIC_S3_CDN_URL,
@@ -55,6 +56,17 @@ test.describe("database and object store unreachable", () => {
       await expect(page.getByRole("button", { name })).toHaveCount(0);
     }
     await expect(page.getByText("Analyzing project architecture...")).toHaveCount(0);
+  });
+
+  // A segment fallback would commit a 200 before the lookup fails. A 404 or noindex would drop a
+  // healthy bookmark from search; a crawler retries a 5xx.
+  test("a bookmark answers a crawler with 500, not 200 or 404", async ({ request }) => {
+    const response = await request.get("/bookmarks/any-bookmark", {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1)" },
+      maxRedirects: 0,
+    });
+
+    expect(response.status()).toBe(500);
   });
 
   test("the image cache answers 500 when the object store is unreachable", async ({ request }) => {
