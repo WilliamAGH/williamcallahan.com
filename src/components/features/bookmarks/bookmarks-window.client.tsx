@@ -12,7 +12,7 @@
 
 "use client";
 
-import React, { Suspense, useCallback, type JSX } from "react";
+import React, { useCallback } from "react";
 import { WindowControls } from "@/components/ui/navigation/window-controls";
 import { TerminalSearchHint } from "@/components/ui/terminal/terminal-search-hint";
 import { useRegisteredWindowState } from "@/lib/context/global-window-registry-context.client";
@@ -38,29 +38,9 @@ const FeedToggle = dynamic(
 const DEFAULT_BOOKMARKS_WINDOW_ID = "bookmarks-window";
 
 /**
- * Skeleton loader component with stable keys for loading states
- * @returns {JSX.Element} Skeleton loading animation
- */
-const BOOKMARK_SKELETON_KEYS = [
-  "bookmark-skeleton-1",
-  "bookmark-skeleton-2",
-  "bookmark-skeleton-3",
-  "bookmark-skeleton-4",
-  "bookmark-skeleton-5",
-  "bookmark-skeleton-6",
-];
-
-const SkeletonLoader = (): JSX.Element => (
-  <div className="animate-pulse space-y-4 p-6">
-    {BOOKMARK_SKELETON_KEYS.map((key) => (
-      <div key={key} className="bg-gray-200 dark:bg-gray-700 h-32 rounded-lg" />
-    ))}
-  </div>
-);
-
-/**
- * Inner content component that renders the window chrome (title bar, controls)
- * and wraps children in a Suspense boundary.
+ * Inner content component that renders the window chrome (title bar, controls).
+ * Children own their loading boundaries: one around the whole window would arrive
+ * as a hidden segment that crawlers without JavaScript never see.
  *
  * Rendered directly (no dynamic import / ssr:false) so that the full content
  * tree — including images — is present in the initial server HTML, letting
@@ -135,9 +115,7 @@ function BookmarksWindowContentInner({
         </div>
       </div>
 
-      <div className={cn("h-full", isMaximized ? "overflow-y-auto" : "")}>
-        <Suspense fallback={<SkeletonLoader />}>{children}</Suspense>
-      </div>
+      <div className={cn("h-full", isMaximized ? "overflow-y-auto" : "")}>{children}</div>
     </div>
   );
 }

@@ -23,3 +23,12 @@ test("a blog post shows its heading and opening without JavaScript", async ({ pa
   const [opening] = canary.markers;
   await expect(page.getByText(opening.text)).toBeVisible();
 });
+
+test("a crawler receives a real 404 for a bookmark that does not exist", async ({ request }) => {
+  const response = await request.get("/bookmarks/no-such-bookmark", {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1)" },
+    maxRedirects: 0,
+  });
+
+  expect(response.status()).toBe(404);
+});

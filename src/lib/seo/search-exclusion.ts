@@ -6,7 +6,7 @@
  * Ungraduated bookmark detail pages, thin or paginated bookmark tag pages,
  * blog tag pages and book detail pages use SEARCH_EXCLUDED_ROBOTS. `follow`
  * keeps their links crawlable without indexing third-party-derived content.
- * Canonical bookmark topic hubs and substantive annotated bookmarks graduate
+ * Canonical bookmark topic hubs and bookmarks with a stored analysis or a substantive note graduate
  * through `src/lib/seo/bookmark-seo-policy.ts` and `/bookmarks-sitemap.xml`.
  */
 

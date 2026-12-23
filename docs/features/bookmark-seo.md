@@ -4,22 +4,40 @@
 
 ## Indexing model
 
-Raw saved links are useful navigation, not automatically original search results.
-Bookmark details default to `noindex, follow`: crawlers can follow resource links
-without indexing a page that only repeats publisher metadata. Thin topic hubs,
-aliases, and paginated tag pages retain the same exclusion.
+A bookmark page belongs in search when it says something its source does not: a stored analysis or
+a substantive practitioner note. A page that only repeats publisher metadata defaults to
+`noindex, follow`, so crawlers can follow its links without indexing it. Thin topic hubs, aliases,
+and paginated tag pages retain the same exclusion.
+
+Search Console is the evidence for that line: searchers use bookmark detail pages, including those
+without a personal note, and barely use tag, book, or blog tag pages. Recheck it there before
+tightening or widening a gate.
 
 Graduation admits two kinds of substantive pages:
 
-| Page                            | Required gates                                                                                                                                         | Search presentation                                                                                   |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Practitioner-annotated bookmark | Trimmed note has at least 100 characters and 15 words; combined note, summary, and description have at least 250 characters; source is not unavailable | `index, follow`, a Field Notes title, and a note-led description of at most 160 characters            |
-| Canonical topic hub             | Canonical tag, page one, and at least 12 resources                                                                                                     | `index, follow`, resource and annotation counts, leading domains, and server-rendered topic synthesis |
+| Page                | Required gates                                                                                                                                                                                                                         | Search presentation                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bookmark detail     | Public, not archived, canonical slug, an `http(s)` source that is not unavailable, and either a stored analysis or a note with at least 100 characters and 15 words whose combined note, summary, and description reach 250 characters | `index, follow` and a description of at most 160 characters led by the note, then the summary; only a page that passes the note gate is titled Field Notes |
+| Canonical topic hub | Canonical tag, page one, and at least 12 resources                                                                                                                                                                                     | `index, follow`, resource and annotation counts, leading domains, and server-rendered topic synthesis                                                      |
 
-A long summary or publisher description cannot compensate for a missing or short
-practitioner note. A blocked recapture without a retrieved source body does not
-graduate merely because an annotation remains. Source availability uses the
-existing bookmark availability predicate, not a new request-time network probe.
+A long summary or publisher description cannot replace both the analysis and the note. A blocked
+recapture without a retrieved source body does not graduate merely because an annotation or an older
+analysis remains. Source availability uses the existing bookmark availability predicate, not a new
+request-time network probe. A failed analysis read fails the page with a 5xx; it never downgrades the
+page to `noindex`.
+
+## Renamed bookmarks
+
+Bookmarks on content-sharing hosts such as GitHub and YouTube were first published under a slug
+derived from their URL and later renamed to one derived from their title. `resolveBookmarkIdFromSlug`
+(`src/lib/bookmarks/slug-helpers.ts`) recomputes the first slug from the stored URL, and the page
+redirects it to the current one. A URL slug that several bookmarks share, such as `youtube-com-watch`,
+names no single page and stays a 404.
+
+`src/app/bookmarks/[slug]/page.tsx` sets `instant = false` and the segment has no `loading.tsx`. A
+crawler matched by `htmlLimitedBots` therefore receives a real 308 for a renamed bookmark and a real
+404 for a missing one. Other clients receive the static shell first and follow the same redirect in
+the browser.
 
 `BookmarkTopicHubOverview` renders topic synthesis and a resource-comparison
 `<table>` on the server. These give canonical page-one hubs useful comparative

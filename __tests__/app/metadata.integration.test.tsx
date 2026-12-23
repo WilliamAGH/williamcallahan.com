@@ -4,6 +4,8 @@
  * @vitest-environment node
  */
 
+import type { CachedAnalysis } from "@/types/ai-analysis";
+import type { BookmarkAiAnalysisResponse } from "@/types/schemas/bookmark-ai-analysis";
 import type { Metadata } from "next";
 import { generateMetadata as generateBookmarkDetailMetadata } from "@/app/bookmarks/[slug]/page";
 import { generateMetadata as generateBookmarksMetadata } from "@/app/bookmarks/page";
@@ -30,7 +32,15 @@ const {
   mockGetBookmarkTopicHubEvidence,
   mockGetStaticPageMetadata,
   mockResolveBookmarkIdFromSlug,
+  mockGetCachedAnalysis,
 } = vi.hoisted(() => ({
+  mockGetCachedAnalysis:
+    vi.fn<
+      (
+        domain: "bookmarks",
+        id: string,
+      ) => Promise<CachedAnalysis<BookmarkAiAnalysisResponse> | null>
+    >(),
   mockGetBookmarkById: vi.fn<typeof getBookmarkById>(),
   mockGetBookmarksIndex: vi.fn<typeof getBookmarksIndex>(),
   mockGetBookmarksByTag: vi.fn<typeof getBookmarksByTag>(),
@@ -62,6 +72,10 @@ vi.mock("@/lib/db/queries/bookmark-seo", () => ({
   getBookmarkTopicHubEvidence: mockGetBookmarkTopicHubEvidence,
 }));
 
+vi.mock("@/lib/ai-analysis/reader.server", () => ({
+  getCachedAnalysis: mockGetCachedAnalysis,
+}));
+
 vi.mock("@/lib/bookmarks/slug-helpers", () => ({
   resolveBookmarkIdFromSlug: mockResolveBookmarkIdFromSlug,
 }));
@@ -75,6 +89,17 @@ const mockedResolveBookmarkIdFromSlug = vi.mocked(resolveBookmarkIdFromSlug);
 
 const PUBLIC_HUB_THRESHOLD = 12;
 const BELOW_PUBLIC_HUB_THRESHOLD = 11;
+const storedAnalysis: CachedAnalysis<BookmarkAiAnalysisResponse> = {
+  metadata: { generatedAt: "2026-09-15T19:52:39.067Z", modelVersion: "v1" },
+  analysis: {
+    summary: "Compares agent workflows by how each one reviews and verifies a change.",
+    category: "Engineering",
+    highlights: ["Ranks review checkpoints by the defects they catch"],
+    contextualDetails: { primaryDomain: "Software", format: "guide", accessMethod: "free" },
+    relatedResources: ["Code review"],
+    targetAudience: "Maintainers",
+  },
+};
 const qualifyingBookmark = unifiedBookmarkSchema.parse({
   id: "qualifying-bookmark",
   url: "https://example.com/agent-workflows",
@@ -92,6 +117,7 @@ const qualifyingBookmark = unifiedBookmarkSchema.parse({
 describe("Metadata Integration Tests", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetCachedAnalysis.mockResolvedValue(null);
     process.env.NEXT_PUBLIC_SITE_URL = "https://williamcallahan.com";
   });
 
@@ -192,7 +218,7 @@ describe("Metadata Integration Tests", () => {
     }
   });
 
-  it("keeps bookmark detail pages out of search indexes while their links stay crawlable", async () => {
+  it("keeps a bookmark that only repeats its source out of search while its links stay crawlable", async () => {
     const slug = "example-com-article";
     const bookmark = unifiedBookmarkSchema.parse({
       id: "indexed-bookmark",
@@ -237,7 +263,7 @@ describe("Metadata Integration Tests", () => {
 
       expect(result.rules).toMatchObject({
         userAgent: "*",
-        allow: expect.arrayContaining(["/"]),
+        allow: "/",
       });
       expect(result.sitemap).toEqual([
         "https://williamcallahan.com/sitemap.xml",
@@ -290,10 +316,38 @@ describe("Metadata Integration Tests", () => {
     );
   });
 
+  it("indexes a bookmark that carries a stored analysis, without calling it Field Notes", async () => {
+    const bookmark = unifiedBookmarkSchema.parse({ ...qualifyingBookmark, note: "", summary: "" });
+    mockedResolveBookmarkIdFromSlug.mockResolvedValue(bookmark.id);
+    mockedGetBookmarkById.mockResolvedValue(bookmark);
+    mockGetCachedAnalysis.mockResolvedValue(storedAnalysis);
+
+    const metadata = await generateBookmarkDetailMetadata({
+      params: Promise.resolve({ slug: bookmark.slug }),
+    });
+
+    expect(metadata.robots).toEqual({ index: true, follow: true });
+    expect(metadata.title).not.toContain("Field Notes");
+    expect(metadata.description).toBe(storedAnalysis.analysis.summary);
+  });
+
+  it("fails metadata when the stored analysis cannot be read instead of serving noindex", async () => {
+    mockedResolveBookmarkIdFromSlug.mockResolvedValue(qualifyingBookmark.id);
+    mockedGetBookmarkById.mockResolvedValue(qualifyingBookmark);
+    mockGetCachedAnalysis.mockRejectedValue(new Error("CONNECT_TIMEOUT"));
+
+    await expect(
+      generateBookmarkDetailMetadata({
+        params: Promise.resolve({ slug: qualifyingBookmark.slug }),
+      }),
+    ).rejects.toThrow("CONNECT_TIMEOUT");
+  });
+
   it.each([{ isPrivate: true }, { archived: true }])(
     "keeps qualifying excluded bookmark metadata out of search: %j",
     async (eligibility) => {
       const bookmark = unifiedBookmarkSchema.parse({ ...qualifyingBookmark, ...eligibility });
+      mockGetCachedAnalysis.mockResolvedValue(storedAnalysis);
       mockedResolveBookmarkIdFromSlug.mockResolvedValue(bookmark.id);
       mockedGetBookmarkById.mockResolvedValue(bookmark);
 

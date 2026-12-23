@@ -15,7 +15,7 @@ import { getEnvironment } from "@/lib/config/environment";
 /**
  * Generate robots.txt for the application
  * Handles different rules for production and non-production environments:
- * - Production: Allow all except /api/ and specific problematic paths, include sitemap
+ * - Production: Allow everything except private API endpoints, include sitemaps
  * - Non-production: All instances other than https://williamcallahan.com, prevent all crawling
  *
  * @returns {MetadataRoute.Robots} Robots.txt configuration
@@ -24,33 +24,16 @@ import { getEnvironment } from "@/lib/config/environment";
 export default function robots(): MetadataRoute.Robots {
   const isProd = getEnvironment() === "production";
 
-  // Define common problematic paths to disallow in production
-  // NOTE: In robots.txt, the most specific matching rule takes precedence; order here is for readability only
-  const disallowedProdPaths = [
-    "/api/debug/", // Block debug endpoints
-    "/api/tunnel", // Block error tracking proxy (Sentry)
-    "/opt/",
-    "/Library/",
-    "/Applications/",
-    "/bin/",
-    "/etc/",
-    "/comments/feed/",
-    "/legacy-homepage/",
-    "/author/",
-    "/api/admin/",
-    "/api/upload/",
-  ];
-
-  // Paths that should be explicitly allowed for crawling
-  // /api/assets/ serves bookmark preview images that should be indexable
-  const allowedProdPaths = ["/", "/api/assets/"];
+  // Only live API endpoints that serve no page. A path that answers 404 or redirects stays
+  // crawlable, because a crawler that may not fetch a URL never learns that it is gone.
+  const disallowedProdPaths = ["/api/admin/", "/api/debug/", "/api/tunnel", "/api/upload"];
 
   return {
     rules: {
       userAgent: "*",
       ...(isProd
         ? {
-            allow: allowedProdPaths,
+            allow: "/",
             disallow: disallowedProdPaths,
           }
         : {

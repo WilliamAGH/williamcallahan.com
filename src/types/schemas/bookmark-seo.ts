@@ -12,6 +12,8 @@ export const graduatedBookmarkCandidateRowSchema = z.object({
   note: z.string().nullable(),
   summary: z.string().nullable(),
   description: z.string().nullable(),
+  url: z.string(),
+  analysisGeneratedAt: z.string().nullable(),
 });
 export type GraduatedBookmarkCandidate = z.infer<typeof graduatedBookmarkCandidateRowSchema>;
 

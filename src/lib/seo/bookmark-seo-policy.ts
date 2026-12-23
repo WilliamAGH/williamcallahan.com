@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { SEARCH_EXCLUDED_ROBOTS } from "@/lib/seo/search-exclusion";
+import { removeCitations } from "@/lib/utils/formatters";
 import type {
   BookmarkIndexabilityInput,
   BookmarkIndexabilityVerdict,
@@ -11,7 +12,7 @@ import type {
 
 export const MIN_BOOKMARK_NOTE_CHARS = 100;
 export const MIN_BOOKMARK_NOTE_WORDS = 15;
-export const MIN_BOOKMARK_COMBINED_CHARS = 250;
+const MIN_BOOKMARK_COMBINED_CHARS = 250;
 export const MIN_TAG_HUB_BOOKMARKS = 12;
 export const INDEXABLE_ROBOTS: NonNullable<Metadata["robots"]> = { index: true, follow: true };
 
@@ -41,17 +42,21 @@ export function evaluateBookmarkIndexability(
     .filter((part) => part.length > 0)
     .join(" ");
   const combinedChars = combinedText.length;
-  const indexable =
+  const eligible =
     !input.archived &&
     !input.isPrivate &&
     input.isCanonicalSlug !== false &&
-    !input.sourceUnavailable &&
+    !input.sourceUnavailable;
+  const hasFieldNotes =
+    eligible &&
     noteChars >= MIN_BOOKMARK_NOTE_CHARS &&
     noteWords >= MIN_BOOKMARK_NOTE_WORDS &&
     combinedChars >= MIN_BOOKMARK_COMBINED_CHARS;
+  const indexable = hasFieldNotes || (eligible && input.hasAnalysis === true);
 
   return {
     indexable,
+    hasFieldNotes,
     noteChars,
     noteWords,
     combinedChars,
@@ -105,12 +110,19 @@ function truncateAtWordBoundary(
     : `${truncatedText.trimEnd()}…`;
 }
 
+/** Search snippets and social cards print Markdown markers and `[1]` citations literally. */
+function toPlainSnippet(text: string | null | undefined): string {
+  return removeCitations(text ?? "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`/g, "");
+}
+
 export function buildGraduatedBookmarkDescription(
   input: GraduatedBookmarkDescriptionInput,
 ): string {
-  const note = (input.note ?? "").replace(/\s+/g, " ").trim();
-  const summary = (input.summary ?? "").replace(/\s+/g, " ").trim();
-  const description = (input.description ?? "").replace(/\s+/g, " ").trim();
+  const note = toPlainSnippet(input.note);
+  const summary = toPlainSnippet(input.summary);
+  const description = toPlainSnippet(input.description);
   const supportingText = summary || description;
   let descriptionText = note || supportingText;
   if (note.length > 0 && note.length < MAX_META_DESCRIPTION_CHARS && supportingText) {

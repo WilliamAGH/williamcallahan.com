@@ -5,6 +5,8 @@ export interface BookmarkIndexabilityInput {
   note?: string | null;
   summary?: string | null;
   description?: string | null;
+  /** A stored analysis renders on the page, so the page says more than its source's metadata. */
+  hasAnalysis?: boolean;
   sourceUnavailable?: boolean;
   archived?: boolean;
   isPrivate?: boolean;
@@ -13,6 +15,8 @@ export interface BookmarkIndexabilityInput {
 
 export interface BookmarkIndexabilityVerdict {
   indexable: boolean;
+  /** The practitioner note alone carries the page; titles call these Field Notes. */
+  hasFieldNotes: boolean;
   noteChars: number;
   noteWords: number;
   combinedChars: number;

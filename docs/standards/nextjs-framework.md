@@ -128,7 +128,10 @@ prerender's stages as consecutive timers in one event-loop phase, which ends bef
 database read returns, so content behind such a read always resolves after the shell. A route
 that renders it outside a boundary fails the build with `blocking-prerender-dynamic`; the books
 and blog tag segments own a `loading.tsx` for that reason, and the thought segment owns one
-because `readThoughtBySlug` is an uncached database read whatever the flag says. A page that calls
+because `readThoughtBySlug` is an uncached database read whatever the flag says. Bookmark details are
+the exception: `src/app/bookmarks/[slug]/page.tsx` sets `instant = false` instead of owning a
+`loading.tsx`, because a segment fallback commits a 200 before the slug lookup settles and crawlers
+matched by `htmlLimitedBots` must see its 308 or 404. A page that calls
 a literal `"use cache"` function, as `/blog` and `/blog/[slug]` do, stays in the shell.
 Evidence: installed `next/dist/compiled/react-dom/cjs/react-dom-server.node.production.js` defaults
 `progressiveChunkSize` to 12800 and outlines a boundary when

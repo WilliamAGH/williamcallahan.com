@@ -78,18 +78,29 @@ describe("bookmark SEO graduation", () => {
     });
   });
 
-  it.each([{ archived: true }, { isPrivate: true }, { isCanonicalSlug: false }])(
-    "rejects an otherwise qualifying bookmark with excluded eligibility: %j",
-    (eligibility) => {
-      expect(
-        evaluateBookmarkIndexability({
-          note: THRESHOLD_NOTE,
-          summary: SUMMARY,
-          ...eligibility,
-        }),
-      ).toMatchObject({ indexable: false, robots: { index: false, follow: true } });
-    },
-  );
+  it("graduates a bookmark with a stored analysis and no practitioner note", () => {
+    expect(evaluateBookmarkIndexability({ hasAnalysis: true })).toMatchObject({
+      indexable: true,
+      hasFieldNotes: false,
+      robots: { index: true, follow: true },
+    });
+  });
+
+  it.each([
+    { archived: true },
+    { isPrivate: true },
+    { isCanonicalSlug: false },
+    { sourceUnavailable: true },
+  ])("rejects an otherwise qualifying bookmark with excluded eligibility: %j", (eligibility) => {
+    expect(
+      evaluateBookmarkIndexability({
+        note: THRESHOLD_NOTE,
+        summary: SUMMARY,
+        hasAnalysis: true,
+        ...eligibility,
+      }),
+    ).toMatchObject({ indexable: false, robots: { index: false, follow: true } });
+  });
 
   it("collapses internal summary whitespace before measuring the combined threshold", () => {
     const RAW_SUMMARY_CHARS = 149;
@@ -114,6 +125,7 @@ describe("bookmark SEO graduation", () => {
 
       expect(result).toMatchObject({
         indexable: true,
+        hasFieldNotes: true,
         noteChars: 100,
         noteWords: 15,
         robots: { index: true, follow: true },
@@ -183,6 +195,15 @@ describe("graduated metadata copy", () => {
     expect(description.startsWith(THRESHOLD_NOTE)).toBe(true);
     expect(description).not.toContain("A bookmark from");
     expect(description.length).toBeLessThanOrEqual(160);
+  });
+
+  it("prints a summary's Markdown and citations as plain text", () => {
+    expect(
+      buildGraduatedBookmarkDescription({
+        summary: "Adds **HarnessAgent** [1] and `run()`, see [the docs](https://example.com/docs).",
+        domainName: "example.com",
+      }),
+    ).toBe("Adds HarnessAgent and run(), see the docs.");
   });
 
   it("bounds a long practitioner annotation without replacing its leading insight", () => {

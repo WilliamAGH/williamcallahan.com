@@ -3,8 +3,8 @@
 ## Crawler-visible index shells
 
 The `/books` and `/bookmarks` headings and introductions sit outside their data-grid Suspense
-boundaries. Segment loading boundaries live under book details, bookmark details, and bookmark
-tags, not the collection roots: a root `loading.tsx` can outline the whole collection into a
+boundaries. Segment loading boundaries live under book details and bookmark tags, not bookmark
+details (see [Renamed bookmarks](bookmark-seo.md#renamed-bookmarks)) or the collection roots: a root `loading.tsx` can outline the whole collection into a
 hidden React segment even when its heading is synchronous. Verify visible `<main>` content in
 non-JavaScript HTTP HTML as well as the hydrated page.
 
@@ -318,16 +318,18 @@ External URL -> Fetch -> Validate -> Transform -> S3 Upload -> CDN Serve
 #### Generation
 
 - **`app/robots.ts`**: Dynamically generates the `robots.txt` file using a server-side route handler
-  - Production: Allows all crawlers, blocks sensitive paths (`/api/`, `/debug/`)
+  - Production: Allows all crawlers everywhere except private API endpoints. Pages are kept out of
+    search with `noindex`, never `Disallow`: a crawler that may not fetch a URL cannot read its
+    `noindex`, its redirect, or its 404
   - Non-production: Blocks all crawlers to prevent indexing of staging sites
 - **`app/sitemap.ts`**: Cache Components orchestrator for domain sitemap collectors
   - Includes: static pages, project detail pages, blog posts and published thoughts
   - Priorities: Home (1.0), Investments/Projects (0.9), Experience/Education (0.8), Blog/Bookmarks (0.7)
   - Uses trimmed, validated frontmatter slugs for blog URLs and frontmatter dates for `lastModified` when available
-- **`lib/seo/search-exclusion.ts`**: Bookmark detail, bookmark tag, blog tag and book detail pages
-  serve `noindex, follow` and stay out of the sitemap. They repeat third-party titles,
-  descriptions and AI summaries or only list other pages; thousands of them indexed beside a few
-  dozen original posts read as scaled, low-value content and dragged down the whole site.
+- **`lib/seo/search-exclusion.ts`**: Blog tag pages, book detail pages, thin or paginated bookmark tag
+  pages, and bookmarks without a stored analysis or a substantive note serve `noindex, follow` and stay
+  out of the sitemaps. They repeat third-party metadata or only list other pages, and searchers did not
+  use them. [Bookmark SEO Graduation](bookmark-seo.md) owns the bookmark gates and their evidence.
 - **`next.config.ts` `htmlLimitedBots`**: Next streams metadata into `<body>` for any user agent
   its bot list misses, and Google ignores a `rel=canonical` outside `<head>`. Extending
   `HTML_LIMITED_BOT_UA_RE` across search, AI, SEO-audit and CLI user agents renders `<title>`,
@@ -358,7 +360,9 @@ External URL -> Fetch -> Validate -> Transform -> S3 Upload -> CDN Serve
 #### Automated Submission
 
 - **`scheduler/submit-sitemap.ts`**: Submits the sitemap once per scheduler start, which is once
-  per deploy (`scheduler/entrypoint.sh`); indexable pages change only when a deploy ships them
+  per deploy (`scheduler/entrypoint.sh`); static pages change only when a deploy
+  ships them, while a bookmark that gains an analysis or a note between deploys is announced at the
+  next start and appears in `/bookmarks-sitemap.xml` within its one-hour cache
   - **Google Search Console**: Uses Webmasters API v3 with Service Account authentication
   - **Bing IndexNow**: POSTs only sitemap URLs modified within the last week, and nothing when none
     changed; IndexNow is for recently added or updated URLs, not the full URL list. A ledger in
@@ -369,7 +373,7 @@ External URL -> Fetch -> Validate -> Transform -> S3 Upload -> CDN Serve
   - Production-only execution (checks `NEXT_PUBLIC_SITE_URL`)
   - Command line options: `--google-only`, `--indexnow-only`, `--debug`
 - **`scheduler/scheduler.ts`**: Orchestrates automated tasks
-  - Bookmark refresh: Every 2 hours; bookmark pages are excluded from search, so it submits nothing
+  - Bookmark refresh: Every 2 hours; it submits nothing; the next scheduler start announces changed bookmark URLs
   - GitHub activity: Daily at midnight PT
   - Logo updates: Weekly on Sunday at 1 AM PT
   - Uses `node-cron` with jitter for load distribution
