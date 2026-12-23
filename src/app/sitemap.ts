@@ -62,7 +62,6 @@ let runtimeSitemapCache: {
   generatedAt: number;
   entries: MetadataRoute.Sitemap;
 } | null = null;
-let inFlightSitemapBuild: Promise<MetadataRoute.Sitemap> | null = null;
 
 const buildSitemapEntries = async (): Promise<MetadataRoute.Sitemap> => {
   const siteUrl = siteMetadata.site.url;
@@ -181,21 +180,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     return runtimeSitemapCache!.entries;
   }
 
-  if (inFlightSitemapBuild) {
-    return inFlightSitemapBuild;
-  }
-
-  inFlightSitemapBuild = buildSitemapEntries()
-    .then((entries) => {
-      runtimeSitemapCache = {
-        generatedAt: Date.now(),
-        entries,
-      };
-      return entries;
-    })
-    .finally(() => {
-      inFlightSitemapBuild = null;
-    });
-
-  return inFlightSitemapBuild;
+  // Never share the pending build: on Workers a request that awaits another request's query hangs
+  // when that request is canceled. The edge cache already collapses simultaneous requests.
+  const entries = await buildSitemapEntries();
+  runtimeSitemapCache = { generatedAt: Date.now(), entries };
+  return entries;
 }
