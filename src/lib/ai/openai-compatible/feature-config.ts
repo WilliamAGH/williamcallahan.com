@@ -52,7 +52,7 @@ export function resolveOpenAiCompatibleFeatureConfig(
   const baseUrl = baseUrlSchema.parse(configuredBaseUrl);
   const preferredModel =
     feature === "book-analysis" || feature === "bookmark-analysis"
-      ? "muse-glimmer-1.5-self-hosted"
+      ? "muse-glimmer-1.5"
       : (defaultModel ?? DEFAULT_MODEL);
   const model = modelSchema.parse(featureModel ?? preferredModel);
   const apiKey = featureApiKey ?? defaultApiKey;

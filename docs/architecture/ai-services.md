@@ -86,7 +86,7 @@ For a route param `feature`, the server resolves configuration with this precede
    - `AI_DEFAULT_OPENAI_API_KEY` (optional for config resolution; required before upstream calls when no feature key is set)
    - `AI_DEFAULT_MAX_PARALLEL` (optional; default: 1)
 3. Built-in non-secret defaults:
-   - Book and bookmark analysis use `muse-glimmer-1.5-self-hosted` unless their own `AI_<FEATURE>_LLM_MODEL` is set. They do not inherit `AI_DEFAULT_LLM_MODEL`.
+   - Book and bookmark analysis use `muse-glimmer-1.5` unless their own `AI_<FEATURE>_LLM_MODEL` is set. They do not inherit `AI_DEFAULT_LLM_MODEL`.
    - Other features fall back to `qwen3.8-27b-self-hosted`.
    - `maxParallel = 1`
    - no API key
