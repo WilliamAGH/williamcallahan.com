@@ -60,7 +60,8 @@ describe.skipIf(!hasConfiguration)("Bookmarks API Backend Connection", () => {
     const allBookmarks: RawApiBookmark[] = [];
     let nextCursor: string | null = null;
     let page = 1;
-    const limit = 20;
+    // The API maximum: smaller pages grow the request count with the collection until the test times out.
+    const limit = 100;
     const expectedMinBookmarks = 25;
 
     // Fetch all pages using cursor-based pagination
