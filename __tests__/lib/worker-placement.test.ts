@@ -132,6 +132,25 @@ describe("worker-placement", () => {
     expect(res.headers.get("x-wc-placement")).toBe("cloudflare");
   });
 
+  it("stops waiting for a silent home once the local attempt has failed", async () => {
+    const neverAnswers = () => new Promise<Response>(() => {});
+    const route = (local: () => Promise<Response>) =>
+      routeWithOriginPlacement(
+        new Request("https://williamcallahan.com/blog"),
+        { ORIGIN_LINK: { fetch: neverAnswers } },
+        {},
+        { fetch: local },
+        10,
+        60,
+      );
+
+    const failed = await route(answerAfter("unavailable", 5, 503));
+    expect(failed.status).toBe(503);
+    await expect(route(() => Promise.reject(new Error("local crashed")))).rejects.toThrow(
+      "local crashed",
+    );
+  });
+
   it("serves locally without error when ORIGIN_LINK is not bound", async () => {
     const localFetch = vi.fn<() => Promise<Response>>(
       async () => new Response("direct-home", { status: 200 }),

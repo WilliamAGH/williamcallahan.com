@@ -147,7 +147,8 @@ twice on the development site and read `cf-cache-status`.
 
 `src/lib/worker-placement.mjs` tries the home origin first. Worker-local execution takes over at once
 when home fails, and starts beside it after a delay when home is only slow; the first answer wins and
-`x-wc-placement` names it.
+`x-wc-placement` names it. A home origin that stays silent while the Worker also fails is abandoned at a
+fixed deadline.
 
 ## Worker AI gateway connection
 

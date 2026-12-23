@@ -10,6 +10,8 @@
 
 export const PLACEMENT_MARKER_HEADER = "x-wc-origin-placed";
 const DEFAULT_HEDGE_DELAY_MS = 1_500;
+// Bounds a home origin that accepted the request and then went silent while the Worker failed too.
+const DEFAULT_HOME_DEADLINE_MS = 10_000;
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
 /**
@@ -38,6 +40,7 @@ export function isEligibleForOriginPlacement(request) {
  * @param {unknown} ctx
  * @param {WorkerHandler} localHandler
  * @param {number} [hedgeDelayMs]
+ * @param {number} [homeDeadlineMs]
  * @returns {Promise<Response>}
  */
 export async function routeWithOriginPlacement(
@@ -46,6 +49,7 @@ export async function routeWithOriginPlacement(
   ctx,
   localHandler,
   hedgeDelayMs = DEFAULT_HEDGE_DELAY_MS,
+  homeDeadlineMs = DEFAULT_HOME_DEADLINE_MS,
 ) {
   if (!env?.ORIGIN_LINK || !isEligibleForOriginPlacement(request)) {
     return localHandler.fetch(request, env, ctx);
@@ -82,8 +86,13 @@ export async function routeWithOriginPlacement(
   const local = localHandler.fetch(request, env, ctx);
   if (first === null) return markPlacement(await local, "cloudflare");
 
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let deadlineTimer;
+  const deadline = new Promise((resolve) => {
+    deadlineTimer = setTimeout(() => resolve(null), Math.max(0, homeDeadlineMs - hedgeDelayMs));
+  });
   const answer = await Promise.any([
-    home.then((response) => {
+    Promise.race([home, deadline]).then((response) => {
       if (!response) throw new Error("home did not answer");
       return { response, placement: "home" };
     }),
@@ -91,7 +100,12 @@ export async function routeWithOriginPlacement(
       if (response.status >= 500) throw new Error(`local answered ${response.status}`);
       return { response, placement: "cloudflare" };
     }),
-  ]).catch(async () => ({ response: await local, placement: "cloudflare" }));
+  ]).catch(async () => {
+    clearTimeout(deadlineTimer);
+    controller.abort();
+    return { response: await local, placement: "cloudflare" };
+  });
+  clearTimeout(deadlineTimer);
   if (answer.placement === "home") {
     void local.then((response) => response.body?.cancel()).catch(() => {});
   } else {
