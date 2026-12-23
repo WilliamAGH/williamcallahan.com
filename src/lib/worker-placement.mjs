@@ -2,12 +2,16 @@
  * Home-first placement wrapper for the williamcallahan.com Cloudflare Worker.
  *
  * Self-hosted `workerd` copies never bind `ORIGIN_LINK`, so `!env?.ORIGIN_LINK` is the
- * sole placement guard. Eligible `GET`/`HEAD` requests try `ORIGIN_LINK` first under a
- * strict timeout and fall back to Worker-local execution on 502/503/504, timeout, or error.
+ * sole placement guard. Eligible `GET`/`HEAD` requests try `ORIGIN_LINK` first. Worker-local
+ * execution takes over at once on 502/503/504 or a transport error. When home is merely slow, it
+ * starts beside home after a delay and the first answer wins: canceling home then would discard
+ * nearly finished work and make a slow request pay for both attempts in sequence.
  */
 
 export const PLACEMENT_MARKER_HEADER = "x-wc-origin-placed";
-const DEFAULT_ATTEMPT_TIMEOUT_MS = 1_500;
+const DEFAULT_HEDGE_DELAY_MS = 1_500;
+// Bounds a home origin that accepted the request and then went silent while the Worker failed too.
+const DEFAULT_HOME_DEADLINE_MS = 10_000;
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
 /**
@@ -35,7 +39,8 @@ export function isEligibleForOriginPlacement(request) {
  * @param {PlacementEnv | undefined} env
  * @param {unknown} ctx
  * @param {WorkerHandler} localHandler
- * @param {number} [timeoutMs]
+ * @param {number} [hedgeDelayMs]
+ * @param {number} [homeDeadlineMs]
  * @returns {Promise<Response>}
  */
 export async function routeWithOriginPlacement(
@@ -43,7 +48,8 @@ export async function routeWithOriginPlacement(
   env,
   ctx,
   localHandler,
-  timeoutMs = DEFAULT_ATTEMPT_TIMEOUT_MS,
+  hedgeDelayMs = DEFAULT_HEDGE_DELAY_MS,
+  homeDeadlineMs = DEFAULT_HOME_DEADLINE_MS,
 ) {
   if (!env?.ORIGIN_LINK || !isEligibleForOriginPlacement(request)) {
     return localHandler.fetch(request, env, ctx);
@@ -52,37 +58,73 @@ export async function routeWithOriginPlacement(
   const forwardedHeaders = new Headers(request.headers);
   forwardedHeaders.set(PLACEMENT_MARKER_HEADER, "1");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const upstream = new Request(request.url, {
+  const home = env.ORIGIN_LINK.fetch(
+    new Request(request.url, {
       method: request.method,
       headers: forwardedHeaders,
       redirect: "manual",
       signal: controller.signal,
-    });
-    const response = await env.ORIGIN_LINK.fetch(upstream);
-    if (!RETRYABLE_STATUSES.has(response.status)) {
-      const headers = new Headers(response.headers);
-      headers.set("x-wc-placement", "home");
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      });
-    }
-    await response.body?.cancel().catch(() => {});
-  } catch {
-    // Fall back to Worker-local execution on timeout or transport error.
-  } finally {
-    clearTimeout(timer);
-  }
+    }),
+  ).then(
+    async (response) => {
+      if (!RETRYABLE_STATUSES.has(response.status)) return response;
+      await response.body?.cancel().catch(() => {});
+      return null;
+    },
+    () => null,
+  );
 
-  const fallback = await localHandler.fetch(request, env, ctx);
-  const headers = new Headers(fallback.headers);
-  headers.set("x-wc-placement", "cloudflare");
-  return new Response(fallback.body, {
-    status: fallback.status,
-    statusText: fallback.statusText,
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const hedgeDelay = new Promise((resolve) => {
+    timer = setTimeout(() => resolve("slow"), hedgeDelayMs);
+  });
+  const first = await Promise.race([home, hedgeDelay]);
+  clearTimeout(timer);
+  if (first instanceof Response) return markPlacement(first, "home");
+
+  const local = localHandler.fetch(request, env, ctx);
+  if (first === null) return markPlacement(await local, "cloudflare");
+
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let deadlineTimer;
+  const deadline = new Promise((resolve) => {
+    deadlineTimer = setTimeout(() => resolve(null), Math.max(0, homeDeadlineMs - hedgeDelayMs));
+  });
+  const answer = await Promise.any([
+    Promise.race([home, deadline]).then((response) => {
+      if (!response) throw new Error("home did not answer");
+      return { response, placement: "home" };
+    }),
+    local.then((response) => {
+      if (response.status >= 500) throw new Error(`local answered ${response.status}`);
+      return { response, placement: "cloudflare" };
+    }),
+  ]).catch(async () => {
+    clearTimeout(deadlineTimer);
+    controller.abort();
+    return { response: await local, placement: "cloudflare" };
+  });
+  clearTimeout(deadlineTimer);
+  if (answer.placement === "home") {
+    void local.then((response) => response.body?.cancel()).catch(() => {});
+  } else {
+    controller.abort();
+  }
+  return markPlacement(answer.response, answer.placement);
+}
+
+/**
+ * @param {Response} response
+ * @param {string} placement
+ * @returns {Response}
+ */
+function markPlacement(response, placement) {
+  const headers = new Headers(response.headers);
+  headers.set("x-wc-placement", placement);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
     headers,
   });
 }

@@ -8,7 +8,6 @@ import type { BookmarksSitemapXmlCacheEntry } from "@/types/seo/bookmark-graduat
 
 const HTTP_OK = 200;
 let runtimeBookmarksSitemapCache: BookmarksSitemapXmlCacheEntry | null = null;
-let inFlightBookmarksSitemapBuild: Promise<string> | null = null;
 
 function escapeXml(rawValue: string): string {
   return rawValue
@@ -56,16 +55,9 @@ export async function GET(): Promise<NextResponse> {
     ) {
       xmlBody = runtimeBookmarksSitemapCache.xml;
     } else {
-      inFlightBookmarksSitemapBuild ??= collectGraduatedBookmarksSitemapEntries()
-        .then((entries) => {
-          const xml = serializeSitemapXml(entries);
-          runtimeBookmarksSitemapCache = { generatedAt: Date.now(), xml };
-          return xml;
-        })
-        .finally(() => {
-          inFlightBookmarksSitemapBuild = null;
-        });
-      xmlBody = await inFlightBookmarksSitemapBuild;
+      // Never share the pending build across requests; see `src/app/sitemap.ts`.
+      xmlBody = serializeSitemapXml(await collectGraduatedBookmarksSitemapEntries());
+      runtimeBookmarksSitemapCache = { generatedAt: Date.now(), xml: xmlBody };
     }
   }
   return new NextResponse(xmlBody, {

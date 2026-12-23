@@ -3,8 +3,8 @@
  */
 
 import type { MockInstance } from "vitest";
+import { coalesceSearchRequest } from "@/lib/search/coalesce-search-request.server";
 import {
-  coalesceSearchRequest,
   dedupeDocuments,
   prepareDocumentsForIndexing,
   transformSearchResultToTerminalResult,

@@ -30,7 +30,7 @@ import {
   createSearchErrorResponse,
   withNoStoreHeaders,
 } from "@/lib/search/api-guards";
-import { coalesceSearchRequest } from "@/lib/utils/search-helpers";
+import { coalesceSearchRequest } from "@/lib/search/coalesce-search-request.server";
 import { preventCaching } from "@/lib/utils/api-utils";
 import { validateSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";

@@ -258,6 +258,9 @@ File/Path Functionality Description
 - [x] `logo.server.ts` `image-handling` - Server-side helper functions for logos
 - [x] `logo.ts` `image-handling` - Core logo logic
 - [x] `rate-limiter.ts` `rate-limit-and-sanitize` - API rate limiting
+- [x] `worker-edge-cache.mjs` `deployment` - Default-deny edge cache policy for Worker responses
+- [x] `worker-placement.mjs` `deployment` - Home-first Worker routing with a hedged local attempt
+- [x] `search/coalesce-search-request.server.ts` `search` - Joins identical in-flight searches on Node.js; a no-op on Workers
 - [x] `search.ts` `search` - Universal search utility
 - [x] **s3/**
   - [x] `client.ts` `s3-object-storage` - S3 client creation + SDK retry config

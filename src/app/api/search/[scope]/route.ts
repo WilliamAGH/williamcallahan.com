@@ -21,7 +21,7 @@ import {
   createSearchErrorResponse,
   withNoStoreHeaders,
 } from "@/lib/search/api-guards";
-import { coalesceSearchRequest } from "@/lib/utils/search-helpers";
+import { coalesceSearchRequest } from "@/lib/search/coalesce-search-request.server";
 import { SearchScopeValidator, validateSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
 import { type SearchResult } from "@/types/schemas/search";
