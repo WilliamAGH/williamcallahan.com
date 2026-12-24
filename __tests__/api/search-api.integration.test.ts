@@ -294,6 +294,30 @@ describe("Search API: GET /api/search/all", () => {
       expect(types.filter((t) => t === "tag")).toHaveLength(5);
     });
 
+    it("lists analysis rows only when the analysis scope is requested", async () => {
+      const { searchAiAnalysis } = await import("@/lib/search/searchers/ai-analysis-searcher");
+      const analysisRow = {
+        id: "analysis:bookmarks:bm-1",
+        type: "page" as const,
+        title: '[Bookmarks] > One > "Summary: One"',
+        url: "/bookmarks/one",
+        score: 1,
+      };
+      vi.mocked(searchAiAnalysis).mockResolvedValue([analysisRow]);
+      const search = async (params: string) => {
+        const response = await GET(
+          new MockNextRequest(`http://localhost:3000/api/search/all?q=${params}`) as any,
+        );
+        const data = await response.json();
+        return data.results.map((r: { id: string }) => r.id);
+      };
+
+      // Its rows link to pages the default search already lists under their own domain.
+      expect(await search("insight")).not.toContain(analysisRow.id);
+      expect(await search("insight&scope=analysis")).toEqual([analysisRow.id]);
+      vi.mocked(searchAiAnalysis).mockResolvedValue([]);
+    });
+
     it("keeps the focused domain's full budget alongside the other domains", async () => {
       const { searchBookmarks } = await import("@/lib/search/searchers/dynamic-searchers");
       const { searchBlogPostsServerSide } = await import("@/lib/blog/server-search");

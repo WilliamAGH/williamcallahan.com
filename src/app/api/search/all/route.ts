@@ -9,6 +9,8 @@
  * - scope: Comma-separated list of sources to search (optional)
  *   Valid scopes: blog, investments, experience, education, bookmarks, projects, books, thoughts, tags, analysis
  *   Example: ?q=react&scope=blog,projects
+ *   analysis runs only when named: its rows repeat bookmarks, books, and projects
+ *   the default search already lists.
  * - focus: A single scope that keeps its full searcher budget while every other
  *   source stays capped; unlike scope it never removes a source from the search.
  *   Example: ?q=react&focus=bookmarks
@@ -87,9 +89,11 @@ async function withTimeout<T>(
   }
 }
 
-// Helper to safely extract fulfilled values from Promise.allSettled
+/** One failed source leaves the others' results intact, but its failure must reach the log. */
 function getFulfilled<T>(result: PromiseSettledResult<T>): T | [] {
-  return result.status === "fulfilled" ? result.value : [];
+  if (result.status === "fulfilled") return result.value;
+  console.error("[Search] A search source failed; its results are missing:", result.reason);
+  return [];
 }
 
 /**
@@ -209,6 +213,19 @@ export async function GET(request: NextRequest) {
 
     // Perform site-wide search with request coalescing
     const results = await coalesceSearchRequest<SearchResult[]>(cacheKey, async () => {
+      // These read no vector, so they run while the embedding request is in flight.
+      // allSettled is attached now so an early rejection is never unhandled.
+      const keywordOnlySearches = Promise.allSettled([
+        shouldSearch("experience")
+          ? withTimeout(searchExperience(query), SOURCE_TIMEOUT_MS, "experience")
+          : Promise.resolve([]),
+        shouldSearch("education")
+          ? withTimeout(searchEducation(query), SOURCE_TIMEOUT_MS, "education")
+          : Promise.resolve([]),
+        shouldSearch("tags")
+          ? withTimeout(searchTags(query), SOURCE_TIMEOUT_MS, "tags")
+          : Promise.resolve([]),
+      ]);
       // Embed the query once; every searcher reuses the vector instead of racing
       // nine embedding calls against the per-call timeout.
       const context = needsEmbedding
@@ -224,12 +241,6 @@ export async function GET(request: NextRequest) {
         shouldSearch("investments")
           ? withTimeout(searchInvestments(query, context), SOURCE_TIMEOUT_MS, "investments")
           : Promise.resolve([]),
-        shouldSearch("experience")
-          ? withTimeout(searchExperience(query), SOURCE_TIMEOUT_MS, "experience")
-          : Promise.resolve([]),
-        shouldSearch("education")
-          ? withTimeout(searchEducation(query), SOURCE_TIMEOUT_MS, "education")
-          : Promise.resolve([]),
         shouldSearch("bookmarks")
           ? withTimeout(searchBookmarks(query, context), SOURCE_TIMEOUT_MS, "bookmarks")
           : Promise.resolve([]),
@@ -242,10 +253,7 @@ export async function GET(request: NextRequest) {
         shouldSearch("thoughts")
           ? withTimeout(searchThoughts(query, context), SOURCE_TIMEOUT_MS, "thoughts")
           : Promise.resolve([]),
-        shouldSearch("tags")
-          ? withTimeout(searchTags(query), SOURCE_TIMEOUT_MS, "tags")
-          : Promise.resolve([]),
-        shouldSearch("analysis")
+        scopes?.has("analysis")
           ? withTimeout(searchAiAnalysis(query, context), SOURCE_TIMEOUT_MS, "analysis")
           : Promise.resolve([]),
       ]);
@@ -253,13 +261,10 @@ export async function GET(request: NextRequest) {
       const [
         blogResults,
         investmentResults,
-        experienceResults,
-        educationResults,
         bookmarkResults,
         projectResults,
         bookResults,
         thoughtResults,
-        tagResults,
         analysisResults,
       ] = settled.map(getFulfilled) as [
         SearchResult[],
@@ -269,10 +274,11 @@ export async function GET(request: NextRequest) {
         SearchResult[],
         SearchResult[],
         SearchResult[],
-        SearchResult[],
-        SearchResult[],
-        SearchResult[],
       ];
+      const keywordOnlySettled = await keywordOnlySearches;
+      const [experienceResults, educationResults, tagResults] = keywordOnlySettled.map(
+        getFulfilled,
+      ) as [SearchResult[], SearchResult[], SearchResult[]];
 
       // Add category prefixes for clarity in terminal (single source of truth for all prefixes)
       const prefixedBlogResults = blogResults.map((r) => ({ ...r, title: `[Blog] ${r.title}` }));

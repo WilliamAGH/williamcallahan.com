@@ -14,16 +14,12 @@
  * @module db/queries/hybrid-search
  */
 
-import { inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "@/lib/db/connection";
 import { bookmarks } from "@/lib/db/schema/bookmarks";
 import { CONTENT_EMBEDDING_DIMENSIONS } from "@/lib/db/schema/content-embeddings";
 import { thoughts } from "@/lib/db/schema/thoughts";
-import {
-  mapBookmarkSelectToUnifiedBookmark,
-  mapBookmarkSelectsToUnifiedBookmarks,
-} from "@/lib/db/bookmark-record-mapper";
-import type { BookmarkFtsSearchHit } from "@/types/db/bookmarks";
+import type { BookmarkHybridSearchHit, BookmarkSearchSummary } from "@/types/db/bookmarks";
 
 import {
   FTS_WEIGHT,
@@ -38,12 +34,15 @@ import {
 /**
  * Full hybrid search: FTS + trigram + pgvector semantic similarity.
  * Falls back to FTS-only when no embedding is provided.
+ *
+ * Returns only the fields a result row shows. A full bookmark row carries the saved page
+ * content, so 50 of them are about 600 KB that every search would transfer and discard.
  */
 export async function hybridSearchBookmarks(options: {
   query: string;
   embedding?: number[];
   limit?: number;
-}): Promise<BookmarkFtsSearchHit[]> {
+}): Promise<BookmarkHybridSearchHit[]> {
   const { query, embedding, limit = DEFAULT_LIMIT } = options;
 
   const normalizedQuery = query.trim();
@@ -62,11 +61,11 @@ async function hybridSearchWithEmbedding(
   query: string,
   embedding: number[],
   limit: number,
-): Promise<BookmarkFtsSearchHit[]> {
+): Promise<BookmarkHybridSearchHit[]> {
   const vectorLiteral = `[${embedding.join(",")}]`;
   const tsQuery = sql`websearch_to_tsquery('english', ${query})`;
 
-  const rows = await db.execute<{ id: string; hybrid_score: string }>(sql`
+  const rows = await db.execute<BookmarkSearchSummary & { hybrid_score: string }>(sql`
     WITH keyword_results AS (
       SELECT id,
           row_number() OVER (ORDER BY
@@ -97,54 +96,27 @@ async function hybridSearchWithEmbedding(
       FROM keyword_results k
       FULL OUTER JOIN semantic_results s ON k.id = s.id
     )
-    SELECT b.id, c.score AS hybrid_score
+    SELECT b.id, b.slug, b.title, b.description, c.score AS hybrid_score
     FROM combined c
     JOIN bookmarks b ON b.id = c.id
     ORDER BY c.score DESC, c.keyword_rank NULLS LAST, c.id
     LIMIT ${limit}
   `);
 
-  return hydrateScoredBookmarks(
-    rows.map((row) => ({ id: row.id, score: Number(row.hybrid_score) })),
-  );
+  return rows.map(({ hybrid_score: score, ...bookmark }) => ({ bookmark, score: Number(score) }));
 }
 
-async function hydrateScoredBookmarks(
-  scoredIds: ReadonlyArray<{ id: string; score: number }>,
-): Promise<BookmarkFtsSearchHit[]> {
-  if (scoredIds.length === 0) return [];
-
-  const bookmarkRows = await db
-    .select()
-    .from(bookmarks)
-    .where(
-      inArray(
-        bookmarks.id,
-        scoredIds.map(({ id }) => id),
-      ),
-    );
-
-  const bookmarkById = new Map(
-    mapBookmarkSelectsToUnifiedBookmarks(bookmarkRows).map((bookmark) => [bookmark.id, bookmark]),
-  );
-
-  return scoredIds.map(({ id, score }) => {
-    const bookmark = bookmarkById.get(id);
-    if (!bookmark) {
-      throw new Error(`Failed to hydrate ranked bookmark ${id}`);
-    }
-    return { bookmark, score };
-  });
-}
-
-async function keywordOnlySearch(query: string, limit: number): Promise<BookmarkFtsSearchHit[]> {
+async function keywordOnlySearch(query: string, limit: number): Promise<BookmarkHybridSearchHit[]> {
   const tsQuery = sql`websearch_to_tsquery('english', ${query})`;
   const keywordScore = sql<string>`${RRF_RANKER_COUNT} * 1.0 / (${RRF_K} + row_number() OVER (ORDER BY ts_rank_cd(${bookmarks.searchVector}, ${tsQuery}) * ${FTS_WEIGHT}
     + word_similarity(${query}, ${bookmarks.title}) * ${TRIGRAM_WEIGHT} DESC, ${bookmarks.id} DESC))`;
 
   const rows = await db
     .select({
-      bookmark: bookmarks,
+      id: bookmarks.id,
+      slug: bookmarks.slug,
+      title: bookmarks.title,
+      description: bookmarks.description,
       score: keywordScore,
     })
     .from(bookmarks)
@@ -152,48 +124,7 @@ async function keywordOnlySearch(query: string, limit: number): Promise<Bookmark
     .orderBy(sql`${keywordScore} DESC`)
     .limit(limit);
 
-  return rows.map((row) => ({
-    bookmark: mapBookmarkSelectToUnifiedBookmark(row.bookmark),
-    score: Number(row.score),
-  }));
-}
-
-/**
- * Semantic-only search using pgvector cosine similarity.
- * Useful for "find similar bookmarks" without a text query.
- */
-export async function semanticSearchBookmarks(
-  embedding: number[],
-  limit: number = DEFAULT_LIMIT,
-): Promise<BookmarkFtsSearchHit[]> {
-  if (embedding.length !== CONTENT_EMBEDDING_DIMENSIONS) {
-    throw new Error(
-      `Embedding must have ${CONTENT_EMBEDDING_DIMENSIONS} dimensions, got ${embedding.length}`,
-    );
-  }
-
-  const vectorLiteral = `[${embedding.join(",")}]`;
-
-  const idRows = await db.execute<{
-    entity_id: string;
-    // Driver may stringify the computed score.
-    vec_score: number | string;
-  }>(sql`
-    SELECT e.entity_id,
-      1.0 - (e.qwen_4b_fp16_embedding <=> ${sql.raw(`'${vectorLiteral}'::halfvec(${CONTENT_EMBEDDING_DIMENSIONS})`)}) AS vec_score
-    FROM embeddings e
-    JOIN bookmarks existing_bookmark ON existing_bookmark.id = e.entity_id
-    WHERE e.domain = 'bookmark'
-      AND e.qwen_4b_fp16_embedding IS NOT NULL
-    ORDER BY e.qwen_4b_fp16_embedding <=> ${sql.raw(`'${vectorLiteral}'::halfvec(${CONTENT_EMBEDDING_DIMENSIONS})`)}
-    LIMIT ${limit}
-  `);
-
-  if (idRows.length === 0) return [];
-
-  return hydrateScoredBookmarks(
-    idRows.map((row) => ({ id: row.entity_id, score: Number(row.vec_score) })),
-  );
+  return rows.map(({ score, ...bookmark }) => ({ bookmark, score: Number(score) }));
 }
 
 export async function hybridSearchThoughts(options: {
@@ -235,7 +166,8 @@ export async function hybridSearchThoughts(options: {
       hybrid_score: string;
     }>(sql`
       WITH keyword_results AS (
-        SELECT id,
+        -- thoughts.id is uuid; embeddings.entity_id, which it is fused with, is text
+        SELECT id::text AS id,
           row_number() OVER (ORDER BY
             ts_rank_cd(search_vector, ${tsQuery}) * ${FTS_WEIGHT}
               + word_similarity(${normalizedQuery}, title) * ${TRIGRAM_WEIGHT} DESC, id DESC) AS keyword_rank
@@ -265,7 +197,7 @@ export async function hybridSearchThoughts(options: {
       )
       SELECT t.id, t.slug, t.title, t.content, t.category, t.tags, t.created_at, t.updated_at, c.score AS hybrid_score
       FROM combined c
-      JOIN thoughts t ON t.id = c.id
+      JOIN thoughts t ON t.id::text = c.id
       WHERE t.draft = false
       ORDER BY c.score DESC, c.keyword_rank NULLS LAST, c.id
       LIMIT ${limit}

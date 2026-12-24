@@ -18,6 +18,14 @@ export type BookmarkFtsSearchHit = {
   score: number;
 };
 
+/** The bookmark fields a ranked search result shows. */
+export type BookmarkSearchSummary = Pick<UnifiedBookmark, "id" | "slug" | "title" | "description">;
+
+export type BookmarkHybridSearchHit = {
+  bookmark: BookmarkSearchSummary;
+  score: number;
+};
+
 export type BookmarkFtsSearchPageResult = {
   items: BookmarkFtsSearchHit[];
   totalCount: number;
