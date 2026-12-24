@@ -12,19 +12,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_RECIPROCAL_RANK_SCORE, RRF_K } from "@/lib/db/queries/hybrid-search-config";
 import type { BookmarkAiAnalysisResponse } from "@/types/schemas/bookmark-ai-analysis";
-import type { CachedAnalysis } from "@/types/ai-analysis";
+import type { readLatestAnalyses } from "@/lib/db/queries/ai-analysis";
 import type { searchBookmarks, searchBooks } from "@/lib/search/searchers/dynamic-searchers";
 import type { searchProjects } from "@/lib/search/searchers/static-searchers";
 
-/** The bookmarks overload of getCachedAnalysis, the only domain this searcher reads here. */
-type GetCachedBookmarkAnalysis = (
-  domain: "bookmarks",
-  id: string,
-) => Promise<CachedAnalysis<BookmarkAiAnalysisResponse> | null>;
-
-const { mockSearchBookmarks, mockGetCachedAnalysis } = vi.hoisted(() => ({
+const { mockSearchBookmarks, mockReadLatestAnalyses } = vi.hoisted(() => ({
   mockSearchBookmarks: vi.fn<typeof searchBookmarks>(),
-  mockGetCachedAnalysis: vi.fn<GetCachedBookmarkAnalysis>(),
+  mockReadLatestAnalyses: vi.fn<typeof readLatestAnalyses>(),
 }));
 
 vi.mock("@/lib/search/searchers/dynamic-searchers", () => ({
@@ -34,8 +28,8 @@ vi.mock("@/lib/search/searchers/dynamic-searchers", () => ({
 vi.mock("@/lib/search/searchers/static-searchers", () => ({
   searchProjects: vi.fn<typeof searchProjects>().mockResolvedValue([]),
 }));
-vi.mock("@/lib/ai-analysis/reader.server", () => ({
-  getCachedAnalysis: mockGetCachedAnalysis,
+vi.mock("@/lib/db/queries/ai-analysis", () => ({
+  readLatestAnalyses: mockReadLatestAnalyses,
 }));
 
 import { searchAiAnalysis } from "@/lib/search/searchers/ai-analysis-searcher";
@@ -65,7 +59,8 @@ function analysisWithSummary(summary: string): BookmarkAiAnalysisResponse {
 describe("searchAiAnalysis", () => {
   beforeEach(() => {
     mockSearchBookmarks.mockReset();
-    mockGetCachedAnalysis.mockReset();
+    mockReadLatestAnalyses.mockReset();
+    mockReadLatestAnalyses.mockResolvedValue(new Map());
   });
 
   it("lets a stronger parent outrank a slightly better analysis match", async () => {
@@ -85,15 +80,24 @@ describe("searchAiAnalysis", () => {
         score: WEAKEST_PARENT_SCORE,
       },
     ]);
-    mockGetCachedAnalysis.mockImplementation(async (_domain: string, id: string) =>
-      id === "alpha"
-        ? // both terms present, not as a phrase: graded 0.7
-          {
-            metadata: ANALYSIS_METADATA,
-            analysis: analysisWithSummary("Search strategies for vector stores."),
-          }
-        : // exact phrase: graded 1.0, the better analysis match of the two
-          { metadata: ANALYSIS_METADATA, analysis: analysisWithSummary("A vector search primer.") },
+    // Stored analyses are keyed by bookmark id, which never equals the slug in the result URL.
+    const storedAnalyses = new Map([
+      // both terms present, not as a phrase: graded 0.7
+      [
+        "a",
+        {
+          metadata: ANALYSIS_METADATA,
+          analysis: analysisWithSummary("Search strategies for vector stores."),
+        },
+      ],
+      // exact phrase: graded 1.0, the better analysis match of the two
+      [
+        "b",
+        { metadata: ANALYSIS_METADATA, analysis: analysisWithSummary("A vector search primer.") },
+      ],
+    ]);
+    mockReadLatestAnalyses.mockImplementation(
+      async (_domain, ids) => new Map([...storedAnalyses].filter(([id]) => ids.includes(id))),
     );
 
     const results = await searchAiAnalysis(QUERY);

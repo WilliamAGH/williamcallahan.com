@@ -15,8 +15,8 @@ import {
 } from "@/lib/search/api-guards";
 import { buildBookmarkPath } from "@/lib/bookmarks/bookmark-helpers";
 import { validateSearchQuery } from "@/lib/validators/search";
-import type { UnifiedBookmark } from "@/types/schemas/bookmark";
-import type { BookmarkFtsSearchHit, BookmarkFtsSearchPageResult } from "@/types/db/bookmarks";
+import type { BookmarkHybridSearchHit } from "@/types/db/bookmarks";
+import type { BookmarkSearchSummary } from "@/types/schemas/bookmark";
 import type { BookmarkSearchResponse, BookmarkSearchResult } from "@/types/schemas/search";
 import { bookmarkSearchParamsSchema } from "@/types/schemas/search";
 import { NextResponse, connection, type NextRequest } from "next/server";
@@ -66,7 +66,10 @@ function buildBookmarkSearchResponse(params: {
 }
 
 /** Map a ranked bookmark row into a compact search result. */
-function toBookmarkSearchResult(bookmark: UnifiedBookmark, score: number): BookmarkSearchResult {
+function toBookmarkSearchResult(
+  bookmark: BookmarkSearchSummary,
+  score: number,
+): BookmarkSearchResult {
   return {
     id: bookmark.id,
     type: "bookmark",
@@ -77,7 +80,7 @@ function toBookmarkSearchResult(bookmark: UnifiedBookmark, score: number): Bookm
   };
 }
 
-async function tryHybridSearch(query: string): Promise<BookmarkFtsSearchHit[] | null> {
+async function tryHybridSearch(query: string): Promise<BookmarkHybridSearchHit[] | null> {
   if (process.env.NODE_ENV !== "production") return null;
 
   try {
@@ -122,7 +125,7 @@ async function executeHybridOrFtsSearch(
   query: string,
   page: number,
   limit: number,
-): Promise<BookmarkFtsSearchPageResult> {
+): Promise<{ items: BookmarkHybridSearchHit[]; totalCount: number }> {
   const hybridHits = await tryHybridSearch(query);
   if (hybridHits) {
     const start = (page - 1) * limit;

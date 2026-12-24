@@ -4,11 +4,11 @@
 
 ## Overview
 
-The search functionality provides site-wide and section-specific search capabilities with PostgreSQL hybrid retrieval (full-text + word-level trigram + pgvector), BM25 for the two static domains, caching, and rate limiting. It's primarily accessed through the terminal interface and enables users to find content across blog posts, bookmarks, investments, experience, education, projects, books, thoughts, tags, and AI analysis.
+The search functionality provides site-wide and section-specific search capabilities with PostgreSQL hybrid retrieval (full-text + word-level trigram + pgvector), BM25 for the two static domains, caching, and rate limiting. It's primarily accessed through the terminal interface and enables users to find content across blog posts, bookmarks, investments, experience, education, projects, books, thoughts, and tags. AI analysis has its own scope.
 
 > **Note on Hybrid Retrieval:** Blog posts, bookmarks, books, investments, projects, and thoughts run in PostgreSQL: keyword candidates (`ts_rank_cd` + `word_similarity`) and semantic candidates (pgvector cosine) are ranked separately and merged with Reciprocal Rank Fusion (`1 / (RRF_K + rank)` per list, owner: `lib/db/queries/hybrid-search-config.ts`). Experience, education, tags, and AI analysis rank in TypeScript and are mapped onto the same scale by `scoreByRank()`, which multiplies the reciprocal rank by `RRF_RANKER_COUNT` because those domains run one ranker where a hybrid domain runs two. Without that factor a hybrid row present in both lists at rank 50 (`2/110`) outranks an exact single-ranker match at rank 1 (`1/61`), so the site-wide sort buries it. The keyword-only fallback scales the same way: with no query embedding no semantic ranker runs, so its rank fills both slots.
 
-> **Query embedding:** the query is embedded once per request in the API route (`buildQueryEmbedding`) and passed as `QueryEmbeddingContext.precomputed` to the searchers that accept one. Experience, education, and tags take no context, so a request scoped only to those skips the call entirely (`KEYWORD_ONLY_SCOPES` in `app/api/search/all/route.ts`); the scoped route embeds only for `analysis`. If the single call fails, every domain runs keyword-only; searchers never embed the query themselves when a context is present.
+> **Query embedding:** the query is embedded once per request in the API route (`buildQueryEmbedding`) and passed as `QueryEmbeddingContext.precomputed` to the searchers that accept one. Experience, education, and tags take no context, so a request scoped only to those skips the call entirely (`KEYWORD_ONLY_SCOPES` in `app/api/search/all/route.ts`); the scoped route embeds only for `analysis`. Those three run while the embedding request is in flight. If the single call fails, every domain runs keyword-only; searchers never embed the query themselves when a context is present.
 
 ## Forbidden Patterns
 
@@ -92,7 +92,7 @@ export async function GET() {
   - Validates query params with `types/schemas/related-content.ts`
 - **Runtime behavior**: Search APIs use `connection()` for request-time execution, resolve request metadata from `request.headers`, and return explicit no-store response headers.
 - **`app/api/search/all/route.ts`**: Site-wide search
-  - Aggregates results from all sections
+  - Aggregates results from all sections; `analysis` only when named in `scope`
   - Adds section prefixes to results
   - Uses query validation
 - **`app/api/search/blog/route.ts`**: Legacy blog-specific search
@@ -185,9 +185,11 @@ function searchContent<T>(
 
 ### Request shape
 
-1. One query embedding per API request, shared by every domain
+1. One query embedding per API request, shared by every domain. It comes from an external provider and is the longest step (median about 0.6 s, p90 about 1.4 s in December 2026). Repeating a slow request in parallel was measured and rejected: slow periods hit both attempts, so p90 fell only about 10%
 2. Tag counts: one PostgreSQL `GROUP BY` (about 40 ms), no index or catalog loads
 3. API-based: no server modules in the client bundle
+4. Ranking queries return only the fields a result row shows. A full bookmark row carries the saved page content, so hydrating 50 of them moved about 600 KB per search
+5. AI analysis (`scope=analysis`, the chat tool, and RAG) ranks parent items first, then reads their analyses in one query per domain. Analyses are keyed by parent id, not slug. The default site-wide search and RAG's fallback scopes leave this scope out because every row links to a bookmark, book, or project it already lists
 
 ### Index Management
 

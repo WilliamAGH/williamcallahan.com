@@ -20,10 +20,9 @@ import type { AnalysisDomain } from "@/types/ai-analysis";
 import type { BookmarkAiAnalysisResponse } from "@/types/schemas/bookmark-ai-analysis";
 import type { BookAiAnalysisResponse } from "@/types/schemas/book-ai-analysis";
 import type { ProjectAiAnalysisResponse } from "@/types/schemas/project-ai-analysis";
-import { getCachedAnalysis } from "@/lib/ai-analysis/reader.server";
-import { buildBookmarkPath } from "@/lib/bookmarks/bookmark-helpers";
+import { readLatestAnalyses } from "@/lib/db/queries/ai-analysis";
 import { sanitizeSearchQuery } from "@/lib/validators/search";
-import { envLogger } from "@/lib/utils/env-logger";
+import { getFailureMessage } from "@/lib/utils/error-utils";
 import { searchBooks, searchBookmarks } from "./dynamic-searchers";
 import { searchProjects } from "./static-searchers";
 import { scoreByRank } from "../search-content";
@@ -113,7 +112,6 @@ const DOMAIN_CONFIGS: Record<AnalysisDomain, AnalysisDomainConfig> = {
   bookmarks: {
     searcher: searchBookmarks,
     prefix: "Bookmarks",
-    getParentUrl: buildBookmarkPath,
     extractSearchableText: extractBookmarkText,
     extractSnippet: (analysis, query) => {
       const a = analysis as BookmarkAiAnalysisResponse;
@@ -127,7 +125,6 @@ const DOMAIN_CONFIGS: Record<AnalysisDomain, AnalysisDomainConfig> = {
   books: {
     searcher: searchBooks,
     prefix: "Books",
-    getParentUrl: (id) => `/books/${id}`,
     extractSearchableText: extractBookText,
     extractSnippet: (analysis, query) => {
       const a = analysis as BookAiAnalysisResponse;
@@ -141,7 +138,6 @@ const DOMAIN_CONFIGS: Record<AnalysisDomain, AnalysisDomainConfig> = {
   projects: {
     searcher: searchProjects,
     prefix: "Projects",
-    getParentUrl: (id) => `/projects#${id}`,
     extractSearchableText: extractProjectText,
     extractSnippet: (analysis, query) => {
       const a = analysis as ProjectAiAnalysisResponse;
@@ -187,46 +183,6 @@ function scoreAnalysisMatch(texts: string[], query: string): { score: number; ma
 }
 
 /**
- * Extract the ID from a search result URL.
- * Handles various URL patterns across domains.
- */
-function extractIdFromUrl(url: string): string | null {
-  // /bookmarks/[slug] -> slug is the id
-  const bookmarkMatch = url.match(/\/bookmarks\/([^/?#]+)/);
-  if (bookmarkMatch?.[1]) return bookmarkMatch[1];
-
-  // /books/[slug] -> extract id from slug (format: title-id-author)
-  const bookMatch = url.match(/\/books\/([^/?#]+)/);
-  if (bookMatch?.[1]) {
-    // Book slugs contain the ID - extract it
-    // Slug format: "title-words-ID-author" where ID is alphanumeric
-    const slug = bookMatch[1];
-    const parts = slug.split("-");
-    // ID is typically the second-to-last part before author
-    const MIN_SLUG_PARTS = 2;
-    if (parts.length >= MIN_SLUG_PARTS) {
-      // Find the part that looks like an ID (alphanumeric, specific length)
-      for (let i = parts.length - 2; i > 0; i--) {
-        const part = parts[i];
-        if (part && /^[a-z0-9]{8,}$/i.test(part)) {
-          return part;
-        }
-      }
-    }
-    return slug; // Fallback to full slug
-  }
-
-  // /projects#[id] -> id
-  const projectMatch = url.match(/\/projects#([^/?]+)/);
-  if (projectMatch?.[1]) return projectMatch[1];
-
-  // /projects -> use title as id (projects don't have separate IDs)
-  if (url === "/projects") return null;
-
-  return null;
-}
-
-/**
  * Search AI analysis for a single domain.
  */
 async function searchDomainAnalysis(
@@ -242,24 +198,18 @@ async function searchDomainAnalysis(
     const parentResults = await config.searcher(query, context);
     const topParents = parentResults.slice(0, MAX_PARENT_RESULTS);
 
-    // Step 2: Fetch AI analysis for each parent (in parallel)
-    const analysisPromises = topParents.map(async (parent) => {
-      const id = extractIdFromUrl(parent.url);
-      if (!id) return null;
-
-      const cached = await getCachedAnalysis<AnyAnalysisResponse>(domain, id);
-      if (!cached) return null;
-
-      return { parent, analysis: cached.analysis, id };
-    });
-
-    const analysisResults = await Promise.all(analysisPromises);
+    // Step 2: Fetch their AI analyses in one query. Analyses are stored by parent id, never by slug.
+    const analysisById = await readLatestAnalyses(
+      domain,
+      topParents.map(({ id }) => id),
+    );
 
     // Step 3: Score and filter by analysis content match
-    for (const result of analysisResults) {
-      if (!result) continue;
+    for (const parent of topParents) {
+      const { id } = parent;
+      const analysis = analysisById.get(id)?.analysis as AnyAnalysisResponse | undefined;
+      if (!analysis) continue;
 
-      const { parent, analysis, id } = result;
       const searchableTexts = config.extractSearchableText(analysis);
       const { score, matchCount } = scoreAnalysisMatch(searchableTexts, query);
 
@@ -285,11 +235,7 @@ async function searchDomainAnalysis(
       }
     }
   } catch (error) {
-    envLogger.log(
-      `AI analysis search failed for ${domain}`,
-      { error: String(error) },
-      { category: "Search" },
-    );
+    console.error(`[Search] AI analysis search failed for ${domain}:`, getFailureMessage(error));
   }
 
   return results;

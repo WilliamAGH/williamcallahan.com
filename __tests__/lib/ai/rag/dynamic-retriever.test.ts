@@ -334,6 +334,8 @@ describe("RAG Dynamic Retriever", () => {
       expect(status).toBe("success");
       expect(results.length).toBeGreaterThan(0);
       expect(results.some((r) => r.scope === "projects")).toBe(true);
+      // Its rows repeat the other scopes and would take a context slot from one of them.
+      expect(results.some((r) => r.scope === "analysis")).toBe(false);
     });
   });
 

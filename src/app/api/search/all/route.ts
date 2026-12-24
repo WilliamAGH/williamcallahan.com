@@ -9,6 +9,8 @@
  * - scope: Comma-separated list of sources to search (optional)
  *   Valid scopes: blog, investments, experience, education, bookmarks, projects, books, thoughts, tags, analysis
  *   Example: ?q=react&scope=blog,projects
+ *   analysis runs only when named: its rows repeat bookmarks, books, and projects
+ *   the default search already lists.
  * - focus: A single scope that keeps its full searcher budget while every other
  *   source stays capped; unlike scope it never removes a source from the search.
  *   Example: ?q=react&focus=bookmarks
@@ -32,6 +34,7 @@ import {
 } from "@/lib/search/api-guards";
 import { coalesceSearchRequest } from "@/lib/search/coalesce-search-request.server";
 import { preventCaching } from "@/lib/utils/api-utils";
+import { getFailureMessage } from "@/lib/utils/error-utils";
 import { validateSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
 import {
@@ -60,8 +63,8 @@ const isProductionBuildPhase = (): boolean => process.env[PHASE_ENV_KEY] === BUI
 const SOURCE_TIMEOUT_MS = Number(process.env.SEARCH_SOURCE_TIMEOUT_MS) || 20_000;
 
 /**
- * Wraps a promise with a timeout. Returns empty array if timeout is exceeded.
- * This prevents slow external services (e.g., Audiobookshelf) from blocking the entire search.
+ * Bounds one source: a timeout yields no results, so a slow source cannot block the entire
+ * search. A failure is logged under the source's name and rethrown for allSettled to isolate.
  */
 async function withTimeout<T>(
   promise: Promise<T[]>,
@@ -79,6 +82,12 @@ async function withTimeout<T>(
 
   try {
     return await Promise.race([promise, timeoutPromise]);
+  } catch (error) {
+    console.error(
+      `[Search] ${sourceName} search failed; its results are missing:`,
+      getFailureMessage(error),
+    );
+    throw error;
   } finally {
     // Clear timeout to prevent spurious warning logs when the actual search wins the race
     if (timeoutId !== undefined) {
@@ -170,7 +179,9 @@ export async function GET(request: NextRequest) {
     // Parse optional scope parameter
     const scopeParam = request.nextUrl.searchParams.get("scope");
     const scopes = parseScopes(scopeParam);
-    const shouldSearch = (scope: SearchScope): boolean => scopes === null || scopes.has(scope);
+    // Analysis rows only repeat other scopes, so the default search leaves them out.
+    const shouldSearch = (scope: SearchScope): boolean =>
+      scopes === null ? scope !== "analysis" : scopes.has(scope);
     // "posts" is an alias for "blog", so either scope runs the blog searcher.
     const runsScope = (scope: SearchScope): boolean =>
       scope === "blog" ? shouldSearch("blog") || shouldSearch("posts") : shouldSearch(scope);
@@ -209,6 +220,19 @@ export async function GET(request: NextRequest) {
 
     // Perform site-wide search with request coalescing
     const results = await coalesceSearchRequest<SearchResult[]>(cacheKey, async () => {
+      // These read no vector, so they run while the embedding request is in flight.
+      // allSettled is attached now so an early rejection is never unhandled.
+      const keywordOnlySearches = Promise.allSettled([
+        shouldSearch("experience")
+          ? withTimeout(searchExperience(query), SOURCE_TIMEOUT_MS, "experience")
+          : Promise.resolve([]),
+        shouldSearch("education")
+          ? withTimeout(searchEducation(query), SOURCE_TIMEOUT_MS, "education")
+          : Promise.resolve([]),
+        shouldSearch("tags")
+          ? withTimeout(searchTags(query), SOURCE_TIMEOUT_MS, "tags")
+          : Promise.resolve([]),
+      ]);
       // Embed the query once; every searcher reuses the vector instead of racing
       // nine embedding calls against the per-call timeout.
       const context = needsEmbedding
@@ -224,12 +248,6 @@ export async function GET(request: NextRequest) {
         shouldSearch("investments")
           ? withTimeout(searchInvestments(query, context), SOURCE_TIMEOUT_MS, "investments")
           : Promise.resolve([]),
-        shouldSearch("experience")
-          ? withTimeout(searchExperience(query), SOURCE_TIMEOUT_MS, "experience")
-          : Promise.resolve([]),
-        shouldSearch("education")
-          ? withTimeout(searchEducation(query), SOURCE_TIMEOUT_MS, "education")
-          : Promise.resolve([]),
         shouldSearch("bookmarks")
           ? withTimeout(searchBookmarks(query, context), SOURCE_TIMEOUT_MS, "bookmarks")
           : Promise.resolve([]),
@@ -242,9 +260,6 @@ export async function GET(request: NextRequest) {
         shouldSearch("thoughts")
           ? withTimeout(searchThoughts(query, context), SOURCE_TIMEOUT_MS, "thoughts")
           : Promise.resolve([]),
-        shouldSearch("tags")
-          ? withTimeout(searchTags(query), SOURCE_TIMEOUT_MS, "tags")
-          : Promise.resolve([]),
         shouldSearch("analysis")
           ? withTimeout(searchAiAnalysis(query, context), SOURCE_TIMEOUT_MS, "analysis")
           : Promise.resolve([]),
@@ -253,13 +268,10 @@ export async function GET(request: NextRequest) {
       const [
         blogResults,
         investmentResults,
-        experienceResults,
-        educationResults,
         bookmarkResults,
         projectResults,
         bookResults,
         thoughtResults,
-        tagResults,
         analysisResults,
       ] = settled.map(getFulfilled) as [
         SearchResult[],
@@ -269,10 +281,11 @@ export async function GET(request: NextRequest) {
         SearchResult[],
         SearchResult[],
         SearchResult[],
-        SearchResult[],
-        SearchResult[],
-        SearchResult[],
       ];
+      const keywordOnlySettled = await keywordOnlySearches;
+      const [experienceResults, educationResults, tagResults] = keywordOnlySettled.map(
+        getFulfilled,
+      ) as [SearchResult[], SearchResult[], SearchResult[]];
 
       // Add category prefixes for clarity in terminal (single source of truth for all prefixes)
       const prefixedBlogResults = blogResults.map((r) => ({ ...r, title: `[Blog] ${r.title}` }));

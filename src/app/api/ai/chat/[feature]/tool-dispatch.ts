@@ -11,6 +11,7 @@
 
 import "server-only";
 
+import { getFailureMessage } from "@/lib/utils/error-utils";
 import logger from "@/lib/utils/logger";
 import { searchToolArgsSchema, searchToolResultSchema } from "@/types/schemas/ai-chat";
 import type { ExecutedToolCall, ToolDispatchResult } from "@/types/features/ai-chat";
@@ -101,7 +102,8 @@ async function executeSingleToolCall(
       const normalizedUrl = normalizeInternalPath(result.url);
       if (!normalizedUrl) return null;
       return {
-        title: result.title,
+        // The model writes titles as [Title](/path); a bracket inside one breaks that link.
+        title: result.title.replaceAll(/[[\]]/g, ""),
         url: normalizedUrl,
         ...(typeof result.description === "string" && result.description.length > 0
           ? { description: result.description }
@@ -153,17 +155,21 @@ async function executeToolCallBatch(
         links: failed ? [] : validated.data.results.map((r) => ({ title: r.title, url: r.url })),
       });
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
       logger.error("[AI Chat] Tool execution failed", {
         callId: call.callId,
         tool: call.toolName,
-        error: detail,
+        error: getFailureMessage(error),
       });
       results.push({
         callId: call.callId,
         toolName: call.toolName,
         failed: true,
-        parsed: { query: "", results: [], totalResults: 0, error: `Execution error: ${detail}` },
+        parsed: {
+          query: "",
+          results: [],
+          totalResults: 0,
+          error: "Execution error: the search failed",
+        },
         links: [],
       });
     }
