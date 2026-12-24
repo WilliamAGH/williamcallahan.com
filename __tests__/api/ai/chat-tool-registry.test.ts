@@ -69,6 +69,11 @@ describe("AI Chat Tool Registry (tool-registry)", () => {
         expected: "search_experience",
       },
       {
+        label: "past employers",
+        message: "Where has William worked?",
+        expected: "search_experience",
+      },
+      {
         label: "certification (suffixed form)",
         message: "Do you have any certifications?",
         expected: "search_education",
@@ -81,6 +86,7 @@ describe("AI Chat Tool Registry (tool-registry)", () => {
       { message: "tools", label: "tools" },
       { message: "read", label: "read" },
       { message: "position", label: "position" },
+      { message: "What has William worked on?", label: "worked on" },
       { message: "investigate this issue", label: "investigate" },
       { message: "fundamental concepts", label: "fundamental" },
     ])("avoids false positives for $label", ({ message }) => {

@@ -150,6 +150,25 @@ describe("AI Chat Upstream Pipeline Tools", () => {
     expect(reply).not.toContain(modelText);
   });
 
+  it.each([
+    { label: "found nothing", matches: [] },
+    {
+      label: "found only loose matches",
+      matches: [
+        { id: "b", type: "bookmark" as const, title: "Loose", url: "/bookmarks/b", score: 1 },
+      ],
+    },
+  ])("keeps an answer without links when the search $label", async ({ matches }) => {
+    mockedSearchBookmarks.mockResolvedValue(matches);
+    const finalContent = "There are no bookmarks about that yet.";
+    mockChatToolCallThenContent({ finalContent });
+
+    const reply = await createPipeline({ userContent: explicitSearchPrompt }).runUpstream();
+
+    expect(mockedSearchBookmarks).toHaveBeenCalledTimes(1);
+    expect(reply).toBe(finalContent);
+  });
+
   it("returns refusal text when chat completions omits assistant content", async () => {
     mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
       choices: [

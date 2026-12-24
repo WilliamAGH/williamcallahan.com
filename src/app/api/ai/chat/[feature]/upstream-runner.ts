@@ -75,6 +75,7 @@ function buildTurnParams(args: {
   };
 }
 
+/** Keeps the model's answer, links or not, unless it is empty or links to a page no search returned. */
 function resolveToolContent(
   outcomeText: string | undefined,
   toolObservedResults: Array<{ title: string; url: string }>,
@@ -84,21 +85,19 @@ function resolveToolContent(
       text: outcomeText,
       observedResults: toolObservedResults,
     });
-    if (!sanitized.hadDisallowedLink && sanitized.allowedLinkCount > 0) {
+    if (!sanitized.hadDisallowedLink) {
       return { source: "model", text: sanitized.sanitizedText };
     }
-    if (sanitized.hadDisallowedLink) {
-      return {
-        source: "deterministic_fallback",
-        text: formatBookmarkResultsAsLinks(toolObservedResults),
-        reason: "disallowed_links",
-      };
-    }
+    return {
+      source: "deterministic_fallback",
+      text: formatBookmarkResultsAsLinks(toolObservedResults),
+      reason: "disallowed_links",
+    };
   }
   return {
     source: "deterministic_fallback",
     text: formatBookmarkResultsAsLinks(toolObservedResults),
-    reason: "no_model_links",
+    reason: "no_model_text",
   };
 }
 
@@ -266,13 +265,15 @@ async function executeTurnWithFallback(ctx: {
 /**
  * Runs the expected search directly when the model answered without calling it. The search is
  * offered, not forced, because some gateway models reject a forced `tool_choice`, and an answer
- * about the site's content that skipped the search has nothing behind it.
+ * about the site's content that skipped the search has nothing behind it. After the first turn a
+ * search has run, so the model's own words about an empty result stand.
  */
 async function resolveForcedToolFallback(
   ctx: ContentOutcomeCtx,
 ): Promise<ContentOutcomeResult | null> {
   if (
     !ctx.args.forcedToolName ||
+    (ctx.turn > 0 && ctx.result.text) ||
     ctx.loopState.toolObservedResults.length > 0 ||
     !ctx.args.latestUserMessage
   ) {

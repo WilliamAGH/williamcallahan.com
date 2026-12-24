@@ -71,20 +71,18 @@ export function formatBookmarkResultsAsLinks(
 export function sanitizeBookmarkLinksAgainstAllowlist(params: {
   text: string;
   observedResults: Array<{ title: string; url: string }>;
-}): { sanitizedText: string; hadDisallowedLink: boolean; allowedLinkCount: number } {
+}): { sanitizedText: string; hadDisallowedLink: boolean } {
   const allowedUrls = new Set<string>();
   for (const result of params.observedResults) {
     allowedUrls.add(result.url);
   }
 
   let hadDisallowedLink = false;
-  let allowedLinkCount = 0;
   const sanitizedText = params.text.replaceAll(
     MARKDOWN_LINK_PATTERN,
     (_match: string, title: string, rawUrl: string) => {
       const normalizedUrl = normalizeInternalPath(rawUrl);
       if (normalizedUrl && allowedUrls.has(normalizedUrl)) {
-        allowedLinkCount += 1;
         return `[${escapeMarkdownLinkLabel(title)}](${normalizedUrl})`;
       }
       hadDisallowedLink = true;
@@ -92,7 +90,7 @@ export function sanitizeBookmarkLinksAgainstAllowlist(params: {
     },
   );
 
-  return { sanitizedText, hadDisallowedLink, allowedLinkCount };
+  return { sanitizedText, hadDisallowedLink };
 }
 
 /** Scope nouns across all content types, stripped during query extraction */
