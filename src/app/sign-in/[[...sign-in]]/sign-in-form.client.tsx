@@ -1,13 +1,13 @@
 /**
- * Clerk Sign-In Gate
+ * Clerk Sign-In Form
  *
- * Keeps Clerk's <SignIn /> inside an active <ClerkProvider /> boundary so it
- * never calls useSession() while the outer Suspense fallback is rendering.
+ * Attaches Clerk's sign-in form once Clerk has loaded, and holds its place with a
+ * skeleton until then.
  */
 
 "use client";
 
-import { SignIn } from "@clerk/nextjs";
+import { useCallback } from "react";
 import { useClerkSafe } from "@/hooks/use-clerk-safe.client";
 
 export function SignInSkeleton() {
@@ -20,23 +20,23 @@ export function SignInSkeleton() {
 }
 
 export function ClerkSignInForm() {
-  const { isConfigured } = useClerkSafe();
+  const { isConfigured, isLoaded, mountSignIn } = useClerkSafe();
 
-  if (!isConfigured) {
-    return <SignInSkeleton />;
-  }
-
-  return (
-    <SignIn
-      appearance={{
-        elements: {
-          rootBox: "mx-auto",
-          card: "shadow-lg",
+  const attachSignIn = useCallback(
+    (node: HTMLDivElement) =>
+      mountSignIn(node, {
+        appearance: {
+          elements: {
+            rootBox: "mx-auto",
+            card: "shadow-lg",
+          },
         },
-      }}
-      fallbackRedirectUrl="/admin"
-      routing="path"
-      path="/sign-in"
-    />
+        fallbackRedirectUrl: "/admin",
+        routing: "path",
+        path: "/sign-in",
+      }),
+    [mountSignIn],
   );
+
+  return isConfigured && isLoaded ? <div ref={attachSignIn} /> : <SignInSkeleton />;
 }

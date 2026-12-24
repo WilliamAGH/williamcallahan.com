@@ -78,6 +78,10 @@ The system provides multiple layers of observability and resilience:
 2. **`/api/health`**
    - Basic health check endpoint (public)
    - Returns only a lightweight status/timestamp payload for load balancers and uptime monitors
+   - A passing health check does not prove search or chat work. The scheduler's live feature check
+     (`scheduler/lib/feature-check.ts`) asks the public site one search and one chat question every
+     30 minutes and logs `[FeatureCheck] <feature> passed`; Grafana alerts when a feature has no
+     pass for 75 minutes, which also covers a scheduler that stopped running.
    - Metrics companion route (`/api/health/metrics`) requires a bearer token and reads directly from
      `request.headers`; no public status page exposes raw system telemetry.
    - Metrics failures now return `503` with `status: "degraded"` instead of masking probe errors as healthy.
@@ -113,7 +117,9 @@ The system provides multiple layers of observability and resilience:
 ### Instrumentation
 
 - **`instrumentation.ts`**: Server-side instrumentation setup
-- **`instrumentation-client.ts`**: Client-side instrumentation setup
+- **`instrumentation-client.ts`**: Client-side instrumentation setup. The session recorder
+  (`@sentry/replay`) is a separate download that starts after the page's `load` event, so it never
+  delays a page; keep its version equal to `@sentry/nextjs`.
 
 ### Network Resilience
 

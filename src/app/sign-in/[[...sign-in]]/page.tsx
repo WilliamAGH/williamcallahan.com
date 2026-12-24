@@ -30,10 +30,10 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background">
+    <div className="flex min-h-screen items-center justify-center bg-background">
       <Suspense fallback={<SignInSkeleton />}>
         <ClerkSignInForm />
       </Suspense>
-    </main>
+    </div>
   );
 }

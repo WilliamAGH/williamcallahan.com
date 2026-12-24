@@ -5,6 +5,9 @@
  * when Clerk is not configured.
  */
 
+import type { SignIn, UserButton } from "@clerk/nextjs";
+import type { ComponentProps } from "react";
+
 /**
  * SignOut options - subset of Clerk's SignOutOptions
  */
@@ -25,6 +28,10 @@ export interface ClerkSafeInterface {
   userId: string | null;
   isConfigured: boolean;
   signOut: (options?: SignOutOptions) => Promise<void>;
+  /** Attach Clerk's sign-in form to a node; returns the detach function. */
+  mountSignIn: (node: HTMLDivElement, props: ComponentProps<typeof SignIn>) => () => void;
+  /** Attach Clerk's account button to a node; returns the detach function. */
+  mountUserButton: (node: HTMLDivElement, props: ComponentProps<typeof UserButton>) => () => void;
 }
 
 /**

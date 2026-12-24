@@ -826,6 +826,7 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
 ## Tests Directory
 
 - `scheduler/lib/bookmark-tag-task.ts`: tag child process lifecycle and terminal-cause propagation.
+- `scheduler/lib/feature-check.ts`: asks the live site one search and one chat question every 30 minutes.
 - `__tests__/scripts/bookmark-tag-task.test.ts`: real child argument-failure result without database writes.
 
 - `__tests__/scripts/cloudflare-cache-rules.test.ts`: deployed API-object Vary schema and optimizer negotiation policy.
