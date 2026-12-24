@@ -129,7 +129,7 @@ export const PAGE_METADATA = {
     dateModified: "2025-11-04T12:42:00",
   } as CollectionPageMetadata,
   blog: {
-    title: `Blog - ${SITE_NAME}`,
+    title: `Blog: Startups, AI & Software Engineering - ${SITE_NAME}`,
     description: `Articles and insights from ${SITE_NAME} on technology, startups, and software engineering.`,
     dateCreated: "2025-02-10T12:42:00",
     dateModified: "2025-11-04T12:42:00",
