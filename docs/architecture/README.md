@@ -3,6 +3,9 @@
 `architecture/batch-processing.md` owns bookmark fetch deadlines, tag-child terminal diagnostics,
 embedding cooldown deferral and the distinction between retained-data degradation and fresh success.
 
+The root provider arrangement, with Clerk beside the page rather than around it, lives in
+`architecture/state-management.md`; the live search and chat check lives in `ops/observability.md`.
+
 Card image slot sizing belongs to the book and bookmark topic grids; the shared image helper
 forwards their optional `sizes` without changing hero/feed defaults (see `image-handling.md`).
 
