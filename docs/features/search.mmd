@@ -109,7 +109,9 @@ sequenceDiagram
     alt Section-specific search (e.g., "blog react")
         Commands->>API: GET /api/search/blog?q=react
     else Site-wide search
-        Commands->>API: GET /api/search/all?q=query
+        Commands->>API: GET /api/search/all?q=query (event stream)
+        API-->>Terminal: matches: best word matches while the query is embedded
+        API-->>Terminal: done: full list, starting with the same rows
     end
     
     %% API processing

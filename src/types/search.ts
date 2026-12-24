@@ -10,6 +10,7 @@ import type MiniSearch from "minisearch";
 import type {
   AggregatedTag as AggregatedTagShape,
   SearchResult as SearchResultShape,
+  SearchScope,
 } from "./schemas/search";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -30,6 +31,16 @@ export type ScoredResult<T> = { item: T; score: number };
 export interface QueryEmbeddingContext {
   /** Query vector embedded once per request; undefined means keyword-only for every domain. */
   precomputed?: number[];
+}
+
+/** One validated site-wide search. */
+export interface SiteSearchRequest {
+  /** Sanitized, non-empty query */
+  query: string;
+  /** Scopes to search; null searches all of them except `analysis` */
+  scopes: ReadonlySet<SearchScope> | null;
+  /** A single scope that keeps its full result budget while the others stay capped */
+  focus: SearchScope | null;
 }
 
 /**

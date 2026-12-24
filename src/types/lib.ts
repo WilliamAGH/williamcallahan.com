@@ -60,6 +60,12 @@ export type Serializable<T> = T extends Date
     ? { [K in keyof T]: Serializable<T[K]> }
     : T;
 
+/** One Server-Sent Event: its name and its undecoded data. */
+export interface SseMessage {
+  event: string;
+  data: string;
+}
+
 /** Add className to any type */
 export type WithClassName<T = object> = T & { className?: string };
 

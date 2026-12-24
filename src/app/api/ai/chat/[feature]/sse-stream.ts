@@ -13,13 +13,9 @@ import { NextResponse } from "next/server";
 
 import type { SseStreamConfig, SseStreamResult } from "@/types/features/ai-chat";
 import { isClientDisconnectError } from "@/lib/utils/client-disconnect";
+import { SSE_RESPONSE_HEADERS, formatSseEvent } from "@/lib/utils/sse";
 import { logSuccessfulChat, logFailedChat } from "./chat-helpers";
 import { extractUpstreamErrorInfo, isAbortError, resolveErrorResponse } from "./upstream-error";
-
-/** Format an SSE event as a string ready for `TextEncoder.encode`. */
-export function formatSseEvent(args: { event: string; data: unknown }): string {
-  return `event: ${args.event}\ndata: ${JSON.stringify(args.data)}\n\n`;
-}
 
 function isStreamClosedError(error: unknown, signal: AbortSignal): boolean {
   return (
@@ -253,12 +249,6 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
     },
   });
 
-  const headers: HeadersInit = {
-    "Cache-Control": "no-store, no-transform",
-    "Content-Type": "text/event-stream; charset=utf-8",
-    Connection: "keep-alive",
-    "X-Accel-Buffering": "no",
-  };
-
-  return { response: new NextResponse(stream, { status: 200, headers }), completion };
+  const response = new NextResponse(stream, { status: 200, headers: SSE_RESPONSE_HEADERS });
+  return { response, completion };
 }
