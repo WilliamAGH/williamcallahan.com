@@ -93,7 +93,6 @@ describe("OpenAI-Compatible AI configuration and browser client", () => {
 
     it("prefers the feature-specific URL to the configured default", () => {
       process.env.AI_DEFAULT_OPENAI_BASE_URL = "https://llm.example.com";
-      process.env.AI_DEFAULT_LLM_MODEL = "default-model";
       process.env.AI_SEARCH_OPENAI_BASE_URL = "https://feature.example.com";
       process.env.AI_SEARCH_LLM_MODEL = "feature-model";
       process.env.AI_SEARCH_OPENAI_API_KEY = "feature-key";
@@ -103,20 +102,14 @@ describe("OpenAI-Compatible AI configuration and browser client", () => {
       expect(feature.apiKey).toBe("feature-key");
       const other = resolveOpenAiCompatibleFeatureConfig("other");
       expect(other.baseUrl).toBe("https://llm.example.com");
-      expect(other.model).toBe("default-model");
     });
 
-    it("uses Glimmer for book and bookmark analysis without changing the shared model", () => {
+    it("uses one model for every feature, whatever an old shared model variable says", () => {
       vi.stubEnv("AI_DEFAULT_OPENAI_BASE_URL", "https://llm.example.com/v1");
-      vi.stubEnv("AI_DEFAULT_LLM_MODEL", "default-model");
-      vi.stubEnv("AI_BOOK_ANALYSIS_LLM_MODEL", undefined);
-      vi.stubEnv("AI_BOOKMARK_ANALYSIS_LLM_MODEL", undefined);
-
-      expect(resolveOpenAiCompatibleFeatureConfig("book-analysis").model).toBe("muse-glimmer-1.5");
-      expect(resolveOpenAiCompatibleFeatureConfig("bookmark-analysis").model).toBe(
-        "muse-glimmer-1.5",
-      );
-      expect(resolveOpenAiCompatibleFeatureConfig("terminal_chat").model).toBe("default-model");
+      vi.stubEnv("AI_DEFAULT_LLM_MODEL", "retired-model");
+      for (const feature of ["terminal_chat", "book-analysis", "bookmark-analysis"]) {
+        expect(resolveOpenAiCompatibleFeatureConfig(feature).model).toBe("muse-glimmer-1.5");
+      }
 
       vi.stubEnv("AI_BOOK_ANALYSIS_LLM_MODEL", "pinned-book-model");
       expect(resolveOpenAiCompatibleFeatureConfig("book-analysis").model).toBe("pinned-book-model");

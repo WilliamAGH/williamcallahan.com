@@ -21,19 +21,17 @@ describe("AI Chat Upstream Pipeline Tools", () => {
   it.each([
     {
       label: "executes bookmark tool calls for explicit search requests",
-      toolChoice: "required" as const,
       userContent: explicitSearchPrompt,
       mutatedToken: "en-wikipedia-org-wiki-wikipedia-signs-of-ai-writing-typo",
       forcedSingleTool: true,
     },
     {
       label: "returns deterministic links when auto tool mode mutates a URL",
-      toolChoice: "auto" as const,
       userContent: "hello there",
       mutatedToken: "en-wikipedia-org-wiki-wikipedia-signs-of-ai-writing-mutated",
       forcedSingleTool: false,
     },
-  ])("$label", async ({ toolChoice, userContent, mutatedToken, forcedSingleTool }) => {
+  ])("$label", async ({ userContent, mutatedToken, forcedSingleTool }) => {
     mockSingleBookmarkSearchResult();
     mockChatToolCallThenContent({
       finalContent: `Here are links:\n- [Wrong Link](/bookmarks/${mutatedToken})`,
@@ -44,7 +42,8 @@ describe("AI Chat Upstream Pipeline Tools", () => {
 
     expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(2);
     const firstCallRequest = mockCallOpenAiCompatibleChatCompletions.mock.calls[0]?.[0]?.request;
-    expect(firstCallRequest?.tool_choice).toBe(toolChoice);
+    // Some gateway models answer a forced choice with a 400, which failed the whole chat.
+    expect(firstCallRequest?.tool_choice).toBe("auto");
     expect(firstCallRequest?.parallel_tool_calls).toBe(false);
     if (forcedSingleTool) {
       expect(firstCallRequest?.tools).toHaveLength(1);
@@ -100,7 +99,7 @@ describe("AI Chat Upstream Pipeline Tools", () => {
     expect(reply).not.toContain("[Helpful](https://evil.example)");
   });
 
-  it("uses deterministic fallback when model returns empty content instead of required tool calls", async () => {
+  it("uses deterministic fallback when model returns empty content instead of calling the tool", async () => {
     mockSingleBookmarkSearchResult();
     mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
       choices: [{ message: { role: "assistant", content: "" } }],
@@ -136,7 +135,8 @@ describe("AI Chat Upstream Pipeline Tools", () => {
     );
   });
 
-  it("preserves valid model text when forced tool is not called", async () => {
+  it("runs the search itself when the model answers without calling it", async () => {
+    mockSingleBookmarkSearchResult();
     const modelText = "I can search that for you.";
     mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
       choices: [{ message: { role: "assistant", content: modelText } }],
@@ -145,8 +145,9 @@ describe("AI Chat Upstream Pipeline Tools", () => {
     const reply = await createPipeline({ userContent: explicitSearchPrompt }).runUpstream();
 
     expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(1);
-    expect(mockedSearchBookmarks).not.toHaveBeenCalled();
-    expect(reply).toBe(modelText);
+    expect(mockedSearchBookmarks).toHaveBeenCalledWith("wikipedia");
+    expect(reply).toContain(bookmarkLink);
+    expect(reply).not.toContain(modelText);
   });
 
   it("returns refusal text when chat completions omits assistant content", async () => {
@@ -212,7 +213,7 @@ describe("AI Chat Upstream Pipeline Tools", () => {
     );
 
     const firstCallRequest = mockCallOpenAiCompatibleResponses.mock.calls[0]?.[0]?.request;
-    expect(firstCallRequest?.tool_choice).toBe("required");
+    expect(firstCallRequest?.tool_choice).toBe("auto");
     expect(firstCallRequest?.parallel_tool_calls).toBe(false);
     expect(firstCallRequest?.tools).toHaveLength(1);
     expect(firstCallRequest?.tools?.[0]?.name).toBe("search_bookmarks");

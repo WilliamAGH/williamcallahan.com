@@ -124,7 +124,6 @@ export type UpstreamTurnParams = {
   feature: AiFeatureIdentifier;
   turnConfig: { model: string; baseUrl: string; apiKey: string | undefined };
   signal: AbortSignal;
-  toolChoice: "required" | "auto" | undefined;
   hasToolSupport: boolean;
   /** When set, only this tool is included in the tools array (single-tool determinism) */
   forcedToolName?: string;

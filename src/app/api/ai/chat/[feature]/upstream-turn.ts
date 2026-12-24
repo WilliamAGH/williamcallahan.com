@@ -38,7 +38,7 @@ export async function executeChatCompletionsTurn(
   requestMessages: OpenAiCompatibleChatMessage[],
   params: UpstreamTurnParams,
 ): Promise<UpstreamTurnOutcome> {
-  const { turnConfig, signal, toolChoice, hasToolSupport, forcedToolName, onStreamEvent } = params;
+  const { turnConfig, signal, hasToolSupport, forcedToolName, onStreamEvent } = params;
   const allChatTools = getChatCompletionsTools();
   const tools = hasToolSupport
     ? forcedToolName
@@ -49,7 +49,7 @@ export async function executeChatCompletionsTurn(
     model: turnConfig.model,
     messages: requestMessages,
     tools,
-    tool_choice: toolChoice,
+    tool_choice: hasToolSupport ? "auto" : undefined,
     parallel_tool_calls: hasToolSupport ? false : undefined,
     temperature: params.temperature,
     top_p: params.topP,
@@ -150,7 +150,7 @@ export async function executeResponsesTurn(
   requestMessages: OpenAiCompatibleChatMessage[],
   params: UpstreamTurnParams,
 ): Promise<UpstreamTurnOutcome> {
-  const { turnConfig, signal, toolChoice, hasToolSupport, forcedToolName, onStreamEvent } = params;
+  const { turnConfig, signal, hasToolSupport, forcedToolName, onStreamEvent } = params;
   const allResponsesTools = getResponsesTools();
   const tools = hasToolSupport
     ? forcedToolName
@@ -161,7 +161,7 @@ export async function executeResponsesTurn(
     model: turnConfig.model,
     input: requestMessages,
     tools,
-    tool_choice: toolChoice,
+    tool_choice: hasToolSupport ? ("auto" as const) : undefined,
     parallel_tool_calls: hasToolSupport ? false : undefined,
     temperature: params.temperature,
     top_p: params.topP,

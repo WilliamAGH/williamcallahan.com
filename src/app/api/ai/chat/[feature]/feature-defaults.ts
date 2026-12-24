@@ -106,13 +106,3 @@ export function resolveModelParams(
 export function resolveToolConfig(feature: string): { enabled: boolean } {
   return FEATURE_DEFAULTS[feature]?.toolConfig ?? GLOBAL_DEFAULTS.toolConfig;
 }
-
-export function resolveToolChoice(params: {
-  hasToolSupport: boolean;
-  forcedToolName: string | undefined;
-  turn: number;
-}): "required" | "auto" | undefined {
-  if (!params.hasToolSupport) return undefined;
-  if (params.forcedToolName && params.turn === 0) return "required";
-  return "auto";
-}

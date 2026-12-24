@@ -10,7 +10,11 @@ import type {
 } from "@/types/schemas/ai-openai-compatible";
 import { requireEmbeddingSpaceIdForProviderModelId } from "@/lib/ai/embeddings/embedding-space-registry";
 
-const DEFAULT_MODEL = "qwen3.8-27b-self-hosted";
+/**
+ * The gateway alias every feature uses. It must be one the gateway backs with several providers:
+ * an alias served by a single pool takes every feature down whenever that pool is off.
+ */
+const DEFAULT_MODEL = "muse-glimmer-1.5";
 const DEFAULT_MAX_PARALLEL = 1;
 const DEFAULT_EMBEDDING_MODEL = "text-embedding-qwen3-embedding-4b";
 
@@ -39,7 +43,6 @@ export function resolveOpenAiCompatibleFeatureConfig(
   const featureMaxParallel = readOptionalTrimmedEnv(`AI_${normalized}_MAX_PARALLEL`);
 
   const defaultBaseUrl = readOptionalTrimmedEnv("AI_DEFAULT_OPENAI_BASE_URL");
-  const defaultModel = readOptionalTrimmedEnv("AI_DEFAULT_LLM_MODEL");
   const defaultApiKey = readOptionalTrimmedEnv("AI_DEFAULT_OPENAI_API_KEY");
   const defaultMaxParallel = readOptionalTrimmedEnv("AI_DEFAULT_MAX_PARALLEL");
 
@@ -50,11 +53,7 @@ export function resolveOpenAiCompatibleFeatureConfig(
     );
   }
   const baseUrl = baseUrlSchema.parse(configuredBaseUrl);
-  const preferredModel =
-    feature === "book-analysis" || feature === "bookmark-analysis"
-      ? "muse-glimmer-1.5"
-      : (defaultModel ?? DEFAULT_MODEL);
-  const model = modelSchema.parse(featureModel ?? preferredModel);
+  const model = modelSchema.parse(featureModel ?? DEFAULT_MODEL);
   const apiKey = featureApiKey ?? defaultApiKey;
   const maxParallel = maxParallelSchema.parse(
     Number(featureMaxParallel ?? defaultMaxParallel ?? DEFAULT_MAX_PARALLEL),

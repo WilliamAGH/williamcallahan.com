@@ -23,7 +23,6 @@ import {
 import { getToolByName } from "./tool-registry";
 import { searchToolResultSchema } from "@/types/schemas/ai-chat";
 import logger from "@/lib/utils/logger";
-import { resolveToolChoice } from "./feature-defaults";
 import {
   isAnalysisFeature,
   buildAnalysisRepairPrompt,
@@ -58,11 +57,6 @@ function buildTurnParams(args: {
       apiKey: config.config.apiKey,
     },
     signal: config.signal,
-    toolChoice: resolveToolChoice({
-      hasToolSupport: config.hasToolSupport,
-      forcedToolName: config.forcedToolName,
-      turn: args.turn,
-    }),
     hasToolSupport: config.hasToolSupport,
     forcedToolName: args.turn === 0 ? config.forcedToolName : undefined,
     temperature: config.modelParams.temperature,
@@ -269,13 +263,16 @@ async function executeTurnWithFallback(ctx: {
   }
 }
 
-/** Run the forced tool's searcher directly when the model skipped the tool call */
+/**
+ * Runs the expected search directly when the model answered without calling it. The search is
+ * offered, not forced, because some gateway models reject a forced `tool_choice`, and an answer
+ * about the site's content that skipped the search has nothing behind it.
+ */
 async function resolveForcedToolFallback(
   ctx: ContentOutcomeCtx,
 ): Promise<ContentOutcomeResult | null> {
   if (
     !ctx.args.forcedToolName ||
-    ctx.result.text ||
     ctx.loopState.toolObservedResults.length > 0 ||
     !ctx.args.latestUserMessage
   ) {

@@ -81,13 +81,11 @@ For a route param `feature`, the server resolves configuration with this precede
    - `AI_<FEATURE>_MAX_PARALLEL` (optional; default: 1)
 2. Default variables:
    - `AI_DEFAULT_OPENAI_BASE_URL`
-   - `AI_DEFAULT_LLM_MODEL`
    - `AI_DEFAULT_EMBEDDING_MODEL` (optional; endpoint-compatible `/v1/embeddings` model id)
    - `AI_DEFAULT_OPENAI_API_KEY` (optional for config resolution; required before upstream calls when no feature key is set)
    - `AI_DEFAULT_MAX_PARALLEL` (optional; default: 1)
 3. Built-in non-secret defaults:
-   - Book and bookmark analysis use `muse-glimmer-1.5` unless their own `AI_<FEATURE>_LLM_MODEL` is set. They do not inherit `AI_DEFAULT_LLM_MODEL`.
-   - Other features fall back to `qwen3.8-27b-self-hosted`.
+   - Every feature uses `muse-glimmer-1.5` unless its own `AI_<FEATURE>_LLM_MODEL` is set. The gateway owns which providers serve that alias and in what order, so when one is off the next answers without a change here. There is no shared model variable: a stale one named an alias with no provider left and took chat down.
    - `maxParallel = 1`
    - no API key
 
@@ -136,6 +134,7 @@ omitted and one error is logged. The header never fails a request.
   - Forwards real upstream token deltas through `onDelta` callbacks.
   - Uses synthesized `message_delta` only as a compatibility fallback when an upstream stream yields final text without deltas.
   - Keeps explicit tool-turn orchestration (instead of `runTools`) to preserve deterministic bookmark-link allowlisting and parity across `chat.completions` and `responses`.
+- Tools are always offered with `tool_choice: "auto"`, because some gateway models reject a forced choice. When the question names a kind of content (`getForcedToolName()`), only that search is offered on the first turn, and the server runs it itself if the model answers without calling it.
 - Orchestration concerns are split across `upstream-pipeline.ts` (assembly), `upstream-runner.ts` (turn loop), `upstream-turn.ts` (single-turn executors), and `analysis-output-validation.ts` (analysis JSON validation) so each module remains focused and under the 500-line ceiling.
 
 ## Structured Output Contract
