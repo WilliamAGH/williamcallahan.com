@@ -13,16 +13,6 @@ export const aiChatResponseSchema = z.object({
 
 export type AiChatResponse = z.infer<typeof aiChatResponseSchema>;
 
-export const aiChatQueuePositionSchema = z.object({
-  position: z.number().int().nullable().optional(),
-  running: z.number().int().nonnegative(),
-  pending: z.number().int().nonnegative(),
-  maxParallel: z.number().int().positive(),
-  queueWaitMs: z.number().int().nonnegative().optional(),
-});
-
-export type AiChatQueuePosition = z.infer<typeof aiChatQueuePositionSchema>;
-
 export const aiChatStreamErrorKindSchema = z.enum([
   "timeout",
   "rate_limit",
@@ -61,25 +51,6 @@ export const aiChatModelStreamDoneSchema = z.object({
 
 export type AiChatModelStreamDone = z.infer<typeof aiChatModelStreamDoneSchema>;
 
-export const aiChatQueueUpdateSchema = z.union([
-  z.object({
-    event: z.enum(["queued", "queue"]),
-    position: z.number().int().nullable(),
-    running: z.number().int().nonnegative(),
-    pending: z.number().int().nonnegative(),
-    maxParallel: z.number().int().positive(),
-  }),
-  z.object({
-    event: z.literal("started"),
-    running: z.number().int().nonnegative(),
-    pending: z.number().int().nonnegative(),
-    maxParallel: z.number().int().positive(),
-    queueWaitMs: z.number().int().nonnegative(),
-  }),
-]);
-
-export type AiChatQueueUpdate = z.infer<typeof aiChatQueueUpdateSchema>;
-
 export const aiChatThinkingDeltaSchema = z.object({
   delta: z.string(),
 });
@@ -117,15 +88,3 @@ export const aiChatModelStreamUpdateSchema = z.union([
 ]);
 
 export type AiChatModelStreamUpdate = z.infer<typeof aiChatModelStreamUpdateSchema>;
-
-/**
- * Schema for /api/ai/queue/[feature] response.
- * Lightweight validation for queue stats used in auto-trigger decisions.
- */
-export const aiQueueStatsSchema = z.object({
-  running: z.number().int().nonnegative(),
-  pending: z.number().int().nonnegative(),
-  maxParallel: z.number().int().positive(),
-});
-
-export type AiQueueStats = z.infer<typeof aiQueueStatsSchema>;

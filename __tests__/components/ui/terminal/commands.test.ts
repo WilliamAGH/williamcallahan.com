@@ -71,7 +71,7 @@ describe("Terminal Commands", () => {
       });
 
       const chatResponse = createSseResponse([
-        'event: started\ndata: {"running":1,"pending":0,"maxParallel":1,"queueWaitMs":0}\n\n',
+        ": open\n\n",
         'event: done\ndata: {"message":"Hello from the assistant."}\n\n',
       ]);
 

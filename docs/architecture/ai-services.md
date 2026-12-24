@@ -1,5 +1,5 @@
 ---
-description: "AI Shared Services - OpenAI SDK-backed gateway with per-feature config, queueing, and abuse controls"
+description: "AI Shared Services - OpenAI SDK-backed gateway with per-feature config and abuse controls"
 alwaysApply: false
 ---
 
@@ -18,7 +18,6 @@ This system is designed to support multiple AI-backed site features where each f
 - `OPENAI_BASE_URL` equivalent
 - API key
 - model (`LLM_MODEL`)
-- upstream concurrency (`MAX_PARALLEL`)
 
 ## What Was Implemented
 
@@ -26,16 +25,15 @@ This system is designed to support multiple AI-backed site features where each f
 
 - `src/lib/ai/openai-compatible/openai-compatible-client.ts` — Native `openai` npm SDK transport for both `chat.completions` and `responses`, including native reasoning-delta forwarding.
 - `src/lib/ai/openai-compatible/harmony-sanitizer.ts` — Marker-based cleanup for leaked Harmony channel-control sequences in completed output.
-- `src/lib/ai/openai-compatible/feature-config.ts` — Per-feature env resolution + URL builder + shared upstream queue-key builder.
+- `src/lib/ai/openai-compatible/feature-config.ts` — Per-feature env resolution + URL builder.
 - `src/lib/ai/openai-compatible/browser-client.ts` — Minimal browser helper that mints `/api/ai/token` then calls `/api/ai/chat/[feature]`.
 - `src/types/schemas/ai-openai-compatible.ts` — Zod schemas for API mode, chat payload validation, and normalized upstream response parsing.
 - `src/types/schemas/ai-chat.ts` — Request validation for chat routes.
 - `src/types/schemas/ai-feature.ts` — Shared feature identifier schema for request validation, logging, and gateway workload attribution.
-- `src/lib/ai/openai-compatible/upstream-request-queue.ts` — Per-upstream (model + URL) priority queue with configurable max parallelism.
 - `src/app/api/ai/chat/[feature]/upstream-runner.ts` — Multi-turn upstream orchestration for tool calls, model fallback, and deterministic post-processing.
 - `src/app/api/ai/chat/[feature]/analysis-output-config.ts` — Analysis feature schema/field metadata used by structured-output validation.
 - `src/app/api/ai/chat/[feature]/analysis-output-validation.ts` — Structured analysis output parsing, normalization, prompt-leakage checks, and schema validation.
-- `src/app/api/ai/chat/[feature]/analysis-persistence.ts` — Persists the validated analysis for the request's `analysisEntityId` through `writer.server.ts`. The SSE handler drops an analysis request still waiting in the queue when the browser disconnects, but once the upstream has started it keeps the run (and its queue slot) until completion and persists the result inside `after()` (Next flushes the analysis cache tags only there once the handler has returned), so a visitor leaving mid-stream never wastes the generation. Non-analysis features still stop when the client disconnects.
+- `src/app/api/ai/chat/[feature]/analysis-persistence.ts` — Persists the validated analysis for the request's `analysisEntityId` through `writer.server.ts`. When the browser disconnects, the SSE handler keeps an analysis run going until completion and persists the result inside `after()` (Next flushes the analysis cache tags only there once the handler has returned), so a visitor leaving mid-stream never wastes the generation. Non-analysis features still stop when the client disconnects.
 
 ### Public API routes (App Router Route Handlers)
 
@@ -47,7 +45,7 @@ This system is designed to support multiple AI-backed site features where each f
     - `Authorization: Bearer <token>` from `/api/ai/token`
     - `__Host-ai_gate_nonce` cookie set by `/api/ai/token`
   - Rate limited per IP + feature.
-  - Queued per upstream model (see "Upstream Queuing" below).
+  - Runs its own upstream call at once (see "Upstream Capacity" below).
   - Calls upstream via native OpenAI SDK:
     - default mode: `chat.completions` (maps to `/v1/chat/completions`)
     - optional mode: `responses` (maps to `/v1/responses`)
@@ -56,8 +54,6 @@ This system is designed to support multiple AI-backed site features where each f
     - default is `chat_completions` for compatibility with provider SSE/chat semantics
   - Supports request-supplied generation controls:
     - `temperature?: number` (0–2). If omitted, the server applies a central default.
-  - Supports request-supplied queuing controls:
-    - `priority?: number` (integer -100..100). Higher values run sooner when multiple requests target the same upstream model.
   - SSE is mandatory (no JSON fallback response path).
   - Browser helper `aiChat()` always sends `Accept: text/event-stream`.
   - SSE forwards normalized model streaming events from upstream:
@@ -66,8 +62,6 @@ This system is designed to support multiple AI-backed site features where each f
     - `message_done` with `{ message }`
   - Book and bookmark analysis send the validated result as `message_done` without exposing draft deltas.
   - The existing terminal contract remains stable:
-    - queue lifecycle: `queued`, `queue`, `started`
-    - queue payloads do not expose internal upstream topology keys
     - final payload: `done` with `{ message, ragContext? }`
 
 ## Environment Variable Scheme (Per-Feature)
@@ -78,15 +72,12 @@ For a route param `feature`, the server resolves configuration with this precede
    - `AI_<FEATURE>_OPENAI_BASE_URL`
    - `AI_<FEATURE>_LLM_MODEL`
    - `AI_<FEATURE>_OPENAI_API_KEY` (optional)
-   - `AI_<FEATURE>_MAX_PARALLEL` (optional; default: 1)
 2. Default variables:
    - `AI_DEFAULT_OPENAI_BASE_URL`
    - `AI_DEFAULT_EMBEDDING_MODEL` (optional; endpoint-compatible `/v1/embeddings` model id)
    - `AI_DEFAULT_OPENAI_API_KEY` (optional for config resolution; required before upstream calls when no feature key is set)
-   - `AI_DEFAULT_MAX_PARALLEL` (optional; default: 1)
 3. Built-in non-secret defaults:
    - Every feature uses `muse-glimmer-1.5` unless its own `AI_<FEATURE>_LLM_MODEL` is set. The gateway owns which providers serve that alias and in what order, so when one is off the next answers without a change here. There is no shared model variable: a stale one named an alias with no provider left and took chat down.
-   - `maxParallel = 1`
    - no API key
 
 Set a feature-specific URL or `AI_DEFAULT_OPENAI_BASE_URL` before calling the gateway
@@ -184,24 +175,21 @@ Terminal chat injects a full inventory catalog of repo-local and dynamic content
 - `src/lib/ai/rag/inventory-dynamic.ts` builds sections from bookmarks, books, tags, AI analysis, and thoughts.
 - `src/lib/ai/rag/inventory-format.ts` formats and token-bounds the catalog with explicit truncation markers.
 
-## Upstream Queuing
+## Upstream Capacity
 
-All requests to `POST /api/ai/chat/[feature]` are queued by upstream target so we do not exceed provider concurrency limits.
+Each request to `POST /api/ai/chat/[feature]` makes its own upstream call at once. The gateway owns capacity, waiting, and failover between providers; the site's rate limits bound how many requests one visitor can send.
 
-- **Queue key:** `{upstreamUrl}::${primaryModel}` built by `buildUpstreamQueueKey(...)`, where `upstreamUrl` is mode-specific and `primaryModel` is the first model in the configured model list.
-- **Max parallelism:** `AI_<FEATURE>_MAX_PARALLEL` (or `AI_DEFAULT_MAX_PARALLEL`), defaulting to `1`. Features resolving to the same queue key must configure the same value; conflicting capacity fails explicitly instead of mutating a live shared queue.
-- **Priority:** request body `priority` (higher runs sooner). We use this to keep interactive terminal chat responsive while allowing background analyses to wait their turn.
-- **UI feedback:** the route emits queue lifecycle events (`queued` / `queue` / `started`) plus model stream events (`message_start` / `message_delta` / `message_done`) and final `done`.
+Do not add a queue in the site process. On Cloudflare Workers, a call started on behalf of another request hangs once that request ends, so a shared queue left about one in four overlapping chats without an answer (December 2026).
 
 ## Test Coverage
 
 - `__tests__/api/ai/chat-rag-helpers.test.ts` covers retrieval query shaping, abort classification, and chat-route request validation.
 - `__tests__/api/ai/upstream-pipeline-test-harness.ts` centralizes upstream-pipeline mock wiring and fixture builders for DRY test setup.
-- `__tests__/api/ai/chat-upstream-pipeline-streaming.test.ts` checks queue mode selection, normalized stream events, and model-neutral gateway controls.
+- `__tests__/api/ai/chat-upstream-pipeline-streaming.test.ts` checks normalized stream events and model-neutral gateway controls.
 - `__tests__/api/ai/chat-upstream-pipeline-tools.test.ts` asserts tool-call rounds and deterministic search fallback behavior.
 - `__tests__/api/ai/chat-upstream-pipeline-analysis-validation.test.ts` verifies JSON/schema retry paths, coercion, and fallback normalization for bookmark analysis.
 - `__tests__/components/ui/terminal/commands.test.ts` confirms terminal one-shot flow against the SSE-only contract.
 - `__tests__/lib/ai-openai-compatible.test.ts` exercises browser SSE parsing, OpenAI-compatible transport behavior, and analysis JSON parsing.
-- `__tests__/api/ai/chat-analysis-finish-after-disconnect.test.ts` proves a started analysis becomes readable, with its cache tags revalidated inside `after()`, after the browser disconnects, and a still-queued one is dropped.
+- `__tests__/api/ai/chat-analysis-finish-after-disconnect.test.ts` proves a started analysis becomes readable, with its cache tags revalidated inside `after()`, after the browser disconnects, and that one running request does not hold up another.
 - `__tests__/lib/ai-harmony-sanitizer.test.ts` covers marker-based Harmony channel-control cleanup.
 - `__tests__/lib/ai-openai-compatible-client-timeout.test.ts` verifies that cached clients do not own request policy: non-stream calls retain bounded retries while Chat and Responses streams receive one 180-second attempt.

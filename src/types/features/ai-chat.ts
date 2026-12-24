@@ -1,5 +1,4 @@
 import type { NextRequest, NextResponse } from "next/server";
-import type { UpstreamRequestQueue } from "@/lib/ai/openai-compatible/upstream-request-queue";
 import type { ParsedRequestBody, SearchToolResult } from "@/types/schemas/ai-chat";
 import type { AiFeatureIdentifier } from "@/types/schemas/ai-feature";
 import type {
@@ -46,7 +45,6 @@ export type ChatLogContext = {
   messages: Array<{ role: string; content: string }>;
   model: string;
   apiMode: AiUpstreamApiMode;
-  priority: number;
   temperature?: number;
   reasoningEffort?: ReasoningEffort | null;
 };
@@ -54,15 +52,13 @@ export type ChatLogContext = {
 /** SSE stream configuration */
 export type SseStreamConfig = {
   request: NextRequest;
-  queue: UpstreamRequestQueue;
-  priority: number;
   startTime: number;
   logContext: ChatLogContext;
   ragContextStatus: RagContextStatus;
   runUpstream: (onStreamEvent?: (event: AiChatModelStreamUpdate) => void) => Promise<string>;
-  /** Aborts the queued or running upstream request; also wired into `runUpstream`. */
+  /** Aborts the upstream request; also wired into `runUpstream`. */
   upstreamAbort: AbortController;
-  /** Analysis requests: once the upstream has started, a client disconnect no longer stops it. */
+  /** Analysis requests: a client disconnect does not stop the run. */
   finishAfterDisconnect: boolean;
 };
 
@@ -80,8 +76,6 @@ export type AnalysisPersistTarget = {
 
 /** Pipeline result containing everything needed to dispatch an AI chat request */
 export type ChatPipeline = {
-  queue: UpstreamRequestQueue;
-  priority: number;
   startTime: number;
   logContext: ChatLogContext;
   runUpstream: (onStreamEvent?: (event: AiChatModelStreamUpdate) => void) => Promise<string>;

@@ -55,26 +55,20 @@ export function AiAnalysisTerminal<TEntity, TAnalysis>({
       ? collapseState.isCollapsed
       : defaultCollapsed;
 
-  const {
-    state,
-    queueMessage,
-    loadingMessage,
-    streamingText,
-    startedFromCache,
-    handleManualTrigger,
-  } = useAiAnalysis({
-    entity,
-    entityId,
-    featureName,
-    loadingMessages,
-    extractContext,
-    buildSystemPrompt,
-    buildUserPrompt,
-    responseFormat,
-    responseSchema,
-    autoTrigger,
-    initialAnalysis,
-  });
+  const { state, loadingMessage, streamingText, startedFromCache, handleManualTrigger } =
+    useAiAnalysis({
+      entity,
+      entityId,
+      featureName,
+      loadingMessages,
+      extractContext,
+      buildSystemPrompt,
+      buildUserPrompt,
+      responseFormat,
+      responseSchema,
+      autoTrigger,
+      initialAnalysis,
+    });
 
   // Notify parent when analysis becomes available
   useEffect(() => {
@@ -100,9 +94,7 @@ export function AiAnalysisTerminal<TEntity, TAnalysis>({
     if (!streamingText) {
       return (
         <div className={`${cardBase} p-5 sm:p-6 ${className}`}>
-          <TerminalLoading
-            message={queueMessage ? `${queueMessage} — ${loadingMessage}` : loadingMessage}
-          />
+          <TerminalLoading message={loadingMessage} />
         </div>
       );
     }

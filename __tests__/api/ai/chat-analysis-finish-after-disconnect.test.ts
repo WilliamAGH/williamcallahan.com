@@ -2,8 +2,8 @@
  * A started analysis generation outlives the browser that requested it: once the
  * client disconnects mid-stream, the run still finishes, the analysis becomes
  * readable through the reader path, and its cache tags are revalidated inside an
- * `after()` callback (the only post-response scope where Next flushes them). A
- * request still waiting in the queue is dropped.
+ * `after()` callback (the only post-response scope where Next flushes them).
+ * Requests never wait for one another.
  */
 
 import type { after as nextAfter } from "next/server";
@@ -14,7 +14,6 @@ import { createSseStreamResponse } from "@/app/api/ai/chat/[feature]/sse-stream"
 import { getCachedAnalysis } from "@/lib/ai-analysis/reader.server";
 import { buildAnalysisCacheTags } from "@/lib/ai-analysis/paths";
 import { logChatMessage } from "@/lib/ai/openai-compatible/chat-message-logger";
-import { UpstreamRequestQueue } from "@/lib/ai/openai-compatible/upstream-request-queue";
 import type { persistAnalysisToDb } from "@/lib/db/mutations/ai-analysis";
 import type { readLatestAnalysis } from "@/lib/db/queries/ai-analysis";
 import { resolveDatabaseAccessMode } from "@/lib/db/connection";
@@ -100,7 +99,6 @@ const logContext: ChatLogContext = {
   messages: [],
   model: "qwen3.8-27b",
   apiMode: "chat_completions",
-  priority: 0,
 };
 
 function createGate(): { promise: Promise<void>; open: () => void } {
@@ -113,7 +111,6 @@ function createGate(): { promise: Promise<void>; open: () => void } {
 
 /** Mirrors the chat route: stream the run, then persist its completion via `after()`. */
 function startAnalysisRequest(args: {
-  queue: UpstreamRequestQueue;
   runUpstream: (onStreamEvent?: (event: AiChatModelStreamUpdate) => void) => Promise<string>;
 }) {
   const browser = new AbortController();
@@ -127,8 +124,6 @@ function startAnalysisRequest(args: {
   );
   const { response, completion } = createSseStreamResponse({
     request,
-    queue: args.queue,
-    priority: 0,
     startTime: Date.now(),
     logContext,
     ragContextStatus: "not_applicable",
@@ -154,9 +149,7 @@ describe("AI analysis generation after client disconnect", () => {
   it("makes the analysis readable and flushes its cache tags after the browser leaves mid-stream", async () => {
     const outputStarted = createGate();
     const releaseCompletion = createGate();
-    const queue = new UpstreamRequestQueue({ key: "finish-after-disconnect", maxParallel: 1 });
     const { browser, response } = startAnalysisRequest({
-      queue,
       runUpstream: async (onStreamEvent) => {
         onStreamEvent?.({ event: "message_delta", data: { delta: '{"summary":' } });
         outputStarted.open();
@@ -186,71 +179,22 @@ describe("AI analysis generation after client disconnect", () => {
     expect(tagsRevalidatedOutsideAfter).toEqual([]);
   });
 
-  it("drops a still-queued analysis when the browser leaves before it starts", async () => {
-    const releaseBlocker = createGate();
-    const queue = new UpstreamRequestQueue({ key: "drop-while-queued", maxParallel: 1 });
-    const blocker = queue.enqueue({
-      signal: new AbortController().signal,
-      run: async () => {
-        await releaseBlocker.promise;
-        return "blocker";
-      },
-    });
-
-    const runQueued = vi.fn<() => Promise<string>>().mockResolvedValue("{}");
-    const { browser } = startAnalysisRequest({ queue, runUpstream: runQueued });
-
-    browser.abort();
-    await runAfterCallbacks();
-    releaseBlocker.open();
-    await blocker.result;
-
-    expect(runQueued).not.toHaveBeenCalled();
-    expect(await getCachedAnalysis("bookmarks", "bookmark-1")).toBeNull();
-    expect(queue.snapshot.pending).toBe(0);
-  });
-
-  it("pushes event-driven queue position updates as earlier tasks finish without polling", async () => {
+  it("answers one request while another is still running", async () => {
     const releaseFirst = createGate();
-    const releaseSecond = createGate();
-    const queue = new UpstreamRequestQueue({ key: "event-driven-queue", maxParallel: 1 });
-    const first = queue.enqueue({
-      signal: new AbortController().signal,
-      run: async () => {
+    const first = startAnalysisRequest({
+      runUpstream: async () => {
         await releaseFirst.promise;
-        return "first";
+        return JSON.stringify(bookmarkAnalysis);
       },
     });
-    const second = queue.enqueue({
-      signal: new AbortController().signal,
-      run: async () => {
-        await releaseSecond.promise;
-        return "second";
-      },
+    const second = startAnalysisRequest({
+      runUpstream: () => Promise.resolve(JSON.stringify(bookmarkAnalysis)),
     });
 
-    const { response } = startAnalysisRequest({
-      queue,
-      runUpstream: async () => JSON.stringify(bookmarkAnalysis),
-    });
+    expect(await second.response.text()).toContain("event: done");
 
-    await Promise.resolve();
     releaseFirst.open();
-    await first.result;
-    await second.started;
-    releaseSecond.open();
-    await second.result;
-
-    const sseBody = await response.text();
+    expect(await first.response.text()).toContain("event: done");
     await runAfterCallbacks();
-
-    expect(sseBody).toContain(
-      'event: queued\ndata: {"running":1,"pending":2,"maxParallel":1,"inQueue":true,"position":2}',
-    );
-    expect(sseBody).toContain(
-      'event: queue\ndata: {"running":1,"pending":1,"maxParallel":1,"inQueue":true,"position":1}',
-    );
-    expect(sseBody).toContain("event: started");
-    expect(sseBody).toContain("event: done");
   });
 });

@@ -5,7 +5,6 @@ import {
   mockCallOpenAiCompatibleChatCompletions,
   mockCallOpenAiCompatibleResponses,
   mockChatToolCallThenContent,
-  mockGetUpstreamRequestQueue,
   mockSingleBookmarkSearchResult,
   mockedSearchBookmarks,
   resetPipelineMocks,
@@ -263,10 +262,6 @@ describe("AI Chat Upstream Pipeline Tools", () => {
       apiMode: "responses",
     }).runUpstream();
 
-    expect(mockGetUpstreamRequestQueue).toHaveBeenCalledWith({
-      key: "https://example.com/v1/responses::qwen/qwen3-32b",
-      maxParallel: 1,
-    });
     expect(mockCallOpenAiCompatibleResponses).toHaveBeenCalledTimes(2);
     expect(mockCallOpenAiCompatibleChatCompletions).not.toHaveBeenCalled();
     expect(mockCallOpenAiCompatibleResponses).toHaveBeenCalledWith(

@@ -112,13 +112,11 @@ export function logChatMessage(params: LogChatMessageParams): AiChatMessageLog {
     assistantMessage: params.assistantMessage,
     metrics: {
       durationMs: params.metrics.durationMs,
-      queueWaitMs: params.metrics.queueWaitMs,
       inputMessageCount: params.messages.length,
       inputCharCount,
       outputCharCount,
       model: params.metrics.model,
       statusCode: params.metrics.statusCode,
-      priority: params.metrics.priority,
     },
     bookmarkContext: extractBookmarkContext(params.messages, source),
     success: params.success,
@@ -156,11 +154,9 @@ function formatLogLine(entry: AiChatMessageLog): string {
     `status=${entry.metrics.statusCode}`,
     `model=${entry.metrics.model}`,
     `durationMs=${entry.metrics.durationMs}`,
-    `queueMs=${entry.metrics.queueWaitMs}`,
     `inputMsgs=${entry.metrics.inputMessageCount}`,
     `inputChars=${entry.metrics.inputCharCount}`,
     `outputChars=${entry.metrics.outputCharCount}`,
-    `priority=${entry.metrics.priority}`,
   ];
 
   if (entry.conversationId) {

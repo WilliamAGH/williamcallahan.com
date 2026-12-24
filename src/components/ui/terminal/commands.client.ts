@@ -246,7 +246,6 @@ export async function handleCommand(
         "terminal_chat",
         {
           messages: [{ role: "user", content: userText }],
-          priority: 10,
           apiMode: "chat_completions",
         },
         { signal },
