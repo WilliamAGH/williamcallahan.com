@@ -9,9 +9,14 @@ import { handleCommand as handleCommandImported } from "../../../../src/componen
 import { aiChat as aiChatImported } from "../../../../src/lib/ai/openai-compatible/browser-client";
 import type { CommandResult } from "../../../../src/types/terminal";
 import type { RegisteredWindowState } from "../../../../src/types/ui/window";
+import type { TerminalHeaderProps } from "../../../../src/types/ui/terminal";
 
 vi.mock("../../../../src/components/ui/terminal/terminal-header", () => ({
-  TerminalHeader: () => <div data-testid="mock-terminal-header" />,
+  TerminalHeader: ({ onClear }: TerminalHeaderProps) => (
+    <button type="button" onClick={onClear}>
+      Clear
+    </button>
+  ),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -37,7 +42,10 @@ vi.mock("../../../../src/lib/ai/openai-compatible/browser-client", () => ({
   aiChat: vi.fn<typeof aiChatImported>(),
 }));
 
-import { useRouter as useRouterImported } from "next/navigation";
+import {
+  usePathname as usePathnameImported,
+  useRouter as useRouterImported,
+} from "next/navigation";
 
 type AppRouter = ReturnType<typeof useRouterImported>;
 
@@ -144,10 +152,12 @@ describe("Concurrent Command Prevention", () => {
     });
 
     expect(mockHandleCommand).toHaveBeenCalledTimes(1);
-    expect(mockHandleCommand).toHaveBeenCalledWith("blog test", expect.any(AbortSignal), {
-      isConfigured: false,
-      isSignedIn: false,
-    });
+    expect(mockHandleCommand).toHaveBeenCalledWith(
+      "blog test",
+      expect.any(AbortSignal),
+      { isConfigured: false, isSignedIn: false },
+      expect.any(Function),
+    );
 
     deferred.resolve({ results: [] });
 
@@ -179,6 +189,170 @@ describe("Concurrent Command Prevention", () => {
     await waitFor(() => {
       expect(screen.getByRole("textbox")).not.toBeDisabled();
     });
+  });
+});
+
+describe("Results that arrive in two parts", () => {
+  const push = vi.fn<AppRouter["push"]>();
+  const entry = (id: string) => ({ id, label: id, description: "", path: `/${id}` });
+  const found = (ids: string[]): CommandResult => ({
+    results: [
+      {
+        type: "text",
+        id: `found-${ids.length}`,
+        input: "",
+        output: `Found ${ids.length} site-wide results for "react"`,
+        timestamp: 0,
+      },
+    ],
+    selectionItems: ids.map(entry),
+  });
+
+  const leavePage = async (rerender: ReturnType<typeof renderTerminal>["rerender"]) => {
+    vi.mocked(usePathnameImported).mockReturnValue("/blog");
+    await act(async () =>
+      rerender(
+        <TerminalProvider>
+          <Terminal />
+        </TerminalProvider>,
+      ),
+    );
+  };
+
+  /**
+   * Submits a search and shows its word matches while the full list is still pending. The command
+   * ignores aborts, like results that were already on their way when the reader moved on.
+   */
+  const showWordMatches = async () => {
+    const pending = createDeferred<CommandResult>();
+    let showPartial: (partial: CommandResult) => void = () => {};
+    mockHandleCommand.mockImplementationOnce((_input, _signal, _auth, onPartialResult) => {
+      showPartial = onPartialResult;
+      return pending.promise;
+    });
+    const view = renderTerminal();
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "react" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(mockHandleCommand).toHaveBeenCalledTimes(1));
+    act(() => showPartial(found(["word"])));
+    return { ...view, resolve: pending.resolve, showPartial };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    vi.mocked(usePathnameImported).mockReturnValue("/");
+    mockUseRouter.mockReturnValue({ push });
+    mockUseRegisteredWindowState.mockReturnValue({
+      windowState: "normal",
+      close: vi.fn<RegisteredWindowState["close"]>(),
+      minimize: vi.fn<RegisteredWindowState["minimize"]>(),
+      maximize: vi.fn<RegisteredWindowState["maximize"]>(),
+      restore: vi.fn<RegisteredWindowState["restore"]>(),
+    });
+  });
+
+  it("lists word matches at once and adds the rest when they arrive", async () => {
+    const { resolve } = await showWordMatches();
+    expect(screen.getByRole("button", { name: "word" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByText(/Searching website/)).not.toBeInTheDocument();
+
+    await act(async () => resolve(found(["word", "related"])));
+
+    expect(screen.getByRole("button", { name: "related" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getAllByText(/^Found /).map((line) => line.textContent)).toEqual([
+      'Found 2 site-wide results for "react"',
+    ]);
+  });
+
+  it("opens a word match without waiting, and the late results do not reopen the list", async () => {
+    const { resolve, showPartial } = await showWordMatches();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "word" }));
+      showPartial(found(["word"]));
+      resolve(found(["word", "related"]));
+    });
+
+    expect(push).toHaveBeenCalledWith("/word");
+    expect(screen.queryByRole("button", { name: "related" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).not.toBeDisabled();
+    // Taking focus here would open the keyboard on a phone as the chosen page loads.
+    expect(screen.getByRole("textbox")).not.toHaveFocus();
+  });
+
+  it("keeps the first rows after a late failure and adds no line above them", async () => {
+    const { resolve } = await showWordMatches();
+
+    await act(async () =>
+      resolve({
+        results: [
+          { type: "text", id: "late", input: "react", output: "Error during search", timestamp: 0 },
+        ],
+      }),
+    );
+
+    expect(screen.queryByText("Error during search")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "word" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Related results didn’t load");
+  });
+
+  it("returns a ready prompt when Clear is used before the rest arrive", async () => {
+    const { resolve } = await showWordMatches();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      resolve(found(["word", "related"]));
+    });
+
+    expect(screen.queryByTestId("selection-view")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+
+  it.each(["react", "bookmarks react"])(
+    "drops the search %s when the reader leaves the page before any rows arrive",
+    async (command) => {
+      const pending = createDeferred<CommandResult>();
+      mockHandleCommand.mockImplementationOnce(() => pending.promise);
+      const { rerender } = renderTerminal();
+      const input = screen.getByRole("textbox");
+      fireEvent.change(input, { target: { value: command } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      await waitFor(() => expect(mockHandleCommand).toHaveBeenCalledTimes(1));
+
+      await leavePage(rerender);
+      await act(async () => pending.resolve(found(["word", "related"])));
+
+      expect(screen.queryByTestId("selection-view")).not.toBeInTheDocument();
+      expect(screen.getByRole("textbox")).not.toBeDisabled();
+    },
+  );
+
+  it("drops the search when the reader leaves the page before the rest arrive", async () => {
+    const { resolve, rerender } = await showWordMatches();
+
+    await leavePage(rerender);
+    await act(async () => resolve(found(["word", "related"])));
+
+    expect(screen.queryByTestId("selection-view")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Found /)).not.toBeInTheDocument();
+  });
+
+  it("returns a ready prompt when the search is canceled before the rest arrive", async () => {
+    const { resolve, showPartial } = await showWordMatches();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel search" }));
+      showPartial(found(["word"]));
+      resolve(found(["word", "related"]));
+    });
+
+    expect(screen.queryByTestId("selection-view")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Found /)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveFocus();
   });
 });
 

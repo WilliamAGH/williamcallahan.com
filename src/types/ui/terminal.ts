@@ -65,6 +65,12 @@ export interface TerminalHeaderProps {
   onClear?: () => void;
 }
 
+/**
+ * What became of the rest of a search whose first rows are already listed: still being found,
+ * added below them, not there to add, or lost to a failure.
+ */
+export type MoreResultsStatus = "finding" | "added" | "none" | "failed";
+
 export interface SelectionViewProps {
   items: Array<{
     id: string;
@@ -74,6 +80,8 @@ export interface SelectionViewProps {
   }>;
   onSelectAction: (item: { id: string; label: string; description: string; path: string }) => void;
   onExitAction: () => void;
+  /** Set for a list whose first rows were shown before the search had finished */
+  moreResults?: MoreResultsStatus;
   /** Ref to the scrollable container that should be kept in sync */
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
 }
@@ -153,6 +161,7 @@ export const ABORT_REASON_USER_CANCEL = "user_cancel";
 export const ABORT_REASON_SUPERSEDED = "superseded";
 export const ABORT_REASON_CLEAR_EXIT = "clear_exit";
 export const ABORT_REASON_UNMOUNT = "unmount";
+export const ABORT_REASON_ROUTE_CHANGE = "route_change";
 
 /** Every reason the terminal itself passes to AbortController.abort(). */
 export const TERMINAL_CHAT_ABORT_REASONS = [
@@ -160,6 +169,7 @@ export const TERMINAL_CHAT_ABORT_REASONS = [
   ABORT_REASON_SUPERSEDED,
   ABORT_REASON_CLEAR_EXIT,
   ABORT_REASON_UNMOUNT,
+  ABORT_REASON_ROUTE_CHANGE,
 ] as const;
 
 export type TerminalChatAbortReason = (typeof TERMINAL_CHAT_ABORT_REASONS)[number];

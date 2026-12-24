@@ -208,7 +208,12 @@ export function History({ history, mode = "default" }: HistoryProps) {
                   </div>
                 </div>
               ) : (
-                <div className="text-gray-300 whitespace-pre-wrap break-words">{outputContent}</div>
+                <div className="grid grid-cols-1 text-gray-300 whitespace-pre-wrap break-words">
+                  <div className="col-start-1 row-start-1">{outputContent}</div>
+                  {isTextCommand(line) && line.roomFor && (
+                    <div className="invisible col-start-1 row-start-1">{line.roomFor}</div>
+                  )}
+                </div>
               ))}
           </div>
         );
