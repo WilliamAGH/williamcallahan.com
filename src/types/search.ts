@@ -114,7 +114,6 @@ export type AnyAnalysisResponse =
 export interface AnalysisDomainConfig {
   searcher: (query: string, context?: QueryEmbeddingContext) => Promise<SearchResultShape[]>;
   prefix: string;
-  getParentUrl: (id: string) => string;
   extractSearchableText: (analysis: AnyAnalysisResponse) => string[];
   extractSnippet: (analysis: AnyAnalysisResponse, query: string) => string;
 }

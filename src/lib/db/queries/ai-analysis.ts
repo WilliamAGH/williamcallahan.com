@@ -6,7 +6,7 @@
  * Canonical read path for AI analysis payloads.
  */
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/connection";
 import { envLogger } from "@/lib/utils/env-logger";
 import { aiAnalysisLatest, aiAnalysisVersions } from "@/lib/db/schema/ai-analysis";
@@ -90,6 +90,29 @@ export async function readLatestAnalysis(
   }
 
   return parsePayloadForDomain(domain, entityId, firstRow.payload);
+}
+
+/**
+ * Read the latest analyses for many entities of one domain in one query.
+ * Entities with no stored analysis, or one that fails validation, are absent from the map.
+ */
+export async function readLatestAnalyses(
+  domain: AnalysisDomain,
+  entityIds: readonly string[],
+): Promise<Map<string, CachedAnalysis<unknown>>> {
+  if (entityIds.length === 0) return new Map();
+
+  const rows = await db
+    .select({ entityId: aiAnalysisLatest.entityId, payload: aiAnalysisLatest.payload })
+    .from(aiAnalysisLatest)
+    .where(and(eq(aiAnalysisLatest.domain, domain), inArray(aiAnalysisLatest.entityId, entityIds)));
+
+  return new Map(
+    rows.flatMap(({ entityId, payload }) => {
+      const analysis = parsePayloadForDomain(domain, entityId, payload);
+      return analysis ? [[entityId, analysis] as const] : [];
+    }),
+  );
 }
 
 /**
