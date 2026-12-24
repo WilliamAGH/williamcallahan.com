@@ -249,6 +249,19 @@ describe("hybrid search SQL ranking", () => {
     ]);
   });
 
+  it("rejects a stored bookmark that cannot be shown or linked", async () => {
+    mockExecute.mockResolvedValueOnce([
+      { id: "bk-1", slug: "one", title: "", description: "", hybrid_score: "0.91" },
+    ]);
+
+    await expect(
+      hybridSearchBookmarks({
+        query: "cache",
+        embedding: Array.from({ length: CONTENT_EMBEDDING_DIMENSIONS }, () => 0),
+      }),
+    ).rejects.toThrow("title");
+  });
+
   it("compares thought ids as text, the type their embeddings store them in", async () => {
     mockExecute.mockResolvedValueOnce([]);
     await hybridSearchThoughts({

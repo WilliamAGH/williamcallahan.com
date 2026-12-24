@@ -1,5 +1,5 @@
 import type { bookmarks } from "@/lib/db/schema/bookmarks";
-import type { UnifiedBookmark } from "@/types/schemas/bookmark";
+import type { BookmarkSearchSummary, UnifiedBookmark } from "@/types/schemas/bookmark";
 
 export type BookmarkSelect = typeof bookmarks.$inferSelect;
 export type BookmarkInsert = typeof bookmarks.$inferInsert;
@@ -17,9 +17,6 @@ export type BookmarkFtsSearchHit = {
   bookmark: UnifiedBookmark;
   score: number;
 };
-
-/** The bookmark fields a ranked search result shows. */
-export type BookmarkSearchSummary = Pick<UnifiedBookmark, "id" | "slug" | "title" | "description">;
 
 export type BookmarkHybridSearchHit = {
   bookmark: BookmarkSearchSummary;

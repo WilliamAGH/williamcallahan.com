@@ -19,7 +19,8 @@ import { db } from "@/lib/db/connection";
 import { bookmarks } from "@/lib/db/schema/bookmarks";
 import { CONTENT_EMBEDDING_DIMENSIONS } from "@/lib/db/schema/content-embeddings";
 import { thoughts } from "@/lib/db/schema/thoughts";
-import type { BookmarkHybridSearchHit, BookmarkSearchSummary } from "@/types/db/bookmarks";
+import type { BookmarkHybridSearchHit } from "@/types/db/bookmarks";
+import { bookmarkSearchSummarySchema, type BookmarkSearchSummary } from "@/types/schemas/bookmark";
 
 import {
   FTS_WEIGHT,
@@ -103,7 +104,10 @@ async function hybridSearchWithEmbedding(
     LIMIT ${limit}
   `);
 
-  return rows.map(({ hybrid_score: score, ...bookmark }) => ({ bookmark, score: Number(score) }));
+  return rows.map((row) => ({
+    bookmark: bookmarkSearchSummarySchema.parse(row),
+    score: Number(row.hybrid_score),
+  }));
 }
 
 async function keywordOnlySearch(query: string, limit: number): Promise<BookmarkHybridSearchHit[]> {
@@ -124,7 +128,10 @@ async function keywordOnlySearch(query: string, limit: number): Promise<Bookmark
     .orderBy(sql`${keywordScore} DESC`)
     .limit(limit);
 
-  return rows.map(({ score, ...bookmark }) => ({ bookmark, score: Number(score) }));
+  return rows.map((row) => ({
+    bookmark: bookmarkSearchSummarySchema.parse(row),
+    score: Number(row.score),
+  }));
 }
 
 export async function hybridSearchThoughts(options: {

@@ -167,6 +167,15 @@ export const unifiedBookmarkSchema = z.object({
   ogImageExternal: z.string().optional(),
 });
 
+/** The bookmark fields a ranked search result shows. */
+export const bookmarkSearchSummarySchema = unifiedBookmarkSchema.pick({
+  id: true,
+  slug: true,
+  title: true,
+  description: true,
+});
+export type BookmarkSearchSummary = z.infer<typeof bookmarkSearchSummarySchema>;
+
 export type UnifiedBookmark = z.infer<typeof unifiedBookmarkSchema>;
 
 export type BookmarkSlugSource = Pick<UnifiedBookmark, "id" | "url" | "title"> &

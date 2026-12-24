@@ -15,7 +15,8 @@ import {
 } from "@/lib/search/api-guards";
 import { buildBookmarkPath } from "@/lib/bookmarks/bookmark-helpers";
 import { validateSearchQuery } from "@/lib/validators/search";
-import type { BookmarkHybridSearchHit, BookmarkSearchSummary } from "@/types/db/bookmarks";
+import type { BookmarkHybridSearchHit } from "@/types/db/bookmarks";
+import type { BookmarkSearchSummary } from "@/types/schemas/bookmark";
 import type { BookmarkSearchResponse, BookmarkSearchResult } from "@/types/schemas/search";
 import { bookmarkSearchParamsSchema } from "@/types/schemas/search";
 import { NextResponse, connection, type NextRequest } from "next/server";
