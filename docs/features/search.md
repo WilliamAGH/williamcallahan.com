@@ -189,7 +189,7 @@ function searchContent<T>(
 2. Tag counts: one PostgreSQL `GROUP BY` (about 40 ms), no index or catalog loads
 3. API-based: no server modules in the client bundle
 4. Ranking queries return only the fields a result row shows. A full bookmark row carries the saved page content, so hydrating 50 of them moved about 600 KB per search
-5. AI analysis (`scope=analysis`, the chat tool, and RAG) ranks parent items first, then reads their analyses in one query per domain. Analyses are keyed by parent id, not slug. The default site-wide search leaves this scope out because every row links to a bookmark, book, or project it already lists
+5. AI analysis (`scope=analysis`, the chat tool, and RAG) ranks parent items first, then reads their analyses in one query per domain. Analyses are keyed by parent id, not slug. The default site-wide search and RAG's fallback scopes leave this scope out because every row links to a bookmark, book, or project it already lists
 
 ### Index Management
 

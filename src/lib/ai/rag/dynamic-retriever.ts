@@ -29,6 +29,7 @@ import type { QueryEmbeddingContext } from "@/types/search";
 import { KEYWORD_ONLY_SCOPES } from "@/types/schemas/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
 import { sanitizeSearchQuery } from "@/lib/validators/search";
+import { getFailureMessage } from "@/lib/utils/error-utils";
 import logger from "@/lib/utils/logger";
 
 /**
@@ -48,6 +49,8 @@ const SCOPE_PATTERNS: Record<RagScopeName, RegExp> = {
   thoughts: /\b(thoughts?|notes?|ruminations?)\b/i,
 };
 
+// "analysis" is left out: its rows link to items the other scopes already return, and its
+// best row would take a context slot from one of them.
 const DEFAULT_FALLBACK_SCOPES: RagScopeName[] = [
   "projects",
   "blog",
@@ -57,7 +60,6 @@ const DEFAULT_FALLBACK_SCOPES: RagScopeName[] = [
   "books",
   "bookmarks",
   "tags",
-  "analysis",
 ];
 
 /**
@@ -177,7 +179,7 @@ export async function retrieveRelevantContent(
         score: r.score,
       }));
     } catch (error) {
-      const failure = error instanceof Error ? error.message : String(error);
+      const failure = getFailureMessage(error);
       logger.warn(`[RAG] Search failed for scope "${scope}"`, { failure, scope });
       failedScopes.push(scope);
       // RC1a: failure logged; empty array is per-scope graceful degradation

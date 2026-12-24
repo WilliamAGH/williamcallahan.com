@@ -3,6 +3,17 @@ import {
   extractToolCallsFromResponseOutput,
 } from "@/app/api/ai/chat/[feature]/tool-dispatch";
 
+import { searchTags } from "@/lib/search/searchers/tag-search";
+
+vi.mock("@/lib/search/searchers/tag-search", () => ({ searchTags: vi.fn<typeof searchTags>() }));
+
+const tagSearchCall = {
+  type: "function_call" as const,
+  call_id: "tags-1",
+  name: "search_tags",
+  arguments: JSON.stringify({ query: "react" }),
+};
+
 describe("AI Chat Tool Dispatch (tool-dispatch)", () => {
   it("returns an empty array when output has no function_call items", () => {
     const output: unknown[] = [{ type: "message" }];
@@ -70,5 +81,40 @@ describe("AI Chat Tool Dispatch (tool-dispatch)", () => {
       },
     ]);
     expect(dispatch.failedCallIds).toEqual(["unknown-1"]);
+  });
+
+  it("hands the model titles it can write as [Title](/path) links", async () => {
+    vi.mocked(searchTags).mockResolvedValueOnce([
+      {
+        id: "tag:blog:react",
+        type: "tag",
+        title: "[Blog] > [Tags] > React",
+        url: "/blog/tags/react",
+        score: 1,
+      },
+    ]);
+
+    const dispatch = await dispatchResponseToolCallsByName([tagSearchCall]);
+
+    expect(JSON.parse(dispatch.outputs[0]?.output ?? "{}").results).toEqual([
+      { title: "Blog > Tags > React", url: "/blog/tags/react" },
+    ]);
+  });
+
+  it("does not send a failed database query to the model", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(searchTags).mockRejectedValueOnce(
+      new Error("Failed query: SELECT secret_column", { cause: new Error("connection refused") }),
+    );
+
+    const dispatch = await dispatchResponseToolCallsByName([tagSearchCall]);
+
+    expect(dispatch.failedCallIds).toEqual(["tags-1"]);
+    expect(dispatch.outputs[0]?.output).not.toContain("secret_column");
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Tool execution failed"),
+      expect.objectContaining({ error: "connection refused" }),
+    );
+    consoleErrorSpy.mockRestore();
   });
 });

@@ -140,6 +140,16 @@ export function isRetryableError(error: unknown, domain?: string): boolean {
 }
 
 /**
+ * The message of the failure itself. Drizzle wraps a database error in one whose message
+ * repeats the whole query, tens of kilobytes once a vector is inlined; the cause does not.
+ */
+export function getFailureMessage(error: unknown): string {
+  return getErrorMessage(
+    error instanceof Error && error.cause instanceof Error ? error.cause : error,
+  );
+}
+
+/**
  * Categorize an error based on its characteristics and domain context
  */
 export function categorizeError(error: unknown, domain?: string): ErrorCategory {

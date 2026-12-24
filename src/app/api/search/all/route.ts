@@ -34,6 +34,7 @@ import {
 } from "@/lib/search/api-guards";
 import { coalesceSearchRequest } from "@/lib/search/coalesce-search-request.server";
 import { preventCaching } from "@/lib/utils/api-utils";
+import { getFailureMessage } from "@/lib/utils/error-utils";
 import { validateSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
 import {
@@ -62,8 +63,8 @@ const isProductionBuildPhase = (): boolean => process.env[PHASE_ENV_KEY] === BUI
 const SOURCE_TIMEOUT_MS = Number(process.env.SEARCH_SOURCE_TIMEOUT_MS) || 20_000;
 
 /**
- * Wraps a promise with a timeout. Returns empty array if timeout is exceeded.
- * This prevents slow external services (e.g., Audiobookshelf) from blocking the entire search.
+ * Bounds one source and logs its outcome: a source that fails or exceeds the timeout
+ * contributes no results, so it cannot block or fail the entire search.
  */
 async function withTimeout<T>(
   promise: Promise<T[]>,
@@ -81,6 +82,12 @@ async function withTimeout<T>(
 
   try {
     return await Promise.race([promise, timeoutPromise]);
+  } catch (error) {
+    console.error(
+      `[Search] ${sourceName} search failed; its results are missing:`,
+      getFailureMessage(error),
+    );
+    return [];
   } finally {
     // Clear timeout to prevent spurious warning logs when the actual search wins the race
     if (timeoutId !== undefined) {
@@ -89,11 +96,9 @@ async function withTimeout<T>(
   }
 }
 
-/** One failed source leaves the others' results intact, but its failure must reach the log. */
+// Helper to safely extract fulfilled values from Promise.allSettled
 function getFulfilled<T>(result: PromiseSettledResult<T>): T | [] {
-  if (result.status === "fulfilled") return result.value;
-  console.error("[Search] A search source failed; its results are missing:", result.reason);
-  return [];
+  return result.status === "fulfilled" ? result.value : [];
 }
 
 /**
@@ -174,7 +179,9 @@ export async function GET(request: NextRequest) {
     // Parse optional scope parameter
     const scopeParam = request.nextUrl.searchParams.get("scope");
     const scopes = parseScopes(scopeParam);
-    const shouldSearch = (scope: SearchScope): boolean => scopes === null || scopes.has(scope);
+    // Analysis rows only repeat other scopes, so the default search leaves them out.
+    const shouldSearch = (scope: SearchScope): boolean =>
+      scopes === null ? scope !== "analysis" : scopes.has(scope);
     // "posts" is an alias for "blog", so either scope runs the blog searcher.
     const runsScope = (scope: SearchScope): boolean =>
       scope === "blog" ? shouldSearch("blog") || shouldSearch("posts") : shouldSearch(scope);
@@ -253,7 +260,7 @@ export async function GET(request: NextRequest) {
         shouldSearch("thoughts")
           ? withTimeout(searchThoughts(query, context), SOURCE_TIMEOUT_MS, "thoughts")
           : Promise.resolve([]),
-        scopes?.has("analysis")
+        shouldSearch("analysis")
           ? withTimeout(searchAiAnalysis(query, context), SOURCE_TIMEOUT_MS, "analysis")
           : Promise.resolve([]),
       ]);

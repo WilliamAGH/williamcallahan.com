@@ -26,6 +26,7 @@ import { SearchScopeValidator, validateSearchQuery } from "@/lib/validators/sear
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
 import { type SearchResult } from "@/types/schemas/search";
 import { preventCaching } from "@/lib/utils/api-utils";
+import { getFailureMessage } from "@/lib/utils/error-utils";
 import { NextResponse, connection, type NextRequest } from "next/server";
 
 // CRITICAL: Check build phase AT RUNTIME using dynamic property access.
@@ -173,12 +174,8 @@ export async function GET(
       { headers: withNoStoreHeaders() },
     );
   } catch (unknownErr) {
-    // Handle unknown errors safely without unsafe assignments/calls
-    const err = unknownErr instanceof Error ? unknownErr : new Error(String(unknownErr));
-    console.error(`Scoped search API error for scope ${resolvedParams.scope}:`, err);
-    return createSearchErrorResponse(
-      `Failed to perform ${resolvedParams.scope} search`,
-      err.message,
-    );
+    const failure = getFailureMessage(unknownErr);
+    console.error(`Scoped search API error for scope ${resolvedParams.scope}:`, failure);
+    return createSearchErrorResponse(`Failed to perform ${resolvedParams.scope} search`, failure);
   }
 }

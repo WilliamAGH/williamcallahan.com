@@ -294,6 +294,32 @@ describe("Search API: GET /api/search/all", () => {
       expect(types.filter((t) => t === "tag")).toHaveLength(5);
     });
 
+    it("keeps the other sources and logs only the cause when one source's query fails", async () => {
+      const { searchTags } = await import("@/lib/search/searchers/tag-search");
+      const { searchBooks } = await import("@/lib/search/searchers/dynamic-searchers");
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const queryError = new Error("Failed query: SELECT '[0.1,0.2]'::halfvec", {
+        cause: new Error("connection refused"),
+      });
+      vi.mocked(searchTags).mockRejectedValueOnce(queryError);
+      vi.mocked(searchBooks).mockResolvedValueOnce([
+        { id: "bk", type: "book", title: "Kept", url: "/books/kept", score: 0.03 },
+      ]);
+
+      const response = await GET(
+        new MockNextRequest("http://localhost:3000/api/search/all?q=partial") as any,
+      );
+      const data = await response.json();
+      const logged = consoleErrorSpy.mock.calls.flat().join(" ");
+      consoleErrorSpy.mockRestore();
+
+      expect(response.status).toBe(200);
+      expect(data.results.map((r: { id: string }) => r.id)).toContain("bk");
+      expect(logged).toContain("tags search failed");
+      expect(logged).toContain("connection refused");
+      expect(logged).not.toContain("halfvec");
+    });
+
     it("lists analysis rows only when the analysis scope is requested", async () => {
       const { searchAiAnalysis } = await import("@/lib/search/searchers/ai-analysis-searcher");
       const analysisRow = {

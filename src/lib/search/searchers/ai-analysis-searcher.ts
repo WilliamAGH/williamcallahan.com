@@ -22,7 +22,7 @@ import type { BookAiAnalysisResponse } from "@/types/schemas/book-ai-analysis";
 import type { ProjectAiAnalysisResponse } from "@/types/schemas/project-ai-analysis";
 import { readLatestAnalyses } from "@/lib/db/queries/ai-analysis";
 import { sanitizeSearchQuery } from "@/lib/validators/search";
-import { envLogger } from "@/lib/utils/env-logger";
+import { getFailureMessage } from "@/lib/utils/error-utils";
 import { searchBooks, searchBookmarks } from "./dynamic-searchers";
 import { searchProjects } from "./static-searchers";
 import { scoreByRank } from "../search-content";
@@ -235,11 +235,7 @@ async function searchDomainAnalysis(
       }
     }
   } catch (error) {
-    envLogger.log(
-      `AI analysis search failed for ${domain}`,
-      { error: String(error) },
-      { category: "Search" },
-    );
+    console.error(`[Search] AI analysis search failed for ${domain}:`, getFailureMessage(error));
   }
 
   return results;
