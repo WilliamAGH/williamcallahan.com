@@ -327,6 +327,7 @@ export function EducationClient({
                     return (
                       <tr
                         key={item.id}
+                        id={item.id}
                         className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
                       >
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">

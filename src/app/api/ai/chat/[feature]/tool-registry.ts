@@ -16,14 +16,10 @@ import type { ToolRegistration } from "@/types/features/ai-chat";
 import { searchBookmarks, searchBooks } from "@/lib/search/searchers/dynamic-searchers";
 import { searchBlogPostsServerSide } from "@/lib/blog/server-search";
 import { searchTags } from "@/lib/search/searchers/tag-search";
-import {
-  searchInvestments,
-  searchExperience,
-  searchEducation,
-  searchProjects,
-} from "@/lib/search/searchers/static-searchers";
+import { searchInvestments, searchProjects } from "@/lib/search/searchers/static-searchers";
 import { searchAiAnalysis } from "@/lib/search/searchers/ai-analysis-searcher";
 import { searchThoughts } from "@/lib/search/searchers/thoughts-search";
+import { listEducation, listWorkHistory } from "./profile-lists";
 
 /** Shared parameter schema used by all search tools */
 const SEARCH_TOOL_PARAMETERS = {
@@ -77,15 +73,17 @@ const TOOL_REGISTRATIONS: ToolRegistration[] = [
   },
   {
     name: "search_experience",
-    description: "Searches work experience and career history",
-    searcher: searchExperience,
+    description: "Lists every job, role, and employer with dates, best matches first",
+    searcher: listWorkHistory,
+    returnsWholeList: true,
     forcePattern:
-      /\b(?:work\s+(?:experience|history)|jobs?|roles?|experience|employ(?:ment|ed|ee|ers?)?|career)\b/i,
+      /\b(?:work\s+(?:experience|history)|jobs?|roles?|experience|employ(?:ment|ed|ee|ers?)?|career|worked(?!\s+on))\b/i,
   },
   {
     name: "search_education",
-    description: "Searches education, degrees, and certifications",
-    searcher: searchEducation,
+    description: "Lists every degree and certification with years, best matches first",
+    searcher: listEducation,
+    returnsWholeList: true,
     forcePattern:
       /\b(?:education|degrees?|certs?|certif(?:ications?|ied|icates?)?|school|university|cfa|cfp|mba)\b/i,
   },

@@ -135,9 +135,16 @@ describe("AI Chat Upstream Pipeline Tools", () => {
     );
   });
 
-  it("runs the search itself when the model answers without calling it", async () => {
+  it.each([
+    { label: "keeps an answer the model gave without searching", link: "", searches: 0 },
+    {
+      label: "searches itself when an unsearched answer has an invented link",
+      link: "\n- [Made up](/bookmarks/made-up)",
+      searches: 1,
+    },
+  ])("$label", async ({ link, searches }) => {
     mockSingleBookmarkSearchResult();
-    const modelText = "I can search that for you.";
+    const modelText = `You can reach William on LinkedIn.${link}`;
     mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
       choices: [{ message: { role: "assistant", content: modelText } }],
     });
@@ -145,9 +152,65 @@ describe("AI Chat Upstream Pipeline Tools", () => {
     const reply = await createPipeline({ userContent: explicitSearchPrompt }).runUpstream();
 
     expect(mockCallOpenAiCompatibleChatCompletions).toHaveBeenCalledTimes(1);
-    expect(mockedSearchBookmarks).toHaveBeenCalledWith("wikipedia");
-    expect(reply).toContain(bookmarkLink);
-    expect(reply).not.toContain(modelText);
+    expect(mockedSearchBookmarks).toHaveBeenCalledTimes(searches);
+    if (searches === 0) expect(reply).toBe(modelText);
+    else expect(reply).toContain(bookmarkLink);
+  });
+
+  it.each([
+    { label: "found nothing", matches: [] },
+    {
+      label: "found only loose matches",
+      matches: [
+        { id: "b", type: "bookmark" as const, title: "Loose", url: "/bookmarks/b", score: 1 },
+      ],
+    },
+  ])("keeps an answer without links when the search $label", async ({ matches }) => {
+    mockedSearchBookmarks.mockResolvedValue(matches);
+    const finalContent = "There are no bookmarks about that yet.";
+    mockChatToolCallThenContent({ finalContent });
+
+    const reply = await createPipeline({ userContent: explicitSearchPrompt }).runUpstream();
+
+    expect(mockedSearchBookmarks).toHaveBeenCalledTimes(1);
+    expect(reply).toBe(finalContent);
+  });
+
+  it.each([
+    { form: "markdown", link: "- [Made up](/bookmarks/made-up)" },
+    { form: "labelled path", link: "- Made up: /bookmarks/made-up" },
+    { form: "URL line", link: "URL: /bookmarks/made-up" },
+    { form: "bare address", link: "- https://made-up.example/page" },
+  ])("replaces an invented $form link, matches or not", async ({ link }) => {
+    for (const hasMatch of [true, false]) {
+      if (hasMatch) mockSingleBookmarkSearchResult();
+      else mockedSearchBookmarks.mockResolvedValue([]);
+      mockChatToolCallThenContent({ finalContent: `Found one:\n${link}` });
+
+      const reply = await createPipeline({ userContent: explicitSearchPrompt }).runUpstream();
+
+      expect(reply).not.toContain("made-up");
+      expect(reply).toContain(hasMatch ? bookmarkLink : "could not find a matching result");
+    }
+  });
+
+  it("keeps links to the site's sections and to addresses in the instructions", async () => {
+    mockedSearchBookmarks.mockResolvedValue([]);
+    const finalContent = [
+      "Nothing matched. Try:",
+      "- [Bookmarks](/bookmarks)",
+      "- Blog: /blog",
+      "- [LinkedIn](https://linkedin.example/in/w)",
+      "- https://x.example/w",
+    ].join("\n");
+    mockChatToolCallThenContent({ finalContent });
+
+    const reply = await createPipeline({
+      userContent: explicitSearchPrompt,
+      instructions: "- LinkedIn: https://linkedin.example/in/w\nAlso on https://x.example/w.",
+    }).runUpstream();
+
+    expect(reply).toBe(finalContent);
   });
 
   it("returns refusal text when chat completions omits assistant content", async () => {

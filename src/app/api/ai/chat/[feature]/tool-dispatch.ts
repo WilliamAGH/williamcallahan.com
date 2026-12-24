@@ -112,8 +112,9 @@ async function executeSingleToolCall(
     })
     .filter((result): result is NonNullable<typeof result> => result !== null);
 
-  const limit = typeof maxResults === "number" ? maxResults : TOOL_MAX_RESULTS_DEFAULT;
-  const limitedResults = normalizedResults.slice(0, limit);
+  const limitedResults = registration.returnsWholeList
+    ? normalizedResults
+    : normalizedResults.slice(0, maxResults ?? TOOL_MAX_RESULTS_DEFAULT);
 
   return { query, results: limitedResults, totalResults: normalizedResults.length };
 }

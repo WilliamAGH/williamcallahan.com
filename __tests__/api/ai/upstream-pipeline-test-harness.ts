@@ -155,6 +155,7 @@ export type PipelineOptions = {
   feature?: ChatFeature;
   temperature?: number;
   userContent?: string;
+  instructions?: string;
   apiMode?: ApiMode;
   reasoningEffort?: ValidatedRequestContext["parsedBody"]["reasoning_effort"];
   responseFormat?: ValidatedRequestContext["parsedBody"]["response_format"];
@@ -183,7 +184,7 @@ export function createPipeline(args?: PipelineOptions) {
   return buildChatPipeline({
     feature: args?.feature ?? "terminal_chat",
     ctx: createValidatedContext(args),
-    ragResult: { augmentedPrompt: undefined, status: "not_applicable" },
+    ragResult: { augmentedPrompt: args?.instructions, status: "not_applicable" },
     signal: new AbortController().signal,
   });
 }

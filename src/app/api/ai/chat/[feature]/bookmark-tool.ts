@@ -10,10 +10,25 @@
 
 import "server-only";
 
+import { navigationLinks } from "@/components/ui/navigation/navigation-links";
+
 /** Cap per-query results to keep tool responses concise for the LLM context window */
 export const TOOL_MAX_RESULTS_DEFAULT = 5;
 
 const MARKDOWN_LINK_PATTERN = /\[([^\]\n]+)\]\(([^)\n]+)\)/g;
+
+/** Lines the terminal also makes clickable: `- Label: /path`, `URL: /path`, `- https://…` */
+const PLAIN_LINK_LINE_PATTERN =
+  /^(?:-(?! *\[)(?:[^\n]*?:(?!\/\/))?|URL:)[ \t]*((?:\/|https:\/\/)\S+)[ \t]*$/gm;
+
+/** Addresses written out in the instructions, such as contact links and project pages */
+const SHOWN_LINK_PATTERN = /(?<=\s)(?:https:\/\/|\/(?!\/))[^\s)\]"'<>]*[^\s)\]"'<>.,;:!?]/g;
+
+/** The site's own section pages, which an answer may link to without a search returning them */
+const SECTION_PATHS = navigationLinks.flatMap((link) => [
+  link.path,
+  ...(link.children ?? []).map((child) => child.path),
+]);
 
 function escapeMarkdownLinkLabel(text: string): string {
   return text
@@ -65,34 +80,42 @@ export function formatBookmarkResultsAsLinks(
 }
 
 /**
- * Sanitize assistant-authored markdown links against deterministic tool-observed URLs.
- * Any non-allowlisted link is replaced with plain text and flagged for caller fallback.
+ * Check assistant-authored links against every address the model was given: search results, its
+ * instructions, and the site's sections.
+ * Any other markdown link is replaced with plain text; it, or a plain link line, is flagged for
+ * caller fallback.
  */
 export function sanitizeBookmarkLinksAgainstAllowlist(params: {
   text: string;
   observedResults: Array<{ title: string; url: string }>;
-}): { sanitizedText: string; hadDisallowedLink: boolean; allowedLinkCount: number } {
-  const allowedUrls = new Set<string>();
+  instructions: string;
+}): { sanitizedText: string; hadDisallowedLink: boolean } {
+  const allowedUrls = new Set<string>([
+    ...SECTION_PATHS,
+    ...(params.instructions.match(SHOWN_LINK_PATTERN) ?? []),
+  ]);
   for (const result of params.observedResults) {
     allowedUrls.add(result.url);
   }
 
   let hadDisallowedLink = false;
-  let allowedLinkCount = 0;
   const sanitizedText = params.text.replaceAll(
     MARKDOWN_LINK_PATTERN,
     (_match: string, title: string, rawUrl: string) => {
-      const normalizedUrl = normalizeInternalPath(rawUrl);
-      if (normalizedUrl && allowedUrls.has(normalizedUrl)) {
-        allowedLinkCount += 1;
-        return `[${escapeMarkdownLinkLabel(title)}](${normalizedUrl})`;
+      const url = rawUrl.trim();
+      if (allowedUrls.has(url)) {
+        return `[${escapeMarkdownLinkLabel(title)}](${url})`;
       }
       hadDisallowedLink = true;
       return `${title} (link removed)`;
     },
   );
 
-  return { sanitizedText, hadDisallowedLink, allowedLinkCount };
+  for (const [, url] of sanitizedText.matchAll(PLAIN_LINK_LINE_PATTERN)) {
+    if (url && !allowedUrls.has(url)) hadDisallowedLink = true;
+  }
+
+  return { sanitizedText, hadDisallowedLink };
 }
 
 /** Scope nouns across all content types, stripped during query extraction */

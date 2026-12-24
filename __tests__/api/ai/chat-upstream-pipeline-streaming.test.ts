@@ -7,6 +7,7 @@ import {
   expectStandardStreamEvents,
   mockCallOpenAiCompatibleChatCompletions,
   mockCallOpenAiCompatibleResponses,
+  mockedSearchBookmarks,
   mockSingleBookmarkSearchResult,
   mockStreamOpenAiCompatibleChatCompletions,
   mockStreamOpenAiCompatibleResponses,
@@ -264,6 +265,19 @@ describe("AI Chat Upstream Pipeline Streaming", () => {
     }
 
     expectSingleMessageDoneEvent(events, expectDeterministicReply ? reply : finalReply);
+  });
+
+  it("does not stream an answer whose links are still unchecked after an empty search", async () => {
+    mockStreamingSearchBookmarksToolCall({ streamId: "chatcmpl_tool_empty", maxResults: 5 });
+    mockedSearchBookmarks.mockResolvedValue([]);
+    mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
+      choices: [{ message: { role: "assistant", content: "- [Made up](/bookmarks/made-up)" } }],
+    });
+
+    const { reply, events } = await runPipelineWithEvents({ userContent: "hello there" });
+
+    expect(reply).toContain("could not find a matching result");
+    expect(JSON.stringify(events)).not.toContain("made-up");
   });
 
   it("emits refusal text as streamed content when completion has no assistant content", async () => {

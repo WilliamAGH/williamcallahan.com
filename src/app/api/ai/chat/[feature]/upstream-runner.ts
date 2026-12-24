@@ -40,7 +40,6 @@ function buildTurnParams(args: {
   turn: number;
   activeModel: string;
   analysisValidationAttempts: number;
-  toolObservedResultsCount: number;
   onStreamEvent?: (event: AiChatModelStreamUpdate) => void;
   config: UpstreamRunnerConfig;
 }): UpstreamTurnParams {
@@ -65,7 +64,7 @@ function buildTurnParams(args: {
     maxTokens: config.modelParams.maxTokens,
     responseFormat: stripResponseFormat ? undefined : config.parsedBody.response_format,
     onStreamEvent:
-      config.forcedToolName || args.toolObservedResultsCount > 0 || !streamEvent
+      config.forcedToolName || (args.turn > 0 && !isAnalysisFeature(config.feature)) || !streamEvent
         ? undefined
         : groundedAnalysis
           ? (event) => {
@@ -75,30 +74,33 @@ function buildTurnParams(args: {
   };
 }
 
+/** Keeps the model's answer, links or not, unless it is empty or has a link the model was never given. */
 function resolveToolContent(
   outcomeText: string | undefined,
   toolObservedResults: Array<{ title: string; url: string }>,
+  messages: OpenAiCompatibleChatMessage[],
 ): ToolContentResolution {
   if (outcomeText) {
     const sanitized = sanitizeBookmarkLinksAgainstAllowlist({
       text: outcomeText,
       observedResults: toolObservedResults,
+      instructions: messages
+        .flatMap((message) => (message.role === "system" ? [message.content] : []))
+        .join("\n"),
     });
-    if (!sanitized.hadDisallowedLink && sanitized.allowedLinkCount > 0) {
+    if (!sanitized.hadDisallowedLink) {
       return { source: "model", text: sanitized.sanitizedText };
     }
-    if (sanitized.hadDisallowedLink) {
-      return {
-        source: "deterministic_fallback",
-        text: formatBookmarkResultsAsLinks(toolObservedResults),
-        reason: "disallowed_links",
-      };
-    }
+    return {
+      source: "deterministic_fallback",
+      text: formatBookmarkResultsAsLinks(toolObservedResults),
+      reason: "disallowed_links",
+    };
   }
   return {
     source: "deterministic_fallback",
     text: formatBookmarkResultsAsLinks(toolObservedResults),
-    reason: "no_model_links",
+    reason: "no_model_text",
   };
 }
 
@@ -188,7 +190,6 @@ export function createUpstreamRunner(args: UpstreamRunnerConfig) {
         activeModel: loopState.activeModel,
         analysisValidationAttempts: loopState.analysisValidationAttempts,
         onStreamEvent,
-        toolObservedResults: loopState.toolObservedResults,
       });
       if (outcome.switchedModel) {
         loopState.activeModel = outcome.switchedModel;
@@ -229,13 +230,11 @@ async function executeTurnWithFallback(ctx: {
   activeModel: string;
   analysisValidationAttempts: number;
   onStreamEvent?: (event: AiChatModelStreamUpdate) => void;
-  toolObservedResults: Array<{ title: string; url: string }>;
 }): Promise<{ result?: UpstreamTurnOutcome; switchedModel?: string }> {
   const turnParams = buildTurnParams({
     turn: ctx.turn,
     activeModel: ctx.activeModel,
     analysisValidationAttempts: ctx.analysisValidationAttempts,
-    toolObservedResultsCount: ctx.toolObservedResults.length,
     onStreamEvent: ctx.onStreamEvent,
     config: ctx.args,
   });
@@ -264,9 +263,8 @@ async function executeTurnWithFallback(ctx: {
 }
 
 /**
- * Runs the expected search directly when the model answered without calling it. The search is
- * offered, not forced, because some gateway models reject a forced `tool_choice`, and an answer
- * about the site's content that skipped the search has nothing behind it.
+ * Runs the expected search directly when the model gave no usable answer. The search is offered,
+ * not forced, because some gateway models reject a forced `tool_choice`.
  */
 async function resolveForcedToolFallback(
   ctx: ContentOutcomeCtx,
@@ -325,11 +323,16 @@ async function resolveForcedToolFallback(
 }
 
 async function handleContentOutcome(ctx: ContentOutcomeCtx): Promise<ContentOutcomeResult> {
-  const forcedFallback = await resolveForcedToolFallback(ctx);
-  if (forcedFallback) return forcedFallback;
-  if (ctx.loopState.toolObservedResults.length > 0) {
-    const resolution = resolveToolContent(ctx.result.text, ctx.loopState.toolObservedResults);
+  // A search ran, or was expected: the answer was not streamed, so its links can still be checked.
+  if (!ctx.analysisFeature && (ctx.turn > 0 || ctx.args.forcedToolName)) {
+    const resolution = resolveToolContent(
+      ctx.result.text,
+      ctx.loopState.toolObservedResults,
+      ctx.args.messages,
+    );
     if (resolution.source === "deterministic_fallback") {
+      const forcedFallback = await resolveForcedToolFallback(ctx);
+      if (forcedFallback) return forcedFallback;
       logger.warn("[upstream-pipeline] Tool content degraded to deterministic fallback", {
         feature: ctx.args.feature,
         reason: resolution.reason,

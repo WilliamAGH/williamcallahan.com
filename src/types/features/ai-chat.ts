@@ -18,6 +18,8 @@ export type ToolRegistration = {
   name: string;
   description: string;
   searcher: ScopeSearcher;
+  /** The searcher returns one short, complete list, so `maxResults` must not cut it */
+  returnsWholeList?: boolean;
   /** Regex that triggers forced tool invocation on turn 0 */
   forcePattern: RegExp;
 };
@@ -188,7 +190,7 @@ export type ToolContentResolution =
   | {
       source: "deterministic_fallback";
       text: string;
-      reason: "disallowed_links" | "no_model_links";
+      reason: "disallowed_links" | "no_model_text";
     };
 
 /** Mutable state accumulated across the multi-turn tool loop */

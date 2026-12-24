@@ -3,6 +3,9 @@ import {
   extractToolCallsFromResponseOutput,
 } from "@/app/api/ai/chat/[feature]/tool-dispatch";
 
+import { certifications, education } from "@/data/education";
+import { experiences } from "@/data/experience";
+import { searchToolResultSchema } from "@/types/schemas/ai-chat";
 import { searchTags } from "@/lib/search/searchers/tag-search";
 
 vi.mock("@/lib/search/searchers/tag-search", () => ({ searchTags: vi.fn<typeof searchTags>() }));
@@ -56,6 +59,37 @@ describe("AI Chat Tool Dispatch (tool-dispatch)", () => {
         droppedInvalidSchema: 1,
       }),
     );
+  });
+
+  it.each([
+    {
+      name: "search_experience",
+      query: "Techstars",
+      first: "/experience#techstars",
+      size: experiences.length,
+    },
+    {
+      name: "search_education",
+      query: "CFA",
+      first: "/education#cfa",
+      size: education.length + certifications.length,
+    },
+  ])("$name returns its whole list, matches first", async ({ name, query, first, size }) => {
+    const call = (text: string) => ({
+      type: "function_call" as const,
+      call_id: text,
+      name,
+      arguments: JSON.stringify({ query: text, maxResults: 5 }),
+    });
+    const { outputs } = await dispatchResponseToolCallsByName([call("no such words"), call(query)]);
+    const [unmatched, matched] = outputs.map(({ output }) =>
+      searchToolResultSchema.parse(JSON.parse(output)),
+    );
+
+    expect(unmatched?.results).toHaveLength(size);
+    expect(matched?.results).toHaveLength(size);
+    expect(matched?.results[0]?.url).toBe(first);
+    expect(matched?.results[0]?.description).toMatch(/^\d{4}/);
   });
 
   it("returns function_call_output errors for unknown Responses API tools", async () => {
