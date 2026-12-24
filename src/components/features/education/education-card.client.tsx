@@ -38,7 +38,7 @@ export function EducationCardClient({
   education,
   className,
 }: EducationCardClientProps): JSX.Element {
-  const { degree, institution, year, website, location, logoScale, logoData } = education;
+  const { id, degree, institution, year, website, location, logoScale, logoData } = education;
   const error: string | undefined =
     "error" in education ? (education as { error?: string }).error : undefined;
 
@@ -46,6 +46,7 @@ export function EducationCardClient({
 
   return (
     <div
+      id={id}
       className={cn(
         "group rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden bg-white dark:bg-gray-800/50 hover:border-gray-300 dark:hover:border-gray-600 transition-all duration-200",
         className,
