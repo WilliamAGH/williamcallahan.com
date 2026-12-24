@@ -63,8 +63,8 @@ const isProductionBuildPhase = (): boolean => process.env[PHASE_ENV_KEY] === BUI
 const SOURCE_TIMEOUT_MS = Number(process.env.SEARCH_SOURCE_TIMEOUT_MS) || 20_000;
 
 /**
- * Bounds one source and logs its outcome: a source that fails or exceeds the timeout
- * contributes no results, so it cannot block or fail the entire search.
+ * Bounds one source: a timeout yields no results, so a slow source cannot block the entire
+ * search. A failure is logged under the source's name and rethrown for allSettled to isolate.
  */
 async function withTimeout<T>(
   promise: Promise<T[]>,
@@ -87,7 +87,7 @@ async function withTimeout<T>(
       `[Search] ${sourceName} search failed; its results are missing:`,
       getFailureMessage(error),
     );
-    return [];
+    throw error;
   } finally {
     // Clear timeout to prevent spurious warning logs when the actual search wins the race
     if (timeoutId !== undefined) {
