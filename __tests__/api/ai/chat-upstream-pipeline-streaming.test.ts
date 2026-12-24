@@ -40,7 +40,6 @@ describe("AI Chat Upstream Pipeline Streaming", () => {
           feature,
           turnConfig: { baseUrl: "https://example.test", apiKey: "test-key", model: streamModel },
           signal: new AbortController().signal,
-          toolChoice: undefined,
           hasToolSupport: false,
           temperature: 0.7,
           topP: 1,
@@ -99,6 +98,7 @@ describe("AI Chat Upstream Pipeline Streaming", () => {
   });
 
   it("forwards standard controls for the non-GPT gateway model", async () => {
+    mockSingleBookmarkSearchResult();
     const responseFormat = { type: "json_object" } as const;
     await createPipeline({
       userContent: "search bookmarks for gateway controls",
@@ -110,7 +110,7 @@ describe("AI Chat Upstream Pipeline Streaming", () => {
     expect(request).toMatchObject({
       model: "qwen/qwen3-32b",
       reasoning_effort: "max",
-      tool_choice: "required",
+      tool_choice: "auto",
       response_format: responseFormat,
     });
     expect(request?.tools?.[0]?.function.name).toBe("search_bookmarks");
