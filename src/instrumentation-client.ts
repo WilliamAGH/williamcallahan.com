@@ -67,9 +67,6 @@ if (process.env.NODE_ENV === "production") {
 
     // Integrations for comprehensive error tracking and performance monitoring
     integrations: [
-      // Session replay for debugging user interactions leading to errors
-      Sentry.replayIntegration(),
-
       // Format Zod validation errors for better readability in Sentry
       // Flattens nested paths and provides structured issue display
       Sentry.zodErrorsIntegration({
@@ -108,7 +105,7 @@ if (process.env.NODE_ENV === "production") {
     // Production sample rates (0.25 = 25% of transactions to avoid Sentry rate limits)
     tracesSampleRate: 0.25,
     replaysSessionSampleRate: 0.1,
-    replaysOnErrorSampleRate: 1.0,
+    replaysOnErrorSampleRate: 1.0, // applied by the recorder loadSessionReplay adds
 
     // Setting this option to true will print useful information to the console while you're setting up Sentry.
     debug: false,
@@ -126,6 +123,19 @@ if (process.env.NODE_ENV === "production") {
       return messages.some(shouldFilterError) ? null : event;
     },
   });
+
+  // The session recorder is the largest optional part of Sentry, so it loads after the page.
+  if (document.readyState === "complete") loadSessionReplay();
+  else window.addEventListener("load", loadSessionReplay, { once: true });
+}
+
+function loadSessionReplay(): void {
+  import("@sentry/replay")
+    .then(({ replayIntegration }) => Sentry.addIntegration(replayIntegration()))
+    .catch((error: unknown) => {
+      // Expected when a visitor leaves early or blocks trackers; error reporting still works.
+      console.warn("[Sentry] Session replay did not load:", error);
+    });
 }
 
 const matchesNonCriticalPattern = (message: string | undefined): boolean => {
