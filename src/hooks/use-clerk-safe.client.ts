@@ -2,7 +2,8 @@
  * Safe Clerk Hook
  *
  * Provides a safe Clerk context that always exists, even when Clerk is disabled.
- * The actual Clerk hooks stay inside the configured provider boundary.
+ * ClerkProvider runs beside the page (app/providers.client.tsx), so Clerk's own React
+ * components and hooks have no provider here: use this context instead.
  */
 
 "use client";
@@ -23,6 +24,8 @@ export const noOpClerk: ClerkSafeInterface = {
     console.warn("[Clerk] signOut called but Clerk is not configured");
     return Promise.resolve();
   },
+  mountSignIn: () => () => {},
+  mountUserButton: () => () => {},
 };
 
 const ClerkSafeContext = createContext<ClerkSafeInterface>(noOpClerk);

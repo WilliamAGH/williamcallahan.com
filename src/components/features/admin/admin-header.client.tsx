@@ -2,14 +2,14 @@
  * Admin Navigation Header
  *
  * Compact single-row navigation bar for /admin routes with safe conditional
- * Clerk UserButton rendering when Clerk is configured.
+ * Clerk account button when Clerk is configured.
  */
 
 "use client";
 
-import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useCallback } from "react";
 import { useClerkSafe } from "@/hooks/use-clerk-safe.client";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +20,18 @@ const ADMIN_NAV_LINKS = [
 
 export function AdminHeader() {
   const pathname = usePathname();
-  const { isConfigured } = useClerkSafe();
+  const { isConfigured, mountUserButton } = useClerkSafe();
+  const attachUserButton = useCallback(
+    (node: HTMLDivElement) =>
+      mountUserButton(node, {
+        appearance: {
+          elements: {
+            avatarBox: "h-[32px] w-[32px]",
+          },
+        },
+      }),
+    [mountUserButton],
+  );
 
   return (
     <div className="flex min-h-[48px] flex-wrap items-center justify-between gap-x-[16px] gap-y-[4px] border-b border-gray-200 dark:border-gray-800">
@@ -56,17 +67,7 @@ export function AdminHeader() {
         </nav>
       </div>
 
-      {isConfigured && (
-        <div className="flex items-center">
-          <UserButton
-            appearance={{
-              elements: {
-                avatarBox: "h-[32px] w-[32px]",
-              },
-            }}
-          />
-        </div>
-      )}
+      {isConfigured && <div ref={attachUserButton} className="flex items-center" />}
     </div>
   );
 }

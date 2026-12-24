@@ -9,7 +9,10 @@ Centralized provider composition for application-wide state management, includin
 ## Key Files
 
 - **`app/providers.client.tsx`**: Root provider composition
-  - Wraps app in ThemeProvider and TerminalProvider
+  - Wraps app in ThemeProvider and ClerkSafeProvider
+  - Runs ClerkProvider beside the page, never around it: Clerk reads the pathname, which suspends
+    while a dynamic route prerenders, and a boundary around the page would render it twice. Clerk
+    UI attaches through `useClerkSafe()` (`mountSignIn`, `mountUserButton`)
   - Client-side only with `"use client"` directive
 - **`app/layout.tsx`**: Additional provider integration
   - Adds GlobalWindowRegistryProvider
@@ -25,11 +28,10 @@ Centralized provider composition for application-wide state management, includin
   attribute="class"             // Uses class-based theming
   defaultTheme="system"
 >
-  <TerminalProvider>
-    <Suspense fallback={null}>
-      {children}
-    </Suspense>
-  </TerminalProvider>
+  <ClerkSafeProvider value={clerkSession}>{children}</ClerkSafeProvider>
+  <Suspense fallback={null}>
+    <ClerkSession publish={setClerkSession} />
+  </Suspense>
 </ThemeProvider>
 
 // Added in layout.tsx

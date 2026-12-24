@@ -1,79 +1,61 @@
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
 import { ClerkSafeProvider, noOpClerk } from "@/hooks/use-clerk-safe.client";
-
-const signInSpy = vi.fn<(props: Record<string, unknown>) => React.ReactElement>(() => (
-  <div data-testid="clerk-sign-in" />
-));
-const userButtonSpy = vi.fn<(props: Record<string, unknown>) => React.ReactElement>(() => (
-  <div data-testid="clerk-user-button" />
-));
-
-vi.mock("@clerk/nextjs", () => ({
-  SignIn: (props: Record<string, unknown>) => signInSpy(props),
-  UserButton: (props: Record<string, unknown>) => userButtonSpy(props),
-}));
+import type { ClerkSafeInterface } from "@/types/features/clerk";
+import { ClerkSignInForm } from "@/app/sign-in/[[...sign-in]]/sign-in-form.client";
+import { AdminHeader } from "@/components/features/admin/admin-header.client";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin",
 }));
 
-import { ClerkSignInForm } from "@/app/sign-in/[[...sign-in]]/sign-in-form.client";
-import { AdminHeader } from "@/components/features/admin/admin-header.client";
+/** Stands in for Clerk's script, which draws its own markup into the node it is given. */
+function drawInto(node: HTMLElement, label: string): () => void {
+  node.textContent = label;
+  return () => {
+    node.textContent = "";
+  };
+}
 
-const configuredClerk = {
+const loadedClerk: ClerkSafeInterface = {
   ...noOpClerk,
   isConfigured: true,
+  isLoaded: true,
+  mountSignIn: (node, props) => drawInto(node, `Sign in, then open ${props.fallbackRedirectUrl}`),
+  mountUserButton: (node) => drawInto(node, "Account"),
 };
 
-describe("Clerk UI component provider gating", () => {
-  beforeEach(() => {
-    signInSpy.mockClear();
-    userButtonSpy.mockClear();
-  });
-
-  it("omits <SignIn /> while ClerkSafeProvider is unconfigured (Suspense fallback)", () => {
-    const html = renderToStaticMarkup(
-      <ClerkSafeProvider value={noOpClerk}>
+describe("Clerk UI attachment", () => {
+  it("holds the sign-in form's place until Clerk has loaded, then shows the form", () => {
+    const { container, rerender } = render(
+      <ClerkSafeProvider value={{ ...loadedClerk, isLoaded: false }}>
         <ClerkSignInForm />
       </ClerkSafeProvider>,
     );
+    expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
+    expect(screen.queryByText(/Sign in/)).not.toBeInTheDocument();
 
-    expect(signInSpy).not.toHaveBeenCalled();
-    expect(html).toContain("animate-pulse");
-  });
-
-  it("renders <SignIn /> once ClerkSafeProvider is configured", () => {
-    const html = renderToStaticMarkup(
-      <ClerkSafeProvider value={configuredClerk}>
+    rerender(
+      <ClerkSafeProvider value={loadedClerk}>
         <ClerkSignInForm />
       </ClerkSafeProvider>,
     );
-
-    expect(signInSpy).toHaveBeenCalledTimes(1);
-    expect(html).toContain('data-testid="clerk-sign-in"');
+    expect(screen.getByText("Sign in, then open /admin")).toBeInTheDocument();
+    expect(container.querySelector(".animate-pulse")).not.toBeInTheDocument();
   });
 
-  it("omits <UserButton /> while ClerkSafeProvider is unconfigured", () => {
-    const html = renderToStaticMarkup(
+  it("shows the account button in the admin header only when Clerk is configured", () => {
+    const { rerender } = render(
       <ClerkSafeProvider value={noOpClerk}>
         <AdminHeader />
       </ClerkSafeProvider>,
     );
+    expect(screen.queryByText("Account")).not.toBeInTheDocument();
 
-    expect(userButtonSpy).not.toHaveBeenCalled();
-    expect(html).not.toContain('data-testid="clerk-user-button"');
-  });
-
-  it("renders <UserButton /> once ClerkSafeProvider is configured", () => {
-    const html = renderToStaticMarkup(
-      <ClerkSafeProvider value={configuredClerk}>
+    rerender(
+      <ClerkSafeProvider value={loadedClerk}>
         <AdminHeader />
       </ClerkSafeProvider>,
     );
-
-    expect(userButtonSpy).toHaveBeenCalledTimes(1);
-    expect(html).toContain('data-testid="clerk-user-button"');
+    expect(screen.getByText("Account")).toBeInTheDocument();
   });
 });
