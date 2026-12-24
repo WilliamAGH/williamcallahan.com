@@ -431,6 +431,32 @@ describe("Search API: GET /api/search/all", () => {
         expect(errors).toContain("bookmarks search failed; its results are missing");
       });
 
+      it("keeps every focused row when early rows are missing from the full list", async () => {
+        const { searchBookmarks } = await import("@/lib/search/searchers/dynamic-searchers");
+        const { searchBlogPostsServerSide } = await import("@/lib/blog/server-search");
+        const bookmarks = Array.from({ length: 50 }, (_, index) => row(`bm-${index}`, 1 - index));
+        const posts = (prefix: string, count: number) =>
+          Array.from({ length: count }, (_, index) => ({
+            ...row(`${prefix}-${index}`, 90 - index),
+            type: "blog-post" as const,
+          }));
+        vi.mocked(searchBookmarks).mockResolvedValueOnce([]).mockResolvedValueOnce(bookmarks);
+        vi.mocked(searchBlogPostsServerSide)
+          .mockResolvedValueOnce(posts("early", 5))
+          .mockResolvedValueOnce(posts("full", 24));
+        queryEmbeddingMocks.buildQueryEmbedding.mockImplementationOnce(
+          () => new Promise((resolve) => setTimeout(() => resolve([0.1]), 20)),
+        );
+
+        const { nextEvent } = await streamSearch("focused&focus=bookmarks");
+        const early = await nextEvent();
+        const full = await nextEvent();
+
+        expect(early?.ids).toEqual(posts("early", 5).map(({ id }) => id));
+        expect(full?.ids.slice(0, 5)).toEqual(early?.ids);
+        expect(full?.ids).toEqual(expect.arrayContaining(bookmarks.map(({ id }) => id)));
+      });
+
       it("still lists word matches when the embedding provider fails", async () => {
         queryEmbeddingMocks.buildQueryEmbedding.mockResolvedValueOnce(undefined);
 

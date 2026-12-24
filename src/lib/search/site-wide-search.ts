@@ -229,16 +229,16 @@ function pickWordMatches(query: string, ranked: SearchResult[]): SearchResult[] 
     .slice(0, EARLY_WORD_MATCH_LIMIT);
 }
 
-/** Puts the rows already on screen first, unmoved, and fills in the rest of the ranked list. */
-function keepInPlace(
-  shown: readonly SearchResult[],
-  ranked: SearchResult[],
-  limit: number,
-): SearchResult[] {
+/**
+ * Puts the rows already on screen first, unmoved, and fills in the rest of the ranked list. A
+ * shown row missing from that list makes it longer, by a few rows at most, instead of costing
+ * another section a row of its budget.
+ */
+function keepInPlace(shown: readonly SearchResult[], ranked: SearchResult[]): SearchResult[] {
   if (shown.length === 0) return ranked;
   const keyOf = (row: SearchResult): string => `${row.type}:${row.id}`;
   const shownKeys = new Set(shown.map(keyOf));
-  return [...shown, ...ranked.filter((row) => !shownKeys.has(keyOf(row)))].slice(0, limit);
+  return [...shown, ...ranked.filter((row) => !shownKeys.has(keyOf(row)))];
 }
 
 /**
@@ -286,6 +286,5 @@ export async function searchSite(
   const sources = [...embeddedRows, ...(await keywordOnlyRows)];
 
   isComplete = true;
-  const limit = focus ? MAX_TOTAL_RESULTS + DEFAULT_RESULTS_PER_CATEGORY : MAX_TOTAL_RESULTS;
-  return keepInPlace(shown, mergeSources(sources, focus, isSingleScope), limit);
+  return keepInPlace(shown, mergeSources(sources, focus, isSingleScope));
 }
