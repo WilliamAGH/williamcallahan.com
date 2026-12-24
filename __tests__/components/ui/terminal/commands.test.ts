@@ -252,6 +252,60 @@ describe("Terminal Commands", () => {
       });
     });
 
+    describe("streamed results", () => {
+      const row = (id: string) => ({ id, type: "page", title: id, url: `/${id}`, score: 1 });
+      const event = (name: string, body: unknown) =>
+        `event: ${name}\ndata: ${JSON.stringify(body)}\n\n`;
+      const labels = (entries?: { label: string }[]) => entries?.map(({ label }) => label);
+
+      it("reports the word matches first, then resolves to the full list", async () => {
+        const stream =
+          event("matches", { results: [row("word")] }) +
+          event("done", { results: [row("word"), row("related")] });
+        // Split mid-event: a network chunk does not end where an event does.
+        mockFetch.mockResolvedValueOnce(
+          createSseResponse([stream.slice(0, 30), stream.slice(30, 140), stream.slice(140)]),
+        );
+        const partials: Awaited<ReturnType<typeof handleCommand>>[] = [];
+
+        const result = await handleCommand("unknown command", undefined, undefined, (partial) =>
+          partials.push(partial),
+        );
+
+        expect(partials.map((partial) => labels(partial.selectionItems))).toEqual([["word"]]);
+        expect(labels(result.selectionItems)).toEqual(["word", "related"]);
+        // Both lines hold room for a full count, so the line above the rows wraps the same way.
+        const roomFor = 'Found 50 site-wide results for "unknown command"';
+        expect([partials[0], result].map((shown) => shown?.results[0])).toEqual([
+          expect.objectContaining({ output: roomFor.replace("50", "1"), roomFor }),
+          expect.objectContaining({ output: roomFor.replace("50", "2"), roomFor }),
+        ]);
+      });
+
+      it.each([
+        [
+          "reports an error",
+          event("error", { error: "Failed to perform site-wide search" }),
+          "Error during site-wide search: Failed to perform site-wide search",
+        ],
+        [
+          "stops early",
+          "",
+          "Error during site-wide search: The search ended before all of its results arrived.",
+        ],
+      ])("says so when the stream %s after the word matches", async (_case, ending, output) => {
+        mockFetch.mockResolvedValueOnce(
+          createSseResponse([event("matches", { results: [row("word")] }), ending]),
+        );
+
+        const result = await handleCommand("unknown command");
+
+        expect(result.results[0]).toMatchObject({ type: "text", output });
+        // No list of its own: the terminal keeps showing the word matches it already has.
+        expect(result.selectionItems).toBeUndefined();
+      });
+    });
+
     it("focuses bookmarks for site-wide searches made from a bookmarks page", async () => {
       window.history.replaceState({}, "", "/bookmarks/some-slug");
       mockFetch.mockResolvedValueOnce(createJsonResponse([]));

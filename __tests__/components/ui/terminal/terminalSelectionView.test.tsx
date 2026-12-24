@@ -163,6 +163,81 @@ describe("SelectionView Component", () => {
     expect(options[2]).toHaveAttribute("aria-current", "true");
   });
 
+  it("leaves the reader where they were when related results are added below", () => {
+    const view = (items: SelectionEntry[], moreResults: SelectionViewProps["moreResults"]) => (
+      <SelectionView
+        items={items}
+        onSelectAction={mockHandlers.onSelectAction}
+        onExitAction={mockHandlers.onExitAction}
+        moreResults={moreResults}
+      />
+    );
+    const { rerender } = render(view(mockItems, "finding"));
+    expect(screen.getByRole("status")).toHaveTextContent("Finding related results…");
+    // The room a page count takes is held from the start, so its arrival cannot wrap a new line.
+    expect(screen.getByText(/Showing 1-24 of 50/)).toHaveClass("invisible");
+    act(() => {
+      fireEvent.keyDown(screen.getByRole("toolbar", { name: "Terminal search results" }), {
+        key: "ArrowDown",
+      });
+    });
+
+    const related = Array.from({ length: 40 }, (_, index) => ({
+      id: `related-${index}`,
+      label: `Related ${index}`,
+      description: "",
+      path: `/related-${index}`,
+    }));
+    rerender(view([...mockItems, ...related], "added"));
+
+    const rows = within(screen.getByRole("list", { name: "Search results" })).getAllByRole(
+      "button",
+    );
+    expect(rows.slice(0, 4).map((row) => row.textContent)).toEqual([
+      "Option 1",
+      "Option 2",
+      "Option 3",
+      "Related 0",
+    ]);
+    expect(rows[1]).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1-24 of 43/)).not.toHaveClass("invisible");
+  });
+
+  it("scrolls to the highlighted row when it changes or loses room, not when results are added", () => {
+    // The layout engine is absent here, so the highlighted row reports a place below the box.
+    const box = document.createElement("div");
+    let space = 400;
+    Object.defineProperty(box, "clientHeight", { get: () => space });
+    box.getBoundingClientRect = () => new DOMRect(0, 0, 600, space);
+    const rowPlace = vi
+      .spyOn(HTMLLIElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 900, 600, 28));
+    const scrollContainerRef = { current: box };
+    const view = (items: SelectionEntry[]) => (
+      <SelectionView {...mockHandlers} items={items} scrollContainerRef={scrollContainerRef} />
+    );
+    const { rerender } = render(view(mockItems.slice(0, 2)));
+    expect(box.scrollTop).toBeGreaterThan(0);
+
+    box.scrollTop = 0;
+    rerender(view(mockItems));
+    expect(box.scrollTop).toBe(0);
+
+    space = 300;
+    rerender(view(mockItems));
+    expect(box.scrollTop).toBeGreaterThan(0);
+
+    box.scrollTop = 0;
+    act(() => {
+      fireEvent.keyDown(screen.getByRole("toolbar", { name: "Terminal search results" }), {
+        key: "ArrowDown",
+      });
+    });
+    expect(box.scrollTop).toBeGreaterThan(0);
+    rowPlace.mockRestore();
+  });
+
   it("handles selection with Enter key", () => {
     render(
       <SelectionView

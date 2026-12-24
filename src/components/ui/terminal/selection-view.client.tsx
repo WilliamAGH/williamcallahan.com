@@ -64,6 +64,7 @@ export function SelectionView({
   items,
   onSelectAction,
   onExitAction,
+  moreResults,
   scrollContainerRef,
 }: SelectionViewProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -83,6 +84,13 @@ export function SelectionView({
   // Reset to the last page & last item when items change
   useEffect(() => {
     if (prevItemsRef.current !== items) {
+      // Results added below the highlighted row leave the reader exactly where they were.
+      const highlighted = page * ITEMS_PER_PAGE + selectedIndex;
+      const previousId = prevItemsRef.current[highlighted]?.id;
+      if (previousId !== undefined && previousId === items[highlighted]?.id) {
+        prevItemsRef.current = items;
+        return;
+      }
       const total = Array.isArray(items) ? items.length : 0;
       const lastPage = Math.max(Math.floor((total - 1) / ITEMS_PER_PAGE), 0);
       const lastIndexOnPage = (total - 1) % ITEMS_PER_PAGE;
@@ -91,7 +99,7 @@ export function SelectionView({
       prevItemsRef.current = items;
       selectionViewRef.current?.focus({ preventScroll: true });
     }
-  }, [items]);
+  }, [items, page, selectedIndex]);
 
   // Ensure items is an array before processing
   const validItems = Array.isArray(items) ? items : [];
@@ -101,12 +109,20 @@ export function SelectionView({
   const hasMoreResults = endIdx < validItems.length;
 
   // Keep the highlighted row in view after every render: changing pages can
-  // replace that row without changing its index.
+  // replace that row without changing its index, and restoring a maximized
+  // window can shrink the space around it. The one exception is a render that
+  // only added results below that row, which must not move it under the pointer.
   // DO NOT REMOVE THIS CODE!
+  const highlightedId = visibleItems[selectedIndex]?.id;
+  const lastInViewRef = useRef<{ id: string | undefined; space: number } | null>(null);
   useLayoutEffect(() => {
-    if (selectedRef.current && scrollContainerRef?.current) {
-      ensureRowVisible(selectedRef.current, scrollContainerRef.current);
-    }
+    const container = scrollContainerRef?.current;
+    if (!selectedRef.current || !container) return;
+    const last = lastInViewRef.current;
+    const space = container.clientHeight;
+    lastInViewRef.current = { id: highlightedId, space };
+    if (last && last.id === highlightedId && space >= last.space) return;
+    ensureRowVisible(selectedRef.current, container);
   });
 
   // --- Keyboard navigation (element-scoped + scroll-container fallback) ---
@@ -232,6 +248,20 @@ export function SelectionView({
     onSelectAction(item);
   };
 
+  const hint = (
+    <>
+      <span className="hidden sm:inline">Use ↑↓ to navigate, Enter to select, Esc to cancel</span>
+      <span className="sm:hidden">Tap to select</span>
+      {isKeyboardMode && <span className="ml-2 text-blue-400">[Keyboard Mode]</span>}
+    </>
+  );
+  const statusText =
+    moreResults === "finding"
+      ? "Finding related results…"
+      : moreResults === "failed"
+        ? "Related results didn’t load"
+        : null;
+
   return (
     <div
       className="mt-1 outline-none"
@@ -247,24 +277,35 @@ export function SelectionView({
       }
       tabIndex={0}
     >
-      <div className="flex items-center justify-between text-gray-400 text-xs mb-1">
-        <div>
-          <span className="hidden sm:inline">
-            Use ↑↓ to navigate, Enter to select, Esc to cancel
-          </span>
-          <span className="sm:hidden">Tap to select</span>
-          {isKeyboardMode && <span className="ml-2 text-blue-400">[Keyboard Mode]</span>}
-          {validItems.length > ITEMS_PER_PAGE && (
-            <>
-              {" • "}Page {page + 1} of {Math.ceil(validItems.length / ITEMS_PER_PAGE)}
-              {" • "}Showing {startIdx + 1}-{endIdx} of {validItems.length}
-            </>
+      <div className="flex items-baseline justify-between text-gray-400 text-xs mb-1">
+        <div className="grid min-w-0 grid-cols-1">
+          <div className="col-start-1 row-start-1">
+            {hint}
+            {validItems.length > ITEMS_PER_PAGE && (
+              <>
+                {" • "}Page {page + 1} of {Math.ceil(validItems.length / ITEMS_PER_PAGE)}
+                {" • "}Showing {startIdx + 1}-{endIdx} of {validItems.length}
+              </>
+            )}
+            {statusText && (
+              <>
+                {" • "}
+                <output>{statusText}</output>
+              </>
+            )}
+          </div>
+          {moreResults && (
+            // Holds the room a page count takes, so the rows below stay put however the search ends.
+            <div className="invisible col-start-1 row-start-1">
+              {hint}
+              {" • "}Page 1 of 3{" • "}Showing 1-24 of 50
+            </div>
           )}
         </div>
         <button
           type="button"
           onClick={onExitAction}
-          className="px-2 py-1 rounded text-gray-400 hover:text-gray-200 hover:bg-gray-700 transition-colors"
+          className="shrink-0 whitespace-nowrap px-2 py-1 rounded text-gray-400 hover:text-gray-200 hover:bg-gray-700 transition-colors"
           aria-label="Cancel search"
         >
           ✕ Cancel

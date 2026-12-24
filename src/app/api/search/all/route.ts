@@ -14,19 +14,12 @@
  * - focus: A single scope that keeps its full searcher budget while every other
  *   source stays capped; unlike scope it never removes a source from the search.
  *   Example: ?q=react&focus=bookmarks
+ *
+ * A client that sends `Accept: text/event-stream` gets the best word matches in a `matches`
+ * event while the query embedding is still in flight, then the full list, which keeps those
+ * rows in place, in a `done` event (or an `error` event). Everyone else gets one JSON response.
  */
 
-import { searchBlogPostsServerSide } from "@/lib/blog/server-search";
-import { searchBookmarks, searchBooks } from "@/lib/search/searchers/dynamic-searchers";
-import {
-  searchEducation,
-  searchExperience,
-  searchInvestments,
-  searchProjects,
-} from "@/lib/search/searchers/static-searchers";
-import { searchThoughts } from "@/lib/search/searchers/thoughts-search";
-import { searchTags } from "@/lib/search/searchers/tag-search";
-import { searchAiAnalysis } from "@/lib/search/searchers/ai-analysis-searcher";
 import {
   applySearchGuards,
   createSearchErrorResponse,
@@ -36,13 +29,10 @@ import { coalesceSearchRequest } from "@/lib/search/coalesce-search-request.serv
 import { preventCaching } from "@/lib/utils/api-utils";
 import { getFailureMessage } from "@/lib/utils/error-utils";
 import { validateSearchQuery } from "@/lib/validators/search";
-import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
-import {
-  KEYWORD_ONLY_SCOPES,
-  VALID_SCOPES,
-  type SearchResult,
-  type SearchScope,
-} from "@/types/schemas/search";
+import { SSE_RESPONSE_HEADERS, formatSseEvent } from "@/lib/utils/sse";
+import { searchSite } from "@/lib/search/site-wide-search";
+import { VALID_SCOPES, type SearchResult, type SearchScope } from "@/types/schemas/search";
+import type { SiteSearchRequest } from "@/types/search";
 import { NextResponse, connection, type NextRequest } from "next/server";
 
 // CRITICAL: Check build phase AT RUNTIME using dynamic property access.
@@ -52,54 +42,6 @@ import { NextResponse, connection, type NextRequest } from "next/server";
 const PHASE_ENV_KEY = "NEXT_PHASE" as const;
 const BUILD_PHASE_VALUE = "phase-production-build" as const;
 const isProductionBuildPhase = (): boolean => process.env[PHASE_ENV_KEY] === BUILD_PHASE_VALUE;
-
-// Per-source timeout in milliseconds (prevents slow sources from blocking entire search)
-// Note: Cold starts require S3 index loading which can take 2-8+ seconds depending on:
-//   - S3 latency and index size
-//   - Slug mapping load time
-//   - Memory pressure conditions
-// Default increased to 20 seconds to handle worst-case cold starts.
-// Override via SEARCH_SOURCE_TIMEOUT_MS environment variable if needed.
-const SOURCE_TIMEOUT_MS = Number(process.env.SEARCH_SOURCE_TIMEOUT_MS) || 20_000;
-
-/**
- * Bounds one source: a timeout yields no results, so a slow source cannot block the entire
- * search. A failure is logged under the source's name and rethrown for allSettled to isolate.
- */
-async function withTimeout<T>(
-  promise: Promise<T[]>,
-  timeoutMs: number,
-  sourceName: string,
-): Promise<T[]> {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
-  const timeoutPromise = new Promise<T[]>((resolve) => {
-    timeoutId = setTimeout(() => {
-      console.warn(`[Search] ${sourceName} search timed out after ${timeoutMs}ms`);
-      resolve([]);
-    }, timeoutMs);
-  });
-
-  try {
-    return await Promise.race([promise, timeoutPromise]);
-  } catch (error) {
-    console.error(
-      `[Search] ${sourceName} search failed; its results are missing:`,
-      getFailureMessage(error),
-    );
-    throw error;
-  } finally {
-    // Clear timeout to prevent spurious warning logs when the actual search wins the race
-    if (timeoutId !== undefined) {
-      clearTimeout(timeoutId);
-    }
-  }
-}
-
-// Helper to safely extract fulfilled values from Promise.allSettled
-function getFulfilled<T>(result: PromiseSettledResult<T>): T | [] {
-  return result.status === "fulfilled" ? result.value : [];
-}
 
 /**
  * Parse and validate scope parameter.
@@ -122,6 +64,45 @@ function parseScopes(scopeParam: string | null): Set<SearchScope> | null {
   }
 
   return validScopes.size > 0 ? validScopes : null;
+}
+
+/**
+ * Streams a search as a `matches` event (early word matches, when there are any) and then a
+ * `done` event with the full list.
+ *
+ * The response starts only once its first rows exist. Until then a failure is still an ordinary
+ * error response, and the Cloudflare hedge (lib/worker-placement.mjs), which times the wait for
+ * response headers, can still take over from a slow home server.
+ */
+async function streamSiteSearch(searchRequest: SiteSearchRequest): Promise<Response> {
+  let reportWordMatches: (rows: SearchResult[]) => void = () => {};
+  const wordMatches = new Promise<SearchResult[]>((resolve) => {
+    reportWordMatches = resolve;
+  });
+  const fullSearch = searchSite(searchRequest, reportWordMatches);
+  const early = await Promise.race([wordMatches, fullSearch.then(() => null)]);
+
+  const encoder = new TextEncoder();
+  let isCanceled = false;
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, data: unknown): void => {
+        if (!isCanceled) controller.enqueue(encoder.encode(formatSseEvent({ event, data })));
+      };
+      if (early) send("matches", { results: early });
+      try {
+        send("done", { results: await fullSearch });
+      } catch (error: unknown) {
+        console.error("Site-wide search failed after its word matches:", getFailureMessage(error));
+        send("error", { error: "Failed to perform site-wide search" });
+      }
+      if (!isCanceled) controller.close();
+    },
+    cancel() {
+      isCanceled = true;
+    },
+  });
+  return new Response(stream, { headers: SSE_RESPONSE_HEADERS });
 }
 
 /**
@@ -179,24 +160,11 @@ export async function GET(request: NextRequest) {
     // Parse optional scope parameter
     const scopeParam = request.nextUrl.searchParams.get("scope");
     const scopes = parseScopes(scopeParam);
-    // Analysis rows only repeat other scopes, so the default search leaves them out.
-    const shouldSearch = (scope: SearchScope): boolean =>
-      scopes === null ? scope !== "analysis" : scopes.has(scope);
-    // "posts" is an alias for "blog", so either scope runs the blog searcher.
-    const runsScope = (scope: SearchScope): boolean =>
-      scope === "blog" ? shouldSearch("blog") || shouldSearch("posts") : shouldSearch(scope);
-    // A request scoped entirely to keyword-only domains must not wait on the
-    // embedding round trip for a vector no searcher reads.
-    const needsEmbedding =
-      scopes === null || Array.from(scopes).some((scope) => !KEYWORD_ONLY_SCOPES.has(scope));
 
     // Optional focus parameter: one scope keeps its full budget, the rest stay capped
     const focusScopes = parseScopes(request.nextUrl.searchParams.get("focus"));
     const [requestedFocus = null] = focusScopes?.size === 1 ? [...focusScopes] : [];
-    const focusScope = requestedFocus === "posts" ? "blog" : requestedFocus;
-    // A focus the scope filter excludes never runs, so honoring it would only
-    // spend the focused budget on nothing and shrink the domains that did run.
-    const focus = focusScope && runsScope(focusScope) ? focusScope : null;
+    const focus = requestedFocus === "posts" ? "blog" : requestedFocus;
 
     // Early exit if the sanitized query is empty
     if (query.length === 0) {
@@ -214,150 +182,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const searchRequest: SiteSearchRequest = { query, scopes, focus };
+    // Each stream reports its own early rows, so streamed searches are never coalesced.
+    if (request.headers.get("accept")?.includes("text/event-stream")) {
+      return await streamSiteSearch(searchRequest);
+    }
+
     // Build cache key including scope for proper coalescing
     const scopeKey = scopes ? Array.from(scopes).toSorted().join(",") : "all";
     const cacheKey = `${scopeKey}:${focus ?? "none"}:${query}`;
 
-    // Perform site-wide search with request coalescing
-    const results = await coalesceSearchRequest<SearchResult[]>(cacheKey, async () => {
-      // These read no vector, so they run while the embedding request is in flight.
-      // allSettled is attached now so an early rejection is never unhandled.
-      const keywordOnlySearches = Promise.allSettled([
-        shouldSearch("experience")
-          ? withTimeout(searchExperience(query), SOURCE_TIMEOUT_MS, "experience")
-          : Promise.resolve([]),
-        shouldSearch("education")
-          ? withTimeout(searchEducation(query), SOURCE_TIMEOUT_MS, "education")
-          : Promise.resolve([]),
-        shouldSearch("tags")
-          ? withTimeout(searchTags(query), SOURCE_TIMEOUT_MS, "tags")
-          : Promise.resolve([]),
-      ]);
-      // Embed the query once; every searcher reuses the vector instead of racing
-      // nine embedding calls against the per-call timeout.
-      const context = needsEmbedding
-        ? { precomputed: await buildQueryEmbedding(query, "[search/all]", "all") }
-        : {};
-      // Only run searches for requested scopes (or all if no scope specified)
-      // Each search is wrapped with a timeout to prevent slow sources from blocking
-      // Note: "posts" is an alias for "blog" (handled identically to scoped route)
-      const settled = await Promise.allSettled([
-        runsScope("blog")
-          ? withTimeout(searchBlogPostsServerSide(query, context), SOURCE_TIMEOUT_MS, "blog")
-          : Promise.resolve([]),
-        shouldSearch("investments")
-          ? withTimeout(searchInvestments(query, context), SOURCE_TIMEOUT_MS, "investments")
-          : Promise.resolve([]),
-        shouldSearch("bookmarks")
-          ? withTimeout(searchBookmarks(query, context), SOURCE_TIMEOUT_MS, "bookmarks")
-          : Promise.resolve([]),
-        shouldSearch("projects")
-          ? withTimeout(searchProjects(query, context), SOURCE_TIMEOUT_MS, "projects")
-          : Promise.resolve([]),
-        shouldSearch("books")
-          ? withTimeout(searchBooks(query, context), SOURCE_TIMEOUT_MS, "books")
-          : Promise.resolve([]),
-        shouldSearch("thoughts")
-          ? withTimeout(searchThoughts(query, context), SOURCE_TIMEOUT_MS, "thoughts")
-          : Promise.resolve([]),
-        shouldSearch("analysis")
-          ? withTimeout(searchAiAnalysis(query, context), SOURCE_TIMEOUT_MS, "analysis")
-          : Promise.resolve([]),
-      ]);
-
-      const [
-        blogResults,
-        investmentResults,
-        bookmarkResults,
-        projectResults,
-        bookResults,
-        thoughtResults,
-        analysisResults,
-      ] = settled.map(getFulfilled) as [
-        SearchResult[],
-        SearchResult[],
-        SearchResult[],
-        SearchResult[],
-        SearchResult[],
-        SearchResult[],
-        SearchResult[],
-      ];
-      const keywordOnlySettled = await keywordOnlySearches;
-      const [experienceResults, educationResults, tagResults] = keywordOnlySettled.map(
-        getFulfilled,
-      ) as [SearchResult[], SearchResult[], SearchResult[]];
-
-      // Add category prefixes for clarity in terminal (single source of truth for all prefixes)
-      const prefixedBlogResults = blogResults.map((r) => ({ ...r, title: `[Blog] ${r.title}` }));
-      const prefixedInvestmentResults = investmentResults.map((r) => ({
-        ...r,
-        title: `[Investments] ${r.title}`,
-      }));
-      const prefixedExperienceResults = experienceResults.map((r) => ({
-        ...r,
-        title: `[Experience] ${r.title}`,
-      }));
-      const prefixedEducationResults = educationResults.map((r) => ({
-        ...r,
-        title: `[Education] ${r.title}`,
-      }));
-      const prefixedBookmarkResults = bookmarkResults.map((r) => ({
-        ...r,
-        title: `[Bookmark] ${r.title}`,
-      }));
-      const prefixedProjectResults = projectResults.map((r) => ({
-        ...r,
-        title: `[Projects] ${r.title}`,
-      }));
-      const prefixedBookResults = bookResults.map((r) => ({ ...r, title: `[Books] ${r.title}` }));
-      const prefixedThoughtResults = thoughtResults.map((r) => ({
-        ...r,
-        title: `[Thoughts] ${r.title}`,
-      }));
-      // Tag results already have hierarchical format: [Blog] > [Tags] > React
-      // Analysis results already have hierarchical format: [Books] > Clean Code > "Summary: ..."
-      // No additional prefix needed for these
-
-      // Limit results per category to prevent memory explosion
-      const MAX_TOTAL_RESULTS = 50;
-      const DEFAULT_RESULTS_PER_CATEGORY = 24;
-      // The per-category cap keeps one domain from crowding out the others in a
-      // mixed list; a single-scope request has nothing to share the budget with.
-      const MAX_RESULTS_PER_CATEGORY =
-        scopes?.size === 1 ? MAX_TOTAL_RESULTS : DEFAULT_RESULTS_PER_CATEGORY;
-      // Tag rows are navigation, not content: a bookmark or post that matches the
-      // query outranks every "[Tags] > ..." row regardless of score, and tags only
-      // fill slots that content left empty.
-      const navigational = (result: SearchResult): number => (result.type === "tag" ? 1 : 0);
-      const byRelevance = (a: SearchResult, b: SearchResult) =>
-        navigational(a) - navigational(b) || b.score - a.score;
-      const byScope: Array<[SearchScope, SearchResult[]]> = [
-        ["blog", prefixedBlogResults],
-        ["investments", prefixedInvestmentResults],
-        ["experience", prefixedExperienceResults],
-        ["education", prefixedEducationResults],
-        ["bookmarks", prefixedBookmarkResults],
-        ["projects", prefixedProjectResults],
-        ["books", prefixedBookResults],
-        ["thoughts", prefixedThoughtResults],
-        ["tags", tagResults],
-        ["analysis", analysisResults],
-      ];
-
-      // A focused domain keeps its whole searcher budget (up to MAX_TOTAL_RESULTS);
-      // every other domain is capped per category and then competes for the
-      // remaining slots, so the focused hits are never evicted by the merge.
-      const focused = byScope
-        .filter(([scope]) => scope === focus)
-        .flatMap(([, rows]) => rows.slice(0, MAX_TOTAL_RESULTS));
-      const others = byScope
-        .filter(([scope]) => scope !== focus)
-        .flatMap(([, rows]) => rows.slice(0, MAX_RESULTS_PER_CATEGORY))
-        .toSorted(byRelevance)
-        .slice(0, focus ? DEFAULT_RESULTS_PER_CATEGORY : MAX_TOTAL_RESULTS);
-
-      return [...focused, ...others].toSorted(byRelevance);
-    });
+    const results = await coalesceSearchRequest(cacheKey, () => searchSite(searchRequest));
 
     return NextResponse.json(
       {

@@ -25,6 +25,8 @@ export interface BaseTerminalCommand {
 export interface TextOutputCommand extends BaseTerminalCommand {
   type: "text";
   output: string;
+  /** Longer text that may replace this line; its room is held so that nothing below moves */
+  roomFor?: string;
 }
 
 export interface SelectionCommand extends BaseTerminalCommand {

@@ -269,6 +269,9 @@ export const searchResultsSchema = z.array(searchResultSchema);
 
 export type SearchResults = z.infer<typeof searchResultsSchema>;
 
+/** The failure event of a streamed site-wide search */
+export const searchStreamErrorSchema = z.object({ error: z.string().min(1) });
+
 export const bookmarkSearchResultSchema = searchResultSchema
   .pick({ id: true, title: true, description: true, url: true, score: true })
   .extend({ type: z.literal("bookmark") })

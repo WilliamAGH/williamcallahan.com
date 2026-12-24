@@ -6,8 +6,8 @@
 
 "use client";
 
-import type { SelectionEntry } from "@/types/terminal";
-import { useRouter } from "next/navigation";
+import type { CommandResult, SelectionEntry } from "@/types/terminal";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useClerkSafe } from "@/hooks/use-clerk-safe.client";
@@ -17,10 +17,13 @@ import { isSectionKey, sections } from "./sections";
 import { useAiChatQueue } from "./use-ai-chat-queue.client";
 import {
   ABORT_REASON_CLEAR_EXIT,
+  ABORT_REASON_ROUTE_CHANGE,
   ABORT_REASON_SUPERSEDED,
   ABORT_REASON_UNMOUNT,
   ABORT_REASON_USER_CANCEL,
   isTerminalChatAbortReason,
+  type MoreResultsStatus,
+  type TerminalChatAbortReason,
 } from "@/types/ui/terminal";
 
 export function useTerminal() {
@@ -34,6 +37,7 @@ export function useTerminal() {
   } = useTerminalContext();
   const [input, setInput] = useState("");
   const [selection, setSelection] = useState<SelectionEntry[] | null>(null);
+  const [moreResults, setMoreResults] = useState<MoreResultsStatus | undefined>(undefined);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeApp, setActiveApp] = useState<null | "ai-chat">(null);
   const [aiChatConversationId, setAiChatConversationId] = useState<string>(() =>
@@ -46,6 +50,7 @@ export function useTerminal() {
   const inputRef = useRef<HTMLInputElement>(null);
   const animationFrameRef = useRef<number | null>(null);
   const activeCommandController = useRef<AbortController | null>(null);
+  const lastSearchController = useRef<AbortController | null>(null);
   const TERMINAL_CHAT_FEATURE = "terminal_chat";
   const {
     queueChatMessage,
@@ -79,11 +84,19 @@ export function useTerminal() {
     inputRef.current?.focus();
   }, []);
 
+  // Retires the running command here, not when its aborted request settles, so the prompt is
+  // usable at once and results that were already on their way are dropped.
+  const stopActiveCommand = useCallback((reason: TerminalChatAbortReason) => {
+    activeCommandController.current?.abort(reason);
+    activeCommandController.current = null;
+    setIsSubmitting(false);
+  }, []);
+
   const clearAndExitChat = useCallback(() => {
-    activeCommandController.current?.abort(ABORT_REASON_CLEAR_EXIT);
     abortChatRequest(ABORT_REASON_CLEAR_EXIT);
     clearChatQueue();
     flushSync(() => {
+      stopActiveCommand(ABORT_REASON_CLEAR_EXIT);
       clearHistory();
       setSelection(null);
       setInput("");
@@ -91,7 +104,7 @@ export function useTerminal() {
       setAiChatConversationId(crypto.randomUUID());
     });
     inputRef.current?.focus();
-  }, [abortChatRequest, clearChatQueue, clearHistory]);
+  }, [abortChatRequest, clearChatQueue, clearHistory, stopActiveCommand]);
 
   const cancelActiveRequest = useCallback(() => {
     abortChatRequest(ABORT_REASON_USER_CANCEL);
@@ -213,6 +226,7 @@ export function useTerminal() {
     const commandId = crypto.randomUUID();
 
     if (isSearchCommand) {
+      lastSearchController.current = controller;
       addToHistory({
         type: "searching",
         id: commandId,
@@ -223,31 +237,50 @@ export function useTerminal() {
       });
     }
 
+    let firstRowCount = 0;
+    const showResult = (result: CommandResult) => {
+      // Remove the temporary searching message if we added one
+      if (isSearchCommand) {
+        removeFromHistory(commandId);
+      }
+      if (result.selectionItems) {
+        setSelection(result.selectionItems);
+      }
+      for (const res of result.results) {
+        addToHistory(res);
+      }
+    };
+
     try {
       // Clear input immediately to provide instant feedback
       flushSync(() => {
         setInput("");
       });
 
-      const result = await handleCommand(commandInput, controller.signal, {
-        isSignedIn,
-        isConfigured,
-      });
-
-      // Remove the temporary searching message if we added one
-      if (isSearchCommand) {
-        removeFromHistory(commandId);
+      const result = await handleCommand(
+        commandInput,
+        controller.signal,
+        { isSignedIn, isConfigured },
+        (partial) => {
+          if (controller.signal.aborted) return;
+          firstRowCount = partial.selectionItems?.length ?? 0;
+          setMoreResults("finding");
+          showResult(partial);
+        },
+      );
+      // The reader may have picked a row or canceled as the last results arrived.
+      controller.signal.throwIfAborted();
+      if (firstRowCount > 0 && !result.selectionItems) {
+        // Only a failure ends without a list. The rows on screen are still good, so it is reported
+        // below them: a new history line would push them down.
+        setMoreResults("failed");
+        return;
       }
+      const isExtended = (result.selectionItems?.length ?? 0) > firstRowCount;
+      setMoreResults(firstRowCount === 0 ? undefined : isExtended ? "added" : "none");
+      showResult(result);
 
-      if (result.selectionItems) {
-        setSelection(result.selectionItems);
-      }
-
-      if (result.results && result.results.length > 0) {
-        for (const res of result.results) {
-          addToHistory(res);
-        }
-      } else if (!result.selectionItems) {
+      if (result.results.length === 0 && !result.selectionItems) {
         // If handleCommand returns no results and no selection, still add the input
         addToHistory({
           type: "text",
@@ -281,6 +314,9 @@ export function useTerminal() {
       // Handle abort specifically
       if (controller.signal.aborted) {
         const reason: unknown = controller.signal.reason;
+        if (reason === ABORT_REASON_ROUTE_CHANGE) {
+          setSelection(null);
+        }
         if (!isTerminalChatAbortReason(reason)) {
           addToHistory({
             type: "error",
@@ -316,21 +352,27 @@ export function useTerminal() {
         timestamp: Date.now(),
       });
     } finally {
-      // Clear the controller ref if this is the command that finished
+      // A command that was stopped or superseded no longer owns the prompt.
       if (activeCommandController.current === controller) {
         activeCommandController.current = null;
-      }
-      setIsSubmitting(false);
+        setIsSubmitting(false);
 
-      // Ensure focus is maintained after async operations complete
-      if (inputRef.current && document.activeElement !== inputRef.current) {
-        inputRef.current.focus();
+        // Ensure focus is maintained after async operations complete. After leaving the page it
+        // would open the keyboard on a phone.
+        if (
+          !controller.signal.aborted &&
+          inputRef.current &&
+          document.activeElement !== inputRef.current
+        ) {
+          inputRef.current.focus();
+        }
       }
     }
   };
 
   const handleSelection = useCallback(
     (item: SelectionEntry) => {
+      stopActiveCommand(ABORT_REASON_USER_CANCEL);
       setSelection(null);
       if (item.path) {
         router.push(item.path);
@@ -366,19 +408,30 @@ export function useTerminal() {
         }
       }
     },
-    [router],
+    [router, stopActiveCommand],
   );
 
   // Cancel search selection and clear terminal - EXACT same behavior as "clear" command
   const cancelSelection = useCallback(() => {
     flushSync(() => {
+      stopActiveCommand(ABORT_REASON_USER_CANCEL);
       setSelection(null);
       clearHistory();
       setInput("");
       setAiChatConversationId(crypto.randomUUID());
     });
     inputRef.current?.focus();
-  }, [clearHistory]);
+  }, [clearHistory, stopActiveCommand]);
+
+  // Leaving the page (a link, or the browser's Back button) ends a search that is still running:
+  // its results belong to the page left behind, and must not open a list on the next one.
+  const pathname = usePathname();
+  const searchedPathRef = useRef(pathname);
+  useEffect(() => {
+    if (searchedPathRef.current === pathname) return;
+    searchedPathRef.current = pathname;
+    lastSearchController.current?.abort(ABORT_REASON_ROUTE_CHANGE);
+  }, [pathname]);
 
   // Cleanup animation frame and abort controller on unmount
   useEffect(() => {
@@ -397,6 +450,7 @@ export function useTerminal() {
     setInput,
     history, // Return history from context
     selection,
+    moreResults,
     handleSubmit,
     handleSelection,
     cancelSelection,

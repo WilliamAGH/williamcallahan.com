@@ -52,6 +52,7 @@ export function Terminal() {
     setInput,
     // history is now managed by useTerminalHistory, remove from here if useTerminal doesn't need it internally
     selection,
+    moreResults,
     handleSubmit,
     handleSelection,
     cancelSelection,
@@ -162,6 +163,9 @@ export function Terminal() {
           className={cn(
             commonScrollClasses,
             isMaximized ? maximizedScrollClasses : normalScrollClasses,
+            // On a phone even a short first list nearly fills the box, so it takes the full height
+            // at once instead of nudging the page a second time.
+            selection && moreResults && !isMaximized && "min-h-[300px] sm:min-h-0",
           )}
           ref={scrollContainerRef}
           aria-label="Terminal content area"
@@ -187,6 +191,7 @@ export function Terminal() {
                 items={selection}
                 onSelectAction={handleSelection}
                 onExitAction={cancelSelection}
+                moreResults={moreResults}
                 scrollContainerRef={scrollContainerRef}
               />
             ) : activeApp === "ai-chat" ? (

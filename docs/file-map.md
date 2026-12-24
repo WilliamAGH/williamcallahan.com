@@ -261,6 +261,8 @@ File/Path Functionality Description
 - [x] `worker-edge-cache.mjs` `deployment` - Default-deny edge cache policy for Worker responses
 - [x] `worker-placement.mjs` `deployment` - Home-first Worker routing with a hedged local attempt
 - [x] `search/coalesce-search-request.server.ts` `search` - Joins identical in-flight searches on Node.js; a no-op on Workers
+- [x] `search/site-wide-search.ts` `search` - Runs and merges every search scope; reports early word matches while the query is embedded
+- [x] `utils/sse.ts` `search` - Server-Sent Events writing and reading shared by streamed search and AI chat
 - [x] `search.ts` `search` - Universal search utility
 - [x] **s3/**
   - [x] `client.ts` `s3-object-storage` - S3 client creation + SDK retry config

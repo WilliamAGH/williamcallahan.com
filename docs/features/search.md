@@ -10,6 +10,8 @@ The search functionality provides site-wide and section-specific search capabili
 
 > **Query embedding:** the query is embedded once per request in the API route (`buildQueryEmbedding`) and passed as `QueryEmbeddingContext.precomputed` to the searchers that accept one. Experience, education, and tags take no context, so a request scoped only to those skips the call entirely (`KEYWORD_ONLY_SCOPES` in `app/api/search/all/route.ts`); the scoped route embeds only for `analysis`. Those three run while the embedding request is in flight. If the single call fails, every domain runs keyword-only; searchers never embed the query themselves when a context is present.
 
+> **Word matches first:** the terminal's site-wide search asks `/api/search/all` for a stream. While the embedding request is in flight, the same searchers run once without a vector, and the best five rows go out in a `matches` event, titles that contain every searched word first. The full list follows in a `done` event and starts with exactly those rows, so nothing the reader is looking at moves. Five is a measured limit: over 24 queries it kept every one of the full list's top five within the first nine rows, while showing a page of 24 pushed them as low as 25th. Tag rows never appear early. When the embedding fails, the full list ranks by words alone. Requests without `Accept: text/event-stream` get one JSON response in plain ranked order. Section searches (`bookmarks postgres`) are not streamed.
+
 ## Forbidden Patterns
 
 ### Module-Scope Build Phase Checks
@@ -74,6 +76,8 @@ export async function GET() {
 - **`lib/search/searchers/thoughts-search.ts`**: PostgreSQL-backed hybrid thoughts search
 - **`lib/search/search-content.ts`**: MiniSearch scoring plus `scoreByRank()` (shared reciprocal-rank scale)
 - **`lib/search/search-factory.ts`**: Shared cached-search factory used by searchers
+- **`lib/search/site-wide-search.ts`**: `searchSite()` runs every scope, merges the sections into one ranked list, and reports early word matches
+- **`lib/utils/sse.ts`**: Server-Sent Events format shared by streamed search and AI chat
 
 - **`lib/blog/server-search.ts`**: Blog-specific search
   - `searchBlogPostsServerSide()`: Searches blog posts with caching
@@ -94,6 +98,7 @@ export async function GET() {
 - **`app/api/search/all/route.ts`**: Site-wide search
   - Aggregates results from all sections; `analysis` only when named in `scope`
   - Adds section prefixes to results
+  - Streams `matches`, then `done` (or `error`), to clients that accept `text/event-stream`. The response starts with its first rows, so the Cloudflare hedge can still replace a slow home server and an early failure is still an ordinary error response
   - Uses query validation
 - **`app/api/search/blog/route.ts`**: Legacy blog-specific search
   - Maintained for backward compatibility

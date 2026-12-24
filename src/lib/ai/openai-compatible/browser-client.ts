@@ -14,6 +14,8 @@ import {
   aiChatThinkingDoneSchema,
   aiTokenResponseSchema,
 } from "@/types/schemas/ai-openai-compatible-client";
+import { readSseMessages } from "@/lib/utils/sse";
+import type { SseMessage } from "@/types/lib";
 
 /** Token expiry safety margin (ms) */
 const TOKEN_EXPIRY_BUFFER_MS = 5_000;
@@ -26,30 +28,6 @@ let cachedToken: AiBrowserTokenCache | null = null;
 
 function tokenIsValid(token: AiBrowserTokenCache): boolean {
   return token.expiresAtMs - Date.now() > TOKEN_EXPIRY_BUFFER_MS;
-}
-
-function parseSseMessage(raw: string): { event: string; data: string } | null {
-  const lines = raw.split("\n");
-  let event = "message";
-  const dataLines: string[] = [];
-
-  for (const line of lines) {
-    if (line.startsWith("event:")) {
-      event = line.slice("event:".length).trim();
-      continue;
-    }
-    if (line.startsWith("data:")) {
-      dataLines.push(line.slice("data:".length).trimStart());
-    }
-  }
-
-  const sseData = dataLines.join("\n").trim();
-  if (!sseData) return null;
-  return { event, data: sseData };
-}
-
-function normalizeSseLineEndings(value: string): string {
-  return value.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
 }
 
 /**
@@ -89,18 +67,15 @@ async function readSseStream(args: {
   onStreamEvent?: AiChatClientOptions["onStreamEvent"];
 }): Promise<string> {
   const { response, signal, onQueueUpdate, onStreamEvent } = args;
-  const reader = response.body?.getReader();
-  if (!reader) {
+  if (!response.body) {
     throw new Error("AI chat stream is not readable");
   }
 
-  const decoder = new TextDecoder();
-  let buffer = "";
   let didReceiveMessageDone = false;
   let finalMessage: string | null = null;
   let streamedMessageFromDeltas = "";
 
-  const processMessage = (msg: { event: string; data: string }): string | undefined => {
+  const processMessage = (msg: SseMessage): string | undefined => {
     if (msg.event === "done") {
       if (msg.data.trim() === "[DONE]") {
         const fallbackMessage =
@@ -211,39 +186,9 @@ async function readSseStream(args: {
     return undefined;
   };
 
-  try {
-    while (true) {
-      if (signal?.aborted) {
-        throw new DOMException("Request aborted", "AbortError");
-      }
-
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer = normalizeSseLineEndings(buffer + decoder.decode(value, { stream: true }));
-
-      while (true) {
-        const idx = buffer.indexOf("\n\n");
-        if (idx === -1) break;
-        const chunk = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-
-        const msg = parseSseMessage(chunk);
-        if (!msg) continue;
-        const doneMessage = processMessage(msg);
-        if (doneMessage !== undefined) return doneMessage;
-      }
-    }
-
-    buffer = normalizeSseLineEndings(buffer + decoder.decode());
-    if (buffer.trim().length > 0) {
-      const trailingMessage = parseSseMessage(buffer);
-      if (trailingMessage) {
-        const doneMessage = processMessage(trailingMessage);
-        if (doneMessage !== undefined) return doneMessage;
-      }
-    }
-  } finally {
-    reader.releaseLock();
+  for await (const msg of readSseMessages(response.body, signal)) {
+    const doneMessage = processMessage(msg);
+    if (doneMessage !== undefined) return doneMessage;
   }
 
   if (finalMessage !== null) return finalMessage;

@@ -344,6 +344,140 @@ describe("Search API: GET /api/search/all", () => {
       vi.mocked(searchAiAnalysis).mockResolvedValue([]);
     });
 
+    describe("streamed searches", () => {
+      const row = (id: string, score: number) => ({
+        id,
+        type: "bookmark" as const,
+        title: id,
+        url: `/bookmarks/${id}`,
+        score,
+      });
+      const streamSearch = async (query: string) => {
+        const request = new MockNextRequest(`http://localhost:3000/api/search/all?q=${query}`);
+        request.headers.set("accept", "text/event-stream");
+        const response = await GET(request as any);
+        const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+        const nextEvent = async () => {
+          const { value } = await reader.read();
+          const [, event, data] = /^event: (.*)\ndata: (.*)\n\n$/.exec(value ?? "") ?? [];
+          if (!event || !data) return null;
+          const ids: string[] = JSON.parse(data).results.map((r: { id: string }) => r.id);
+          return { event, ids };
+        };
+        return { response, nextEvent };
+      };
+
+      it("sends word matches before the embedding arrives and keeps them in place afterwards", async () => {
+        const { searchBookmarks } = await import("@/lib/search/searchers/dynamic-searchers");
+        const { searchTags } = await import("@/lib/search/searchers/tag-search");
+        // Six rows match in their text and the lowest-ranked one in its title. With a vector,
+        // "meaning" becomes the best row.
+        const inTitle = { ...row("title", 1), title: "Stream processing" };
+        const inText = Array.from({ length: 6 }, (_, index) => row(`w${index + 1}`, 9 - index));
+        const byWords = [...inText, inTitle];
+        const byBoth = [row("meaning", 30), ...byWords];
+        vi.mocked(searchBookmarks).mockImplementation(async (_query, context) =>
+          context?.precomputed ? byBoth : byWords,
+        );
+        vi.mocked(searchTags).mockResolvedValueOnce([
+          { ...row("tag", 99), type: "tag", title: "[Bookmarks] > [Tags] > Tag" },
+        ]);
+        let finishEmbedding: (vector: number[]) => void = () => {};
+        queryEmbeddingMocks.buildQueryEmbedding.mockReturnValueOnce(
+          new Promise((resolve) => {
+            finishEmbedding = resolve;
+          }),
+        );
+
+        const { response, nextEvent } = await streamSearch("stream");
+        expect(response.headers.get("content-type")).toContain("text/event-stream");
+        const early = await nextEvent();
+        expect(early).toEqual({ event: "matches", ids: ["title", "w1", "w2", "w3", "w4"] });
+
+        finishEmbedding([0.1]);
+        const full = await nextEvent();
+        vi.mocked(searchBookmarks).mockResolvedValue([row("bm1", 0.7)]);
+
+        expect(full?.event).toBe("done");
+        expect(full?.ids.slice(0, 7)).toEqual(["title", "w1", "w2", "w3", "w4", "meaning", "w5"]);
+        expect(new Set(full?.ids).size).toBe(full?.ids.length);
+        expect(full?.ids.at(-1)).toBe("tag");
+        expect(await nextEvent()).toBeNull();
+      });
+
+      it("keeps every other row when a shown row is missing from the full pass", async () => {
+        const { searchBookmarks } = await import("@/lib/search/searchers/dynamic-searchers");
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const error = vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.mocked(searchBookmarks)
+          .mockResolvedValueOnce([row("shown", 9)])
+          .mockRejectedValueOnce(new Error("connection refused"));
+        queryEmbeddingMocks.buildQueryEmbedding.mockImplementationOnce(
+          () => new Promise((resolve) => setTimeout(() => resolve([0.1]), 20)),
+        );
+
+        const { nextEvent } = await streamSearch("partial-failure");
+        const early = await nextEvent();
+        const full = await nextEvent();
+        const errors = error.mock.calls.flat().join(" ");
+        warn.mockRestore();
+        error.mockRestore();
+
+        expect(early?.ids).toContain("shown");
+        expect(full?.ids.slice(0, early?.ids.length)).toEqual(early?.ids);
+        expect(full?.ids).toEqual(
+          expect.arrayContaining(["1", "2", "book1", "inv1", "exp1", "edu1", "proj1"]),
+        );
+        expect(errors).toContain("bookmarks search failed; its results are missing");
+      });
+
+      it("keeps every focused row when early rows are missing from the full list", async () => {
+        const { searchBookmarks } = await import("@/lib/search/searchers/dynamic-searchers");
+        const { searchBlogPostsServerSide } = await import("@/lib/blog/server-search");
+        const bookmarks = Array.from({ length: 50 }, (_, index) => row(`bm-${index}`, 1 - index));
+        const posts = (prefix: string, count: number) =>
+          Array.from({ length: count }, (_, index) => ({
+            ...row(`${prefix}-${index}`, 90 - index),
+            type: "blog-post" as const,
+          }));
+        vi.mocked(searchBookmarks).mockResolvedValueOnce([]).mockResolvedValueOnce(bookmarks);
+        vi.mocked(searchBlogPostsServerSide)
+          .mockResolvedValueOnce(posts("early", 5))
+          .mockResolvedValueOnce(posts("full", 24));
+        queryEmbeddingMocks.buildQueryEmbedding.mockImplementationOnce(
+          () => new Promise((resolve) => setTimeout(() => resolve([0.1]), 20)),
+        );
+
+        const { nextEvent } = await streamSearch("focused&focus=bookmarks");
+        const early = await nextEvent();
+        const full = await nextEvent();
+
+        expect(early?.ids).toEqual(posts("early", 5).map(({ id }) => id));
+        expect(full?.ids.slice(0, 5)).toEqual(early?.ids);
+        expect(full?.ids).toEqual(expect.arrayContaining(bookmarks.map(({ id }) => id)));
+      });
+
+      it("still lists word matches when the embedding provider fails", async () => {
+        queryEmbeddingMocks.buildQueryEmbedding.mockResolvedValueOnce(undefined);
+
+        const { nextEvent } = await streamSearch("fallback");
+        let last = await nextEvent();
+        if (last?.event === "matches") last = await nextEvent();
+
+        expect(last?.event).toBe("done");
+        expect(last?.ids).toEqual(expect.arrayContaining(["1", "2", "bm1", "book1"]));
+      });
+
+      it("rejects an invalid streamed query with an ordinary error response", async () => {
+        const request = new MockNextRequest("http://localhost:3000/api/search/all?q=");
+        request.headers.set("accept", "text/event-stream");
+        const response = await GET(request as any);
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toHaveProperty("error");
+      });
+    });
+
     it("keeps the focused domain's full budget alongside the other domains", async () => {
       const { searchBookmarks } = await import("@/lib/search/searchers/dynamic-searchers");
       const { searchBlogPostsServerSide } = await import("@/lib/blog/server-search");
