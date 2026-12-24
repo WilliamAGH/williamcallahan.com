@@ -38,6 +38,7 @@ console.log(
 // - Books: Daily at 6 AM PT (regenerates consolidated books dataset from ABS)
 // - GitHub Activity: Daily at midnight PT (refreshes GitHub contribution data)
 // - Logos: Weekly on Sunday at 1 AM PT (refreshes company logos)
+// - Feature Check: Every 30 minutes (asks the live site one search and one chat question)
 //
 // How it works:
 // 1. The scheduler starts via 'node --import tsx scheduler/scheduler.ts' (from entrypoint.sh)
@@ -56,14 +57,6 @@ console.log(
 //   - S3_LOGOS_CRON (default: weekly on Sunday at 1 AM)
 // - All times are in Pacific Time (America/Los_Angeles)
 //
-// Production Refresh Frequencies:
-// - Bookmarks: 12 times/day (every 2 hours) - optimal for content freshness
-// - Bookmark Tags: 6 times/day (every 4 hours) - keeps canonical tag aliases fresh
-// - Bookmark Tags Retrofit: 1 time/day - captures bookmarks missing tag alias review
-// - Books: 1 time/day (6 AM PT) - books change infrequently
-// - GitHub Activity: 1 time/day (midnight) - sufficient for contribution data
-// - Logos: 1 time/week (Sunday 1 AM) - logos rarely change, reduces API load
-//
 // Note: This process must stay running for scheduled updates to occur.
 
 // Import required modules
@@ -74,6 +67,7 @@ import { DATA_UPDATER_FLAGS } from "@/lib/constants/cli-flags";
 import type { DataUpdaterFlag } from "@/types/lib";
 import { withSchedulerAdvisoryLock } from "./lib/advisory-lock";
 import { resolveBootstrapUpdatePlan } from "./lib/bootstrap-staleness";
+import { runFeatureChecks } from "./lib/feature-check";
 
 // Verify modules loaded
 console.log("[Scheduler] All required modules loaded successfully");
@@ -145,6 +139,7 @@ const booksCron = process.env.S3_BOOKS_CRON || "0 6 * * *"; // daily at 6 AM PT 
 const githubCron = process.env.S3_GITHUB_CRON || "0 0 * * *"; // daily at midnight (1x/day)
 const logosCron = process.env.S3_LOGOS_CRON || "0 1 * * 0"; // weekly Sunday at 1 AM (1x/week)
 const searchIndexesCron = process.env.S3_SEARCH_INDEXES_CRON || "30 6 * * *"; // daily at 6:30 AM PT, after books
+const FEATURE_CHECK_CRON = "*/30 * * * *"; // the Grafana alert expects a pass within 75 minutes
 const BOOTSTRAP_FLAG = "--bootstrap";
 const BOOTSTRAP_JOB = "Bootstrap";
 // A bootstrap child that outlives this is hung: it is stopped so cron resumes.
@@ -465,6 +460,8 @@ scheduleCronJob("GitHub", githubCron, DATA_UPDATER_FLAGS.GITHUB, CACHE_REVALIDAT
 scheduleCronJob("Logos", logosCron, DATA_UPDATER_FLAGS.LOGOS);
 
 scheduleCronJob("SearchIndexes", searchIndexesCron, DATA_UPDATER_FLAGS.SEARCH_INDEXES);
+
+cron.schedule(FEATURE_CHECK_CRON, runFeatureChecks);
 
 // The scheduler process remains alive indefinitely, waiting for cron events.
 // DO NOT EXIT this process - it must stay running for scheduled updates to occur.
