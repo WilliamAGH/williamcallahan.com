@@ -1,8 +1,4 @@
 import { buildChatPipeline } from "@/app/api/ai/chat/[feature]/upstream-pipeline";
-import {
-  UpstreamRequestQueue,
-  type getUpstreamRequestQueue,
-} from "@/lib/ai/openai-compatible/upstream-request-queue";
 import type {
   callOpenAiCompatibleChatCompletions,
   callOpenAiCompatibleResponses,
@@ -10,7 +6,6 @@ import type {
   streamOpenAiCompatibleResponses,
 } from "@/lib/ai/openai-compatible/openai-compatible-client";
 import type {
-  buildUpstreamQueueKey,
   resolveOpenAiCompatibleFeatureConfig,
   resolvePreferredUpstreamModel,
 } from "@/lib/ai/openai-compatible/feature-config";
@@ -44,9 +39,6 @@ export const mockCallOpenAiCompatibleResponses = vi
 export const mockStreamOpenAiCompatibleChatCompletions =
   vi.fn<typeof streamOpenAiCompatibleChatCompletions>();
 export const mockStreamOpenAiCompatibleResponses = vi.fn<typeof streamOpenAiCompatibleResponses>();
-export const mockGetUpstreamRequestQueue = vi
-  .fn<typeof getUpstreamRequestQueue>()
-  .mockImplementation((args) => new UpstreamRequestQueue(args));
 
 vi.mock("@/lib/ai/openai-compatible/openai-compatible-client", () => ({
   assertOpenAiCompatibleResponsesSucceeded: (response: {
@@ -77,28 +69,16 @@ vi.mock("@/lib/ai/openai-compatible/openai-compatible-client", () => ({
     mockStreamOpenAiCompatibleResponses(...args),
 }));
 
-vi.mock("@/lib/ai/openai-compatible/upstream-request-queue", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/ai/openai-compatible/upstream-request-queue")>()),
-  getUpstreamRequestQueue: (...args: Parameters<typeof getUpstreamRequestQueue>) =>
-    mockGetUpstreamRequestQueue(...args),
-}));
-
 vi.mock("@/lib/ai/openai-compatible/feature-config", () => ({
   resolveOpenAiCompatibleFeatureConfig: vi
     .fn<typeof resolveOpenAiCompatibleFeatureConfig>()
     .mockReturnValue({
       baseUrl: "https://example.com",
       model: "qwen/qwen3-32b",
-      maxParallel: 1,
     }),
   resolvePreferredUpstreamModel: vi.fn<typeof resolvePreferredUpstreamModel>().mockReturnValue({
     primaryModel: "qwen/qwen3-32b",
     fallbackModel: undefined,
-  }),
-  buildUpstreamQueueKey: vi.fn<typeof buildUpstreamQueueKey>(({ baseUrl, model, apiMode }) => {
-    const route = apiMode === "responses" ? "responses" : "chat/completions";
-    const primaryModel = model.split(",")[0]?.trim() ?? model;
-    return `${baseUrl}/v1/${route}::${primaryModel}`;
   }),
 }));
 
@@ -170,7 +150,6 @@ export function createValidatedContext(args?: PipelineOptions): ValidatedRequest
     userAgent: "vitest",
     parsedBody: {
       conversationId,
-      priority: 10,
       ...(args?.temperature !== undefined ? { temperature: args.temperature } : {}),
       ...(args?.apiMode ? { apiMode: args.apiMode } : {}),
       ...(args?.reasoningEffort !== undefined ? { reasoning_effort: args.reasoningEffort } : {}),
@@ -233,7 +212,6 @@ export function resetPipelineMocks(): void {
   mockCallOpenAiCompatibleResponses.mockReset();
   mockStreamOpenAiCompatibleChatCompletions.mockReset();
   mockStreamOpenAiCompatibleResponses.mockReset();
-  mockGetUpstreamRequestQueue.mockClear();
 
   mockCallOpenAiCompatibleChatCompletions.mockResolvedValue({
     choices: [{ message: { role: "assistant", content: "ok" } }],

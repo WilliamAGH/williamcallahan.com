@@ -28,8 +28,6 @@ export const aiChatMessageRoleSchema = z.enum(["system", "user", "assistant"]);
 export const aiChatMetricsSchema = z.object({
   /** Total request duration in milliseconds */
   durationMs: z.number().int().nonnegative(),
-  /** Time spent waiting in the request queue */
-  queueWaitMs: z.number().int().nonnegative(),
   /** Number of messages in the request (input context) */
   inputMessageCount: z.number().int().nonnegative(),
   /** Approximate character count of input */
@@ -40,8 +38,6 @@ export const aiChatMetricsSchema = z.object({
   model: z.string(),
   /** HTTP status code of response */
   statusCode: z.number().int(),
-  /** Request priority (-100 to 100) */
-  priority: z.number().int(),
 });
 
 export type AiChatMetrics = z.infer<typeof aiChatMetricsSchema>;
@@ -132,10 +128,8 @@ export type AiChatMessageLogInput = z.infer<typeof aiChatMessageLogInputSchema>;
  */
 export const logChatMessageMetricsSchema = z.object({
   durationMs: z.number().int().nonnegative(),
-  queueWaitMs: z.number().int().nonnegative(),
   model: z.string(),
   statusCode: z.number().int(),
-  priority: z.number().int(),
 });
 
 /**

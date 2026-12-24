@@ -263,7 +263,7 @@ export async function buildRagContextForChat(
 }
 
 /** Build shared log payload fields common to both success and failure logging */
-function buildBaseLogPayload(ctx: ChatLogContext, durationMs: number, queueWaitMs: number) {
+function buildBaseLogPayload(ctx: ChatLogContext, durationMs: number) {
   return {
     messageId: ctx.messageId,
     feature: ctx.feature,
@@ -275,9 +275,7 @@ function buildBaseLogPayload(ctx: ChatLogContext, durationMs: number, queueWaitM
     messages: ctx.messages,
     metrics: {
       durationMs,
-      queueWaitMs,
       model: ctx.model,
-      priority: ctx.priority,
     },
   };
 }
@@ -287,9 +285,8 @@ export function logSuccessfulChat(
   ctx: ChatLogContext,
   assistantMessage: string,
   durationMs: number,
-  queueWaitMs: number,
 ): void {
-  const base = buildBaseLogPayload(ctx, durationMs, queueWaitMs);
+  const base = buildBaseLogPayload(ctx, durationMs);
   logChatMessage({
     ...base,
     assistantMessage,
@@ -303,7 +300,6 @@ export function logFailedChat(params: {
   ctx: ChatLogContext;
   errorMessage: string;
   durationMs: number;
-  queueWaitMs: number;
   statusCode?: number;
   upstreamStatus?: number;
   upstreamErrorCode?: string;
@@ -312,12 +308,11 @@ export function logFailedChat(params: {
     ctx,
     errorMessage,
     durationMs,
-    queueWaitMs,
     statusCode = 502,
     upstreamStatus,
     upstreamErrorCode,
   } = params;
-  const base = buildBaseLogPayload(ctx, durationMs, queueWaitMs);
+  const base = buildBaseLogPayload(ctx, durationMs);
   logChatMessage({
     ...base,
     metrics: { ...base.metrics, statusCode },

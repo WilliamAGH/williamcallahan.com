@@ -134,7 +134,6 @@ export interface UseAiAnalysisArgs<TEntity, TAnalysis> {
 
 export interface UseAiAnalysisResult<TAnalysis> {
   state: AnalysisState<TAnalysis>;
-  queueMessage: string | null;
   loadingMessage: string;
   streamingText: string;
   startedFromCache: boolean;

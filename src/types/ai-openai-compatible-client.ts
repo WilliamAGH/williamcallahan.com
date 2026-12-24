@@ -1,7 +1,4 @@
-import type {
-  AiChatModelStreamUpdate,
-  AiChatQueueUpdate,
-} from "@/types/schemas/ai-openai-compatible-client";
+import type { AiChatModelStreamUpdate } from "@/types/schemas/ai-openai-compatible-client";
 import type {
   AiUpstreamApiMode,
   OpenAiCompatibleResponseFormat,
@@ -18,11 +15,6 @@ export interface AiChatRequest {
   response_format?: OpenAiCompatibleResponseFormat;
   apiMode?: AiUpstreamApiMode;
   conversationId?: string;
-  /**
-   * Higher numbers run sooner when multiple requests are queued for the same upstream model.
-   * Range is enforced server-side (currently -100..100).
-   */
-  priority?: number;
   /** Entity whose analysis this request generates; the server persists the validated result. */
   analysisEntityId?: string;
 }
@@ -30,7 +22,6 @@ export interface AiChatRequest {
 export interface AiChatClientOptions {
   signal?: AbortSignal;
   forceNewToken?: boolean;
-  onQueueUpdate?: (update: AiChatQueueUpdate) => void;
   onStreamEvent?: (update: AiChatModelStreamUpdate) => void;
 }
 

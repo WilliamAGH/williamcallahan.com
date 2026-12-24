@@ -1,12 +1,10 @@
 "use client";
 
 import { useState, useCallback, useEffect, useEffectEvent, useRef } from "react";
-import { aiQueueStatsSchema } from "@/types/schemas/ai-openai-compatible-client";
 import { aiChat } from "@/lib/ai/openai-compatible/browser-client";
 import { parseLlmJson } from "@/lib/ai/analysis-client-utils";
 import type { AnalysisState, UseAiAnalysisArgs, UseAiAnalysisResult } from "@/types/ai-analysis";
 
-const AUTO_TRIGGER_QUEUE_THRESHOLD = 5;
 const JSON_SCHEMA_REPAIR_SYSTEM_PROMPT =
   "You repair JSON so it strictly matches the requested schema. Return only valid JSON with no extra text.";
 
@@ -39,7 +37,6 @@ export function useAiAnalysis<TEntity, TAnalysis>(
   const [loadingMessage, setLoadingMessage] = useState<string>(
     loadingMessages[0] ?? "Analyzing...",
   );
-  const [queueMessage, setQueueMessage] = useState<string | null>(null);
   const [streamingText, setStreamingText] = useState("");
   const hasTriggered = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -57,7 +54,6 @@ export function useAiAnalysis<TEntity, TAnalysis>(
   const generateAnalysis = useCallback(
     async (signal?: AbortSignal) => {
       setState({ status: "loading", analysis: null, error: null });
-      setQueueMessage(null);
       setStreamingText("");
 
       try {
@@ -71,21 +67,11 @@ export function useAiAnalysis<TEntity, TAnalysis>(
           {
             system: systemPrompt,
             userText: userPrompt,
-            priority: 0,
             response_format: responseFormat,
             analysisEntityId: entityId,
           },
           {
             signal,
-            onQueueUpdate: (update) => {
-              if (update.event === "queued" || update.event === "queue") {
-                setQueueMessage(update.position ? `Queued (position ${update.position})` : null);
-                return;
-              }
-              if (update.event === "started") {
-                setQueueMessage(null);
-              }
-            },
             onStreamEvent: (event) => {
               if (event.event === "message_start") {
                 streamedText = "";
@@ -104,8 +90,6 @@ export function useAiAnalysis<TEntity, TAnalysis>(
             },
           },
         );
-
-        setQueueMessage(null);
 
         const parseAnalysis = (
           rawText: string,
@@ -134,7 +118,6 @@ export function useAiAnalysis<TEntity, TAnalysis>(
             {
               system: JSON_SCHEMA_REPAIR_SYSTEM_PROMPT,
               userText: `Repair this JSON so it matches the required schema exactly:\n${repairPayload}`,
-              priority: 5,
               response_format: responseFormat,
             },
             { signal },
@@ -201,26 +184,8 @@ export function useAiAnalysis<TEntity, TAnalysis>(
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    async function checkQueueAndTrigger() {
-      try {
-        const response = await fetch(`/api/ai/queue/${featureName}`, { signal: controller.signal });
-        if (response.ok) {
-          const queueStatsResponse: unknown = await response.json();
-          const parseResult = aiQueueStatsSchema.safeParse(queueStatsResponse);
-          if (parseResult.success && parseResult.data.pending > AUTO_TRIGGER_QUEUE_THRESHOLD) {
-            hasTriggered.current = false;
-            return;
-          }
-        }
-        triggerAutoAnalysis(entityId, controller.signal);
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        triggerAutoAnalysis(entityId, controller.signal);
-      }
-    }
-
-    void checkQueueAndTrigger();
-  }, [autoTrigger, entityId, featureName]);
+    triggerAutoAnalysis(entityId, controller.signal);
+  }, [autoTrigger, entityId]);
 
   useEffect(() => {
     return () => {
@@ -243,7 +208,6 @@ export function useAiAnalysis<TEntity, TAnalysis>(
 
   return {
     state,
-    queueMessage,
     loadingMessage,
     streamingText,
     startedFromCache,

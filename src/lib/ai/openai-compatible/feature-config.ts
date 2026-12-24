@@ -1,13 +1,6 @@
-import {
-  baseUrlSchema,
-  modelSchema,
-  maxParallelSchema,
-} from "@/types/schemas/ai-openai-compatible";
+import { baseUrlSchema, modelSchema } from "@/types/schemas/ai-openai-compatible";
 import type { OpenAiCompatibleFeatureConfig } from "@/types/ai-openai-compatible";
-import type {
-  AiUpstreamApiMode,
-  EndpointCompatibleEmbeddingConfig,
-} from "@/types/schemas/ai-openai-compatible";
+import type { EndpointCompatibleEmbeddingConfig } from "@/types/schemas/ai-openai-compatible";
 import { requireEmbeddingSpaceIdForProviderModelId } from "@/lib/ai/embeddings/embedding-space-registry";
 
 /**
@@ -15,7 +8,6 @@ import { requireEmbeddingSpaceIdForProviderModelId } from "@/lib/ai/embeddings/e
  * an alias served by a single pool takes every feature down whenever that pool is off.
  */
 const DEFAULT_MODEL = "muse-glimmer-1.5";
-const DEFAULT_MAX_PARALLEL = 1;
 const DEFAULT_EMBEDDING_MODEL = "text-embedding-qwen3-embedding-4b";
 
 function normalizeFeatureEnvKey(feature: string): string {
@@ -40,11 +32,9 @@ export function resolveOpenAiCompatibleFeatureConfig(
   const featureBaseUrl = readOptionalTrimmedEnv(`AI_${normalized}_OPENAI_BASE_URL`);
   const featureModel = readOptionalTrimmedEnv(`AI_${normalized}_LLM_MODEL`);
   const featureApiKey = readOptionalTrimmedEnv(`AI_${normalized}_OPENAI_API_KEY`);
-  const featureMaxParallel = readOptionalTrimmedEnv(`AI_${normalized}_MAX_PARALLEL`);
 
   const defaultBaseUrl = readOptionalTrimmedEnv("AI_DEFAULT_OPENAI_BASE_URL");
   const defaultApiKey = readOptionalTrimmedEnv("AI_DEFAULT_OPENAI_API_KEY");
-  const defaultMaxParallel = readOptionalTrimmedEnv("AI_DEFAULT_MAX_PARALLEL");
 
   const configuredBaseUrl = featureBaseUrl ?? defaultBaseUrl;
   if (!configuredBaseUrl) {
@@ -55,11 +45,8 @@ export function resolveOpenAiCompatibleFeatureConfig(
   const baseUrl = baseUrlSchema.parse(configuredBaseUrl);
   const model = modelSchema.parse(featureModel ?? DEFAULT_MODEL);
   const apiKey = featureApiKey ?? defaultApiKey;
-  const maxParallel = maxParallelSchema.parse(
-    Number(featureMaxParallel ?? defaultMaxParallel ?? DEFAULT_MAX_PARALLEL),
-  );
 
-  return apiKey ? { baseUrl, model, apiKey, maxParallel } : { baseUrl, model, maxParallel };
+  return apiKey ? { baseUrl, model, apiKey } : { baseUrl, model };
 }
 
 export function buildOpenAiApiBaseUrl(baseUrl: string): string {
@@ -98,19 +85,6 @@ export function resolvePreferredUpstreamModel(model: string): {
   const primaryModel = modelCandidates[0] ?? model;
   const fallbackModel = modelCandidates[1];
   return { primaryModel, fallbackModel };
-}
-
-export function buildUpstreamQueueKey(args: {
-  baseUrl: string;
-  model: string;
-  apiMode: AiUpstreamApiMode;
-}): string {
-  const upstreamUrl =
-    args.apiMode === "responses"
-      ? buildResponsesUrl(args.baseUrl)
-      : buildChatCompletionsUrl(args.baseUrl);
-  const { primaryModel } = resolvePreferredUpstreamModel(args.model);
-  return `${upstreamUrl}::${primaryModel}`;
 }
 
 export function resolveDefaultEndpointCompatibleEmbeddingConfig(): EndpointCompatibleEmbeddingConfig | null {

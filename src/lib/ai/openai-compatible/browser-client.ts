@@ -7,7 +7,6 @@ import {
   aiChatModelStreamDeltaSchema,
   aiChatModelStreamDoneSchema,
   aiChatModelStreamStartSchema,
-  aiChatQueuePositionSchema,
   aiChatResponseSchema,
   aiChatStreamErrorSchema,
   aiChatThinkingDeltaSchema,
@@ -63,10 +62,9 @@ async function assertSseContentType(response: Response): Promise<void> {
 async function readSseStream(args: {
   response: Response;
   signal?: AbortSignal;
-  onQueueUpdate?: AiChatClientOptions["onQueueUpdate"];
   onStreamEvent?: AiChatClientOptions["onStreamEvent"];
 }): Promise<string> {
-  const { response, signal, onQueueUpdate, onStreamEvent } = args;
+  const { response, signal, onStreamEvent } = args;
   if (!response.body) {
     throw new Error("AI chat stream is not readable");
   }
@@ -113,32 +111,6 @@ async function readSseStream(args: {
         (streamError as Error & { kind: string }).kind = errorObj.kind;
       }
       throw streamError;
-    }
-
-    if (msg.event === "queued" || msg.event === "queue") {
-      const parsed = safeParseJson(msg.data, msg.event);
-      const position = aiChatQueuePositionSchema.parse(parsed);
-      onQueueUpdate?.({
-        event: msg.event,
-        position: position.position ?? null,
-        running: position.running,
-        pending: position.pending,
-        maxParallel: position.maxParallel,
-      });
-      return undefined;
-    }
-
-    if (msg.event === "started") {
-      const parsed = safeParseJson(msg.data, "started");
-      const started = aiChatQueuePositionSchema.parse(parsed);
-      onQueueUpdate?.({
-        event: "started",
-        running: started.running,
-        pending: started.pending,
-        maxParallel: started.maxParallel,
-        queueWaitMs: Math.trunc(started.queueWaitMs ?? 0),
-      });
-      return undefined;
     }
 
     if (msg.event === "message_start") {
@@ -263,7 +235,6 @@ export async function aiChat(
     return readSseStream({
       response: retry,
       signal: options.signal,
-      onQueueUpdate: options.onQueueUpdate,
       onStreamEvent: options.onStreamEvent,
     });
   }
@@ -277,7 +248,6 @@ export async function aiChat(
   return readSseStream({
     response,
     signal: options.signal,
-    onQueueUpdate: options.onQueueUpdate,
     onStreamEvent: options.onStreamEvent,
   });
 }

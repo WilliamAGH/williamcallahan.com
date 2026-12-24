@@ -104,25 +104,9 @@ export function useAiChatQueue({
       let streamedAssistantText = "";
       const assistantText = await aiChat(
         feature,
-        { messages, conversationId: conversationIdRef.current, priority: 10 },
+        { messages, conversationId: conversationIdRef.current },
         {
           signal,
-          onQueueUpdate: (update) => {
-            if (update.event === "queued" || update.event === "queue") {
-              if (update.position) {
-                setAiQueueMessage(
-                  `Queued (position ${update.position}, ${update.running}/${update.maxParallel} running)`,
-                );
-              } else {
-                setAiQueueMessage(null);
-              }
-              return;
-            }
-
-            if (update.event === "started") {
-              setAiQueueMessage(null);
-            }
-          },
           onStreamEvent: (update) => {
             if (update.event === "message_start") {
               setAiQueueMessage("Assistant is responding...");

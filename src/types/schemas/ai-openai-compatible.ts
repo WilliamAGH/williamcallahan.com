@@ -383,4 +383,3 @@ export type OpenAiCompatibleResponsesResponse = z.infer<
 
 export const baseUrlSchema = z.url();
 export const modelSchema = z.string().min(1);
-export const maxParallelSchema = z.number().int().min(1).max(20);

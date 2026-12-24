@@ -1,7 +1,6 @@
 import {
   buildOpenAiApiBaseUrl,
   buildChatCompletionsUrl,
-  buildUpstreamQueueKey,
   buildResponsesUrl,
   resolvePreferredUpstreamModel,
   resolveOpenAiCompatibleFeatureConfig,
@@ -63,23 +62,6 @@ describe("OpenAI-Compatible AI configuration and browser client", () => {
         primaryModel: "model-primary",
         fallbackModel: undefined,
       });
-    });
-
-    it("builds mode-specific queue keys using the primary model", () => {
-      expect(
-        buildUpstreamQueueKey({
-          baseUrl: "https://example.com",
-          model: "model-primary,model-fallback",
-          apiMode: "chat_completions",
-        }),
-      ).toBe("https://example.com/v1/chat/completions::model-primary");
-      expect(
-        buildUpstreamQueueKey({
-          baseUrl: "https://example.com",
-          model: "model-primary,model-fallback",
-          apiMode: "responses",
-        }),
-      ).toBe("https://example.com/v1/responses::model-primary");
     });
 
     it("builds chat completions URL when baseUrl already ends with /v1", () => {

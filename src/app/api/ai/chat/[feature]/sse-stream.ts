@@ -32,8 +32,6 @@ function isStreamClosedError(error: unknown, signal: AbortSignal): boolean {
 export function createSseStreamResponse(config: SseStreamConfig): SseStreamResult {
   const {
     request,
-    queue,
-    priority,
     startTime,
     logContext,
     ragContextStatus,
@@ -96,93 +94,44 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
         }
       };
 
-      // A disconnect always drops a request still waiting in the queue. Once the
-      // upstream has started, an analysis keeps running (holding its queue slot)
-      // so its validated result is persisted; other features stop with the client.
-      let upstreamStarted = false;
       const abortUpstreamOnDisconnect = () => {
-        if (finishAfterDisconnect && upstreamStarted) return;
-        upstreamAbort.abort();
+        if (!finishAfterDisconnect) upstreamAbort.abort();
       };
-      if (request.signal.aborted) abortUpstreamOnDisconnect();
 
-      const enqueuedAtMs = Date.now();
-      const task = queue.enqueue({
-        priority,
-        signal: upstreamAbort.signal,
-        run: () => {
-          upstreamStarted = true;
-          return runUpstream((event) => {
+      // Sends the first byte now, so nothing in between waits for the model to start.
+      controller.enqueue(encoder.encode(": open\n\n"));
+
+      // Each request runs its own upstream call. Never hand it to work shared between requests:
+      // on Cloudflare Workers a call started by another request hangs once that request ends.
+      const result = request.signal.aborted
+        ? Promise.reject<string>(new DOMException("Request aborted", "AbortError"))
+        : runUpstream((event) => {
             if (!safeSend(event.event, event.data) && !finishAfterDisconnect) {
               throw new DOMException("Client disconnected", "AbortError");
             }
           });
-        },
-      });
 
-      completion = task.result.then(
-        (assistantMessage) => assistantMessage,
-        () => null,
-      );
-
-      const initialPosition = queue.getPosition(task.id);
-      safeSend("queued", initialPosition);
-
-      let unsubscribeQueue = initialPosition.inQueue
-        ? queue.subscribePosition(task.id, (position) => {
-            if (!position.inQueue) return;
-            safeSend("queue", position);
-          })
-        : undefined;
-
-      const stopQueueUpdates = () => {
-        unsubscribeQueue?.();
-        unsubscribeQueue = undefined;
-      };
+      completion = result.catch(() => null);
 
       onStreamCancel = () => {
         controllerClosed = true;
-        stopQueueUpdates();
         abortUpstreamOnDisconnect();
       };
 
       request.signal.addEventListener(
         "abort",
         () => {
-          stopQueueUpdates();
           safeClose();
           abortUpstreamOnDisconnect();
         },
         { once: true },
       );
 
-      let sseStartedAtMs: number | undefined;
-
-      void task.started
-        .then(() => {
-          sseStartedAtMs = Date.now();
-          stopQueueUpdates();
-          safeSend("started", {
-            ...queue.snapshot,
-            queueWaitMs: sseStartedAtMs - enqueuedAtMs,
-          });
-          return undefined;
-        })
-        .catch((startError: unknown) => {
-          stopQueueUpdates();
-          if (isAbortError(startError)) {
-            console.debug("[SSE] Task start aborted by client");
-          } else {
-            console.warn("[SSE] Task start failed:", startError);
-          }
-        });
-
-      void task.result
+      void result
         .then((assistantMessage) => {
           const durationMs = Date.now() - startTime;
-          const queueWaitMs = sseStartedAtMs ? sseStartedAtMs - enqueuedAtMs : 0;
 
-          logSuccessfulChat(logContext, assistantMessage, durationMs, queueWaitMs);
+          logSuccessfulChat(logContext, assistantMessage, durationMs);
 
           if (
             !safeSend("done", {
@@ -197,13 +146,11 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
         })
         .catch((error: unknown) => {
           const durationMs = Date.now() - startTime;
-          const queueWaitMs = sseStartedAtMs ? sseStartedAtMs - enqueuedAtMs : 0;
           if (isAbortError(error)) {
             logFailedChat({
               ctx: logContext,
               errorMessage: "Request aborted",
               durationMs,
-              queueWaitMs,
               statusCode: 499,
             });
             safeClose();
@@ -217,7 +164,6 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
             ctx: logContext,
             errorMessage: rawUpstream.message,
             durationMs,
-            queueWaitMs,
             statusCode: responseError.status,
             upstreamStatus: rawUpstream.status,
             upstreamErrorCode: rawUpstream.code,
@@ -239,9 +185,6 @@ export function createSseStreamResponse(config: SseStreamConfig): SseStreamResul
             console.debug("[SSE] Failure event delivery stopped after stream close");
           }
           safeClose();
-        })
-        .finally(() => {
-          stopQueueUpdates();
         });
     },
     cancel() {

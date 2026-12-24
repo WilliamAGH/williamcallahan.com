@@ -1,7 +1,7 @@
 /**
  * Chat Pipeline Builder
  *
- * Assembles validated request context, queue metadata, and an upstream
+ * Assembles validated request context and an upstream
  * execution closure for the AI chat route.
  *
  * @module api/ai/chat/upstream-pipeline
@@ -10,11 +10,9 @@
 import "server-only";
 
 import {
-  buildUpstreamQueueKey,
   resolveOpenAiCompatibleFeatureConfig,
   resolvePreferredUpstreamModel,
 } from "@/lib/ai/openai-compatible/feature-config";
-import { getUpstreamRequestQueue } from "@/lib/ai/openai-compatible/upstream-request-queue";
 import { buildChatMessages } from "@/lib/ai/openai-compatible/chat-messages";
 import type {
   ChatLogContext,
@@ -52,7 +50,6 @@ function buildLogContext(args: {
   messages: ReturnType<typeof buildChatMessages>;
   primaryModel: string;
   apiMode: AiUpstreamApiMode;
-  priority: number;
   modelParams: ReturnType<typeof resolveModelParams>;
 }): ChatLogContext {
   return {
@@ -71,7 +68,6 @@ function buildLogContext(args: {
       .map((message) => ({ role: message.role, content: message.content })),
     model: args.primaryModel,
     apiMode: args.apiMode,
-    priority: args.priority,
     temperature: args.modelParams.temperature,
     reasoningEffort: args.modelParams.reasoningEffort,
   };
@@ -100,19 +96,6 @@ export function buildChatPipeline(params: {
   const { primaryModel, fallbackModel } = resolvePreferredUpstreamModel(config.model);
   const apiMode: AiUpstreamApiMode =
     ctx.parsedBody.apiMode === "responses" ? "responses" : "chat_completions";
-  const upstreamKey = buildUpstreamQueueKey({
-    baseUrl: config.baseUrl,
-    model: config.model,
-    apiMode,
-  });
-  const queue = getUpstreamRequestQueue({ key: upstreamKey, maxParallel: config.maxParallel });
-  let priority = ctx.parsedBody.priority;
-  if (priority === undefined || priority === null) {
-    console.warn("[upstream-pipeline] Missing priority in parsed body; defaulting to 0", {
-      feature,
-    });
-    priority = 0;
-  }
   const modelParams = resolveModelParams(feature, ctx.parsedBody);
   const latestUserMessage = resolveLatestUserMessage(ctx.parsedBody);
   const hasToolSupport = resolveToolConfig(feature).enabled;
@@ -143,9 +126,8 @@ export function buildChatPipeline(params: {
     messages,
     primaryModel,
     apiMode,
-    priority,
     modelParams,
   });
 
-  return { queue, priority, startTime: Date.now(), logContext, runUpstream };
+  return { startTime: Date.now(), logContext, runUpstream };
 }

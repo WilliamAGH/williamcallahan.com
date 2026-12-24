@@ -39,7 +39,6 @@ describe("AI Chat RAG Helpers", () => {
   it("expands anaphoric follow-up queries using previous user context", async () => {
     const result = await buildRagContextForChat("terminal_chat", {
       conversationId,
-      priority: 10,
       messages: [
         { role: "user", content: "search bookmarks about wikipedia signs of ai writing" },
         { role: "assistant", content: "Found one bookmark." },
@@ -56,7 +55,6 @@ describe("AI Chat RAG Helpers", () => {
   it("keeps explicit search queries unchanged", async () => {
     const result = await buildRagContextForChat("terminal_chat", {
       conversationId,
-      priority: 10,
       messages: [{ role: "user", content: "search bookmarks for wikipedia" }],
     });
 
@@ -67,7 +65,6 @@ describe("AI Chat RAG Helpers", () => {
   it("enables inventory for list-style requests", async () => {
     const result = await buildRagContextForChat("terminal_chat", {
       conversationId,
-      priority: 10,
       messages: [{ role: "user", content: "list all bookmarks" }],
     });
 

@@ -207,14 +207,13 @@ File/Path Functionality Description
 - [~] **ai/** `ai-shared-services` - Unified AI provider and web search services
   - [x] `analysis-client-utils.ts` `ai-shared-services` - Shared client utilities for AI analysis (LLM JSON parsing)
   - [x] **openai-compatible/**
-    - [x] `feature-config.ts` `ai-shared-services` - Per-feature env resolution, preferred-model resolution, and shared upstream queue-key builder
+    - [x] `feature-config.ts` `ai-shared-services` - Per-feature env resolution, and preferred-model resolution
     - [x] `embeddings-client.ts` `ai-shared-services` - Endpoint-compatible `/v1/embeddings` client for chunk-safe batch embedding generation
     - [x] `gateway-client-host.mjs` `ai-shared-services` - `X-LGW-Client-Host` sending-machine header shared by the app, scheduler, and Node scripts
     - [x] `gate-token.ts` `ai-shared-services` - HMAC-signed short-lived token helpers plus shared request origin/cookie/auth extraction helpers
     - [x] `browser-client.ts` `ai-shared-services` - Browser helper to mint token + call AI chat route with SSE-only consumption
     - [x] `openai-compatible-client.ts` `ai-shared-services` - Native OpenAI SDK transport for `chat.completions` and `responses`
     - [x] `harmony-sanitizer.ts` `ai-shared-services` - Marker-based cleanup for leaked Harmony channel-control sequences
-    - [x] `upstream-request-queue.ts` `ai-shared-services` - Per-upstream priority queue (max parallel + position)
   - [x] **rag/**
     - [x] `index.ts` `ai-shared-services` - Public API for RAG context retrieval
     - [x] `static-context.ts` `ai-shared-services` - Static context builder from CV/metadata/projects
@@ -649,10 +648,9 @@ File/Path Functionality Description
     - [x] **images/`route.ts`** `image-handling` - Images cache API
   - [x] **ai/**
     - [x] **token/`route.ts`** `ai-shared-services` - AI gate token minting endpoint with origin guard, rate limit, and nonce cookie binding
-    - [x] **queue/`[feature]`/`route.ts`** `ai-shared-services` - Per-feature queue state endpoint using shared feature schema + queue-key builder
     - [x] **chat/**
       - [x] **`[feature]`/`route.ts`** `ai-shared-services` - Primary AI gateway route (SSE-only, no JSON fallback)
-      - [x] **`[feature]`/`upstream-pipeline.ts`** `ai-shared-services` - Pipeline assembler: wires config, queue, log context, and upstream runner
+      - [x] **`[feature]`/`upstream-pipeline.ts`** `ai-shared-services` - Pipeline assembler: wires config, log context, and upstream runner
       - [x] **`[feature]`/`upstream-runner.ts`** `ai-shared-services` - Multi-turn orchestrator for tool calls, fallback models, and deterministic reply handling
       - [x] **`[feature]`/`upstream-turn.ts`** `ai-shared-services` - Turn executors: run a single chat-completions or responses turn with delta forwarding
       - [x] **`[feature]`/`tool-registry.ts`** `ai-shared-services` - Central tool registry for all content-scope search tools; generates both Chat Completions and Responses API schemas

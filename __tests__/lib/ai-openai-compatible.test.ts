@@ -4,7 +4,6 @@ import {
   verifyAiGateToken,
 } from "@/lib/ai/openai-compatible/gate-token";
 import { buildChatMessages } from "@/lib/ai/openai-compatible/chat-messages";
-import { UpstreamRequestQueue } from "@/lib/ai/openai-compatible/upstream-request-queue";
 import { parseLlmJson } from "@/lib/ai/analysis-client-utils";
 import { validateRequest } from "@/app/api/ai/chat/[feature]/chat-helpers";
 import { GET as getAiToken } from "@/app/api/ai/token/route";
@@ -139,85 +138,6 @@ describe("OpenAI-Compatible AI Utilities", () => {
       );
       expect(result.ok).toBe(false);
       expect(result).toMatchObject({ ok: false, reason: "mismatch" });
-    });
-  });
-
-  describe("upstream-request-queue", () => {
-    it("keeps maxParallel immutable for a shared upstream", async () => {
-      vi.resetModules();
-      const { getUpstreamRequestQueue } =
-        await import("@/lib/ai/openai-compatible/upstream-request-queue");
-      const first = getUpstreamRequestQueue({ key: "test-upstream", maxParallel: 1 });
-      expect(first.snapshot.maxParallel).toBe(1);
-      expect(getUpstreamRequestQueue({ key: "test-upstream", maxParallel: 1 })).toBe(first);
-      expect(() => getUpstreamRequestQueue({ key: "test-upstream", maxParallel: 5 })).toThrow(
-        "Conflicting maxParallel values for shared upstream test-upstream: 1 and 5",
-      );
-      expect(first.snapshot.maxParallel).toBe(1);
-    });
-
-    it("rejects result when aborting a running task", async () => {
-      const queue = new UpstreamRequestQueue({ key: "test-running-abort", maxParallel: 1 });
-      const controller = new AbortController();
-      const { promise: runPromise, resolve: resolveRun } = Promise.withResolvers<string>();
-      const { started, result } = queue.enqueue({
-        signal: controller.signal,
-        run: () => runPromise,
-      });
-      await started;
-      controller.abort();
-      await expect(result).rejects.toMatchObject({ name: "AbortError" });
-      resolveRun("ok");
-    });
-
-    it("tracks O(1) priority positions and notifies subscribers on transitions", async () => {
-      const queue = new UpstreamRequestQueue({ key: "test-priority-positions", maxParallel: 1 });
-      const { promise: p1, resolve: r1 } = Promise.withResolvers<string>();
-      const { promise: p2, resolve: r2 } = Promise.withResolvers<string>();
-      const { promise: p3, resolve: r3 } = Promise.withResolvers<string>();
-
-      const t1 = queue.enqueue({
-        priority: 0,
-        signal: new AbortController().signal,
-        run: () => p1,
-      });
-      const c2 = new AbortController();
-      const t2 = queue.enqueue({ priority: 0, signal: c2.signal, run: () => p2 });
-      const t3 = queue.enqueue({
-        priority: 0,
-        signal: new AbortController().signal,
-        run: () => p3,
-      });
-      const tHigh = queue.enqueue({
-        priority: 10,
-        signal: new AbortController().signal,
-        run: () => Promise.resolve("high"),
-      });
-
-      expect(queue.getPosition(t1.id)).toMatchObject({ inQueue: false, position: null });
-      expect(queue.getPosition(tHigh.id)).toMatchObject({ inQueue: true, position: 1, pending: 3 });
-      expect(queue.getPosition(t2.id)).toMatchObject({ inQueue: true, position: 2, pending: 3 });
-      expect(queue.getPosition(t3.id)).toMatchObject({ inQueue: true, position: 3, pending: 3 });
-
-      const updates: number[] = [];
-      const unsubscribe = queue.subscribePosition(t3.id, (pos) => {
-        if (pos.position !== null) updates.push(pos.position);
-      });
-
-      c2.abort();
-      await expect(t2.started).rejects.toMatchObject({ name: "AbortError" });
-      await expect(t2.result).rejects.toMatchObject({ name: "AbortError" });
-      await Promise.resolve();
-      expect(queue.getPosition(t3.id)).toMatchObject({ inQueue: true, position: 2, pending: 2 });
-      expect(updates).toEqual([2]);
-
-      unsubscribe();
-      r1("done-1");
-      await t1.result;
-      await tHigh.result;
-      r2("done-2");
-      r3("done-3");
-      await t3.result;
     });
   });
 
