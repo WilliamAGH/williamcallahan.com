@@ -157,6 +157,29 @@ describe("fetchImageAsDataUrl", () => {
     expect(encoded.equals(photo)).toBe(true);
   });
 
+  it("drops WebP bytes served as JPEG and logs the detected format", async () => {
+    const webp = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: "#336699" },
+    })
+      .webp()
+      .toBuffer();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response(webp, { headers: { "content-type": "image/jpeg" } })),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await expect(
+      fetchImageAsDataUrl("https://example.com/cover.jpg", COVER_BOX),
+    ).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/webp.*image\/jpeg.*https:\/\/example\.com\/cover\.jpg/),
+    );
+    warn.mockRestore();
+  });
+
   it("preserves the typed pixel-limit rejection across the fetch boundary", async () => {
     const image = Buffer.from(
       '<svg xmlns="http://www.w3.org/2000/svg" width="8001" height="5000"></svg>',
