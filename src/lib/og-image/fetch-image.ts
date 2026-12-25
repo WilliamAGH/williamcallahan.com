@@ -15,14 +15,6 @@ import {
   MAX_INPUT_PIXELS,
 } from "./security";
 
-const SATORI_SUPPORTED_MIME_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/jpg",
-  "image/gif",
-  "image/svg+xml",
-]);
-
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const PNG_MIN_BYTES = 24;
 const PNG_WIDTH_OFFSET = 16;
@@ -257,11 +249,12 @@ function inspectImageHeader(buffer: Buffer): BoundedImageMetadata {
   return { width: 0, height: 0, format: "unknown", buffer };
 }
 
-function normalizeMimeType(contentType: string, format: BoundedImageMetadata["format"]): string {
-  const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (mime === "image/jpg") return "image/jpeg";
-  if (SATORI_SUPPORTED_MIME_TYPES.has(mime)) return mime;
-
+/**
+ * Data URL type for Satori, taken only from the bytes. Satori picks its parser from
+ * this label, so trusting a wrong Content-Type (WebP served as image/jpeg) makes
+ * rendering throw instead of using the layout placeholder.
+ */
+function satoriMimeType(format: BoundedImageMetadata["format"]): string | null {
   switch (format) {
     case "png":
       return "image/png";
@@ -272,7 +265,7 @@ function normalizeMimeType(contentType: string, format: BoundedImageMetadata["fo
     case "svg":
       return "image/svg+xml";
     default:
-      return mime;
+      return null;
   }
 }
 
@@ -338,10 +331,12 @@ export async function fetchImageAsDataUrl(url: string, _box: OgImageBox): Promis
 
     const buffer = Buffer.concat(chunks);
     const bounded = await openPixelBoundedImage(buffer);
-    const mimeType = normalizeMimeType(contentType, bounded.format);
+    const mimeType = satoriMimeType(bounded.format);
 
-    if (!SATORI_SUPPORTED_MIME_TYPES.has(mimeType)) {
-      console.warn(`[OG-Image] Skipping Satori-unsupported image format: ${mimeType}`);
+    if (mimeType === null) {
+      console.warn(
+        `[OG-Image] Skipping Satori-unsupported image format: ${bounded.format} (declared ${contentType}) from ${absoluteUrl}`,
+      );
       return null;
     }
 
