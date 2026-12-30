@@ -302,6 +302,79 @@ describe("Cache Invalidation via API Routes", () => {
         error: "probe failed",
       });
     });
+
+    it("returns Prometheus text exposition format when requested via query param or Accept header", async () => {
+      mockedGetSystemMetrics.mockResolvedValue({
+        runtime: "nodejs",
+        memory: {
+          rss: 100,
+          heapTotal: 80,
+          heapUsed: 50,
+          external: 10,
+          arrayBuffers: 4,
+        },
+        uptimeSeconds: 12.5,
+        cpuUsage: { user: 2_000_000, system: 500_000 },
+        ts: 1_700_000_000_000,
+      });
+
+      const queryResponse = await healthMetricsHandler(
+        new NextRequest("http://localhost:3000/api/health/metrics?format=prometheus", {
+          headers: { authorization: "Bearer health-secret" },
+        }),
+      );
+      const queryText = await queryResponse.text();
+      expect(queryResponse.status).toBe(200);
+      expect(queryResponse.headers.get("content-type")).toBe(
+        "text/plain; version=0.0.4; charset=utf-8",
+      );
+      expect(queryResponse.headers.get("cache-control")).toBe("no-store");
+      expect(queryResponse.headers.get("vary")).toBe("Accept");
+      expect(queryText).toContain("williamcallahan_health_up 1");
+      expect(queryText).toContain('williamcallahan_runtime_info{runtime="nodejs"} 1');
+      expect(queryText).toContain("process_resident_memory_bytes 100");
+      expect(queryText).toContain("process_cpu_seconds_total 2.5");
+      expect(queryText.endsWith("\n")).toBe(true);
+
+      const acceptResponse = await healthMetricsHandler(
+        new NextRequest("http://localhost:3000/api/health/metrics", {
+          headers: {
+            authorization: "Bearer health-secret",
+            accept: "text/plain; version=0.0.4; charset=utf-8",
+          },
+        }),
+      );
+      expect(acceptResponse.status).toBe(200);
+      expect(acceptResponse.headers.get("content-type")).toBe(
+        "text/plain; version=0.0.4; charset=utf-8",
+      );
+
+      const rejectedTextResponse = await healthMetricsHandler(
+        new NextRequest("http://localhost:3000/api/health/metrics", {
+          headers: {
+            authorization: "Bearer health-secret",
+            accept: "text/plain;q=0, application/json",
+          },
+        }),
+      );
+      expect(rejectedTextResponse.status).toBe(200);
+      expect(rejectedTextResponse.headers.get("content-type")).toBe("application/json");
+    });
+
+    it("returns Prometheus down gauge on probe failure when Prometheus format is requested", async () => {
+      mockedGetSystemMetrics.mockRejectedValue(new Error("probe failed"));
+
+      const response = await healthMetricsHandler(
+        new NextRequest("http://localhost:3000/api/health/metrics?format=prometheus", {
+          headers: { authorization: "Bearer health-secret" },
+        }),
+      );
+      const body = await response.text();
+      expect(response.status).toBe(503);
+      expect(response.headers.get("content-type")).toBe("text/plain; version=0.0.4; charset=utf-8");
+      expect(body).toContain("williamcallahan_health_up 0");
+      expect(body).not.toContain("probe failed");
+    });
   });
 
   it("invalidates the Cache Component tag when the shipped cache flag is false", async () => {
