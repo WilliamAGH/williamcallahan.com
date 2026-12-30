@@ -6,6 +6,7 @@ import type * as Sentry from "@sentry/nextjs";
 import type { register as registerNode } from "@/instrumentation-node";
 import type { register as registerEdge } from "@/instrumentation-edge";
 import type { loadImageManifests } from "@/lib/image-handling/image-manifest-loader";
+import type { installOtlpExporter as installOtlpExporterFn } from "@/lib/observability/otlp-exporter.server";
 
 describe("instrumentation register", () => {
   const ORIGINAL_ENV = { ...process.env };
@@ -266,6 +267,44 @@ describe("node instrumentation register", () => {
 
     const Sentry = await import("@sentry/nextjs");
     expect(Sentry.init).toHaveBeenCalledTimes(1);
+    expect(Sentry.init).toHaveBeenCalledWith(
+      expect.objectContaining({ skipOpenTelemetrySetup: true }),
+    );
     expect(processOn).not.toHaveBeenCalledWith("unhandledRejection", expect.any(Function));
+  });
+
+  it("installs opt-in OTLP exporter only outside phase-production-build when endpoints are set", async () => {
+    const installOtlpExporter = vi.fn<typeof installOtlpExporterFn>(() => ({
+      enabled: true,
+      flush: async () => undefined,
+      shutdown: async () => undefined,
+    }));
+    vi.doMock("@/lib/observability/otlp-exporter.server", () => ({ installOtlpExporter }));
+    process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "https://collector.example.test/v1/traces";
+
+    process.env.NEXT_PHASE = "phase-production-build";
+    const { register: buildRegister } = await import("@/instrumentation-node");
+    await buildRegister();
+    expect(installOtlpExporter).not.toHaveBeenCalled();
+
+    process.env.NEXT_PHASE = "";
+    globalThis.INSTRUMENTATION_NODE_INSTALLED = undefined;
+    await buildRegister();
+    expect(installOtlpExporter).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not load or install OTLP exporter when endpoints are unset", async () => {
+    const installOtlpExporter = vi.fn<typeof installOtlpExporterFn>(() => ({
+      enabled: false,
+      flush: async () => undefined,
+      shutdown: async () => undefined,
+    }));
+    vi.doMock("@/lib/observability/otlp-exporter.server", () => ({ installOtlpExporter }));
+    delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+    delete process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT;
+
+    const { register } = await import("@/instrumentation-node");
+    await register();
+    expect(installOtlpExporter).not.toHaveBeenCalled();
   });
 });

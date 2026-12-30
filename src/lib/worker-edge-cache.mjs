@@ -79,6 +79,10 @@ export function withEdgeCachePolicy(request, response, env) {
   if (policy !== NEVER_STORE && !/\baccept\b(?!-)/i.test(headers.get("vary") ?? "")) {
     headers.set("vary", "Accept-Encoding");
   }
+  // Never store request-scoped trace identifiers in shared edge caches.
+  if (policy !== NEVER_STORE) {
+    headers.delete("traceparent");
+  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

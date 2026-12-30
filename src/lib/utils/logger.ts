@@ -13,12 +13,45 @@
 import { getRequestContext } from "./request-context";
 import type {
   EmittedLogLevel,
+  LogSink,
+  LogSinkEvent,
+  LogSinkStore,
   LoggerBindings,
   SerializedLogError,
   StructuredLogEntry,
   StructuredLogLevel,
   StructuredLogger,
 } from "@/types/logging";
+
+const LOG_SINK_SYMBOL = Symbol.for("williamcallahan.otlpLogSink");
+let logSinkErrorLogged = false;
+
+function getActiveLogSink(): LogSink | undefined {
+  return (globalThis as LogSinkStore)[LOG_SINK_SYMBOL];
+}
+
+function forwardToLogSink(logSink: LogSink, event: LogSinkEvent): void {
+  try {
+    logSink(event);
+  } catch (error) {
+    if (!logSinkErrorLogged) {
+      logSinkErrorLogged = true;
+      const reason = error instanceof Error ? error.name : "error";
+      console.warn(`[Logger] Log sink threw (${reason}); dropping log event.`);
+    }
+  }
+}
+
+/** Register or clear the process-wide structured log exporter sink. */
+export function registerLogSink(sink: LogSink | null): void {
+  const store = globalThis as LogSinkStore;
+  if (sink) {
+    store[LOG_SINK_SYMBOL] = sink;
+    logSinkErrorLogged = false;
+  } else {
+    delete store[LOG_SINK_SYMBOL];
+  }
+}
 
 const LOG_LEVEL_WEIGHT: Record<StructuredLogLevel, number> = {
   debug: 10,
@@ -157,6 +190,48 @@ export function safeJsonStringify(data: unknown, indent?: number): string {
   }
 }
 
+function extractDurationMs(source: unknown): number | undefined {
+  if (typeof source !== "object" || source === null || Array.isArray(source)) {
+    return undefined;
+  }
+  const snakeValue = Reflect.get(source, "duration_ms");
+  if (typeof snakeValue === "number" && Number.isFinite(snakeValue) && snakeValue >= 0) {
+    return snakeValue;
+  }
+  const camelValue = Reflect.get(source, "durationMs");
+  if (typeof camelValue === "number" && Number.isFinite(camelValue) && camelValue >= 0) {
+    return camelValue;
+  }
+  return undefined;
+}
+
+function serializeSinkAttribute(value: unknown): string | number | boolean {
+  if (typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return safeJsonStringify(value);
+}
+
+function toLogSinkEventFromRecord(record: StructuredLogEntry): LogSinkEvent {
+  const attributes: { [key: string]: unknown } = {};
+  if (record.category) attributes.category = record.category;
+  if (record.requestId) attributes.requestId = record.requestId;
+  if (record.operation) attributes.operation = record.operation;
+  if (record.userId) attributes.userId = record.userId;
+  if (record.duration_ms !== undefined) attributes.duration_ms = record.duration_ms;
+  if (record.metadata) attributes.metadata = safeJsonStringify(record.metadata);
+  if (record.data !== undefined) attributes.data = serializeSinkAttribute(record.data);
+  if (record.err) attributes.err = safeJsonStringify(record.err);
+
+  return {
+    timestamp: record.timestamp,
+    level: record.level,
+    body: record.message,
+    ...(record.trace_id ? { traceId: record.trace_id } : {}),
+    ...(record.span_id ? { spanId: record.span_id } : {}),
+    attributes,
+  };
+}
+
 function buildLogRecord(
   level: EmittedLogLevel,
   message: string,
@@ -197,6 +272,8 @@ function buildLogRecord(
         }
       : undefined;
 
+  const durationMs = extractDurationMs(sanitizedBindings) ?? extractDurationMs(logData);
+
   return {
     timestamp: new Date().toISOString(),
     level,
@@ -205,6 +282,9 @@ function buildLogRecord(
     ...(requestContext?.requestId ? { requestId: requestContext.requestId } : {}),
     ...(requestContext?.operation ? { operation: requestContext.operation } : {}),
     ...(requestContext?.userId ? { userId: requestContext.userId } : {}),
+    ...(requestContext?.traceId ? { trace_id: requestContext.traceId } : {}),
+    ...(requestContext?.spanId ? { span_id: requestContext.spanId } : {}),
+    ...(durationMs !== undefined ? { duration_ms: durationMs } : {}),
     ...(mergedMetadata ? { metadata: mergedMetadata } : {}),
     ...(logData !== undefined ? { data: logData } : {}),
     ...(err ? { err } : {}),
@@ -227,11 +307,22 @@ function writeLogEntry(
   if (!shouldEmit(level, forceEmit)) return;
 
   const consoleMethod = getConsoleMethod(level);
+  const logSink = getActiveLogSink();
 
   if (isProductionStructuredMode()) {
     const record = buildLogRecord(level, message, optionalParams, bindings);
     consoleMethod(safeJsonStringify(record));
+    if (logSink) {
+      forwardToLogSink(logSink, toLogSinkEventFromRecord(record));
+    }
     return;
+  }
+
+  if (logSink) {
+    forwardToLogSink(
+      logSink,
+      toLogSinkEventFromRecord(buildLogRecord(level, message, optionalParams, bindings)),
+    );
   }
 
   const requestContext = getRequestContext();
@@ -290,7 +381,57 @@ export function emitStructuredEvent(
   payload: Record<string, unknown>,
 ): void {
   if (globalSilent) return;
-  getConsoleMethod(level)(safeJsonStringify(payload));
+  const requestContext = getRequestContext();
+  const hasTraceId = typeof payload.trace_id === "string" && payload.trace_id.length > 0;
+  const hasSpanId = typeof payload.span_id === "string" && payload.span_id.length > 0;
+  const enrichedPayload =
+    requestContext &&
+    ((!hasTraceId && requestContext.traceId) || (!hasSpanId && requestContext.spanId))
+      ? {
+          ...payload,
+          ...(!hasTraceId && requestContext.traceId ? { trace_id: requestContext.traceId } : {}),
+          ...(!hasSpanId && requestContext.spanId ? { span_id: requestContext.spanId } : {}),
+        }
+      : payload;
+
+  getConsoleMethod(level)(safeJsonStringify(enrichedPayload));
+
+  const logSink = getActiveLogSink();
+  if (!logSink) return;
+
+  const attributes: { [key: string]: unknown } = {};
+  for (const [key, entry] of Object.entries(enrichedPayload)) {
+    if (key === "timestamp" || key === "trace_id" || key === "span_id") continue;
+    attributes[key] = serializeSinkAttribute(entry);
+  }
+  const timestamp =
+    typeof enrichedPayload.timestamp === "string"
+      ? enrichedPayload.timestamp
+      : new Date().toISOString();
+  const body =
+    typeof enrichedPayload.message === "string"
+      ? enrichedPayload.message
+      : typeof enrichedPayload.type === "string"
+        ? enrichedPayload.type
+        : "structured_event";
+
+  const traceId =
+    typeof enrichedPayload.trace_id === "string" && enrichedPayload.trace_id.length > 0
+      ? enrichedPayload.trace_id
+      : undefined;
+  const spanId =
+    typeof enrichedPayload.span_id === "string" && enrichedPayload.span_id.length > 0
+      ? enrichedPayload.span_id
+      : undefined;
+
+  forwardToLogSink(logSink, {
+    timestamp,
+    level,
+    body,
+    ...(traceId ? { traceId } : {}),
+    ...(spanId ? { spanId } : {}),
+    attributes,
+  });
 }
 
 const logger: StructuredLogger = createLogger();
