@@ -20,7 +20,17 @@ Provide a lightweight, **server-only** mechanism to register, time, and surface 
 | `src/lib/async-operations-monitor.ts`             | Singleton monitor (`asyncMonitor`) and the `monitoredAsync` timeout wrapper.                                                      |
 | `src/lib/bookmarks/bookmarks-preloader.server.ts` | Defines the optional Node-only bookmark warm-up using `monitoredAsync`; instrumentation does not register it automatically.       |
 | `src/instrumentation.ts`                          | Dispatches the Next.js hook to the Node or Edge implementation and redacts sensitive headers before Sentry request-error capture. |
-| `src/instrumentation-node.ts`                     | Configures Node-only Sentry/startup work, including opt-in image-manifest warm-up and bookmark-data-access initialization.        |
+| `src/instrumentation-node.ts`                     | Configures Node-only Sentry/startup work, opt-in OTLP export, image-manifest warm-up, and bookmark-data-access initialization.    |
+| `src/lib/observability/trace-context.ts`          | W3C `traceparent` parsing/formatting, request-time ID generation, and `Symbol.for` span sink dispatch (`workerd`-safe).           |
+| `src/lib/observability/otlp-exporter.server.ts`   | Opt-in, non-blocking OTLP/HTTP JSON batch exporter for traces and structured logs (Node-only; disabled when endpoints are unset). |
+| `src/lib/health/prometheus-metrics.ts`            | Prometheus text exposition format (0.0.4) encoder and content negotiation for `/api/health/metrics`.                              |
+
+## Opt-in OTLP Export and Prometheus Metrics
+
+- **OTLP/HTTP JSON export** is disabled unless `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` is set. Optional `OTEL_EXPORTER_OTLP_HEADERS` carries comma-separated, URL-encoded `key=value` headers (malformed entries are dropped without logging values). `OTEL_SERVICE_NAME` defaults to `williamcallahan-web`.
+- **Static prerender safety**: Sentry keeps `skipOpenTelemetrySetup: true`. OTLP exporter registration runs only inside `src/instrumentation-node.ts` outside `phase-production-build` and Cloudflare Workers. Trace/span ID generation runs only inside `src/proxy.ts` at request ingress, so prerenders never invoke random crypto APIs (`next-prerender-crypto`).
+- **Log correlation**: `src/lib/utils/logger.ts` emits `trace_id`, `span_id`, and `duration_ms` alongside existing fields (`requestId`, `operation`, `userId`, `data`) without altering alert tokens (`[FeatureCheck]`).
+- **Prometheus metrics**: Authenticated `GET /api/health/metrics` serves JSON by default and Prometheus text exposition (`text/plain; version=0.0.4; charset=utf-8`) when `?format=prometheus` or `Accept: text/plain` / `application/openmetrics-text` (with positive `q`) is sent.
 
 ## Development memory sampling
 

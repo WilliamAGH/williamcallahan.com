@@ -445,6 +445,12 @@ File/Path Functionality Description
   - [x] `search-exclusion.ts` `seo` - `noindex, follow` directive for bookmark, tag and book pages kept out of search
   - [x] `text-truncation.ts` `seo` - Smart text truncation utilities
   - [x] `utils.ts` `seo` - SEO utility functions
+- [x] **health/**
+  - [x] `prometheus-metrics.ts` `instrumentation-monitoring` - Pure Prometheus text exposition (0.0.4) encoder and content negotiation for `/api/health/metrics`
+  - [x] `status-monitor.server.ts` `instrumentation-monitoring` - Runtime health metrics provider for Node.js and Cloudflare Workers
+- [x] **observability/**
+  - [x] `otlp-exporter.server.ts` `instrumentation-monitoring` - Opt-in, non-blocking OTLP/HTTP JSON trace and log batch exporter
+  - [x] `trace-context.ts` `instrumentation-monitoring` - W3C `traceparent` parser/formatter and process-wide span sink registry
 - [x] **server/**
   - [x] `bookmarks-preloader.ts` `bookmarks` - Server-side bookmark preloading orchestrator
   - [x] `data-fetch-manager.ts` `batch-fetch-update` - Centralized data fetching orchestrator with CLI handler
@@ -502,6 +508,7 @@ File/Path Functionality Description
 - [x] `logo.ts` `image-handling` - Types for logos
 - [x] `middleware.ts` `middleware` - Types for proxy helper contracts
 - [x] `navigation.ts` `navigation` - Types for navigation components
+- [x] `observability.ts` `instrumentation-monitoring` - W3C trace context and OTLP exporter types
 - [x] `project.ts` `projects` - Types for projects
 - [x] `project-ai-analysis.ts` `projects` - Types for project AI analysis (state, props, context)
 - [x] `s3.ts` `s3-object-storage` - Types for S3 operations
@@ -671,7 +678,7 @@ File/Path Functionality Description
     - [x] **refresh/`route.ts`** `github-activity` - Refresh GitHub activity API
     - [x] **refresh-production/`route.ts`** `github-activity` - Authenticated relay to the production refresh endpoint
   - [x] **health/`route.ts`** `log-error-debug-handling` - Health check API
-  - [x] **health/metrics/`route.ts`** `log-error-debug-handling` - Authenticated raw system metrics API; no public status page
+  - [x] **health/metrics/`route.ts`** `log-error-debug-handling` - Authenticated system metrics API (JSON default, Prometheus text exposition via `Accept: text/plain` or `?format=prometheus`); no public status page
   - [x] **ip/`route.ts`** `log-error-debug-handling` - IP address API
   - [x] **log-client-error/`route.ts`** `log-error-debug-handling` - API endpoint for logging client-side errors
   - [ ] **logo/**
@@ -939,6 +946,9 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
     - [x] `image-handling/streaming-refetch.test.ts` `image-handling` - Image streaming re-fetch fallback tests
     - [x] `instrumentation-client.test.ts` `log-error-debug-handling` - Client instrumentation error filter tests
     - [x] `instrumentation-register.test.ts` `instrumentation-monitoring` - Instrumentation register hook tests
+    - [x] **observability/**
+      - [x] `otlp-exporter.test.ts` `instrumentation-monitoring` - W3C trace context and opt-in OTLP/HTTP JSON exporter tests
+      - [x] `proxy-tracing.test.ts` `instrumentation-monitoring` - Proxy `traceparent` propagation and standardized request log tests
     - [x] **server/**
       - [x] `github-activity-refresh.test.ts` `batch-fetch-update` - Read-only, production, and Sentry GitHub refresh operation tests
     - [x] `logo.test.ts` `image-handling` - Logo utility tests
