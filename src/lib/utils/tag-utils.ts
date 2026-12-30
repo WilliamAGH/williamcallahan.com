@@ -255,7 +255,7 @@ export function getCanonicalCategoryKey(value: string): string {
   }
 
   return Array.from(new Set(tokens))
-    .toSorted((a, b) => a.localeCompare(b))
+    .sort((a, b) => a.localeCompare(b))
     .join(" ");
 }
 
