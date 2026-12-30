@@ -26,6 +26,7 @@ const MAX_ID_ATTEMPTS = 4;
 const TRACEPARENT_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})(?:-.*)?$/;
 
 const SPAN_SINK_SYMBOL = Symbol.for("williamcallahan.otlpSpanSink");
+let spanSinkErrorLogged = false;
 
 function getSpanSinkStore(): SpanSinkStore {
   return globalThis;
@@ -115,6 +116,7 @@ export function registerSpanSink(sink: SpanSink | null): void {
   const store = getSpanSinkStore();
   if (sink) {
     store[SPAN_SINK_SYMBOL] = sink;
+    spanSinkErrorLogged = false;
   } else {
     delete store[SPAN_SINK_SYMBOL];
   }
@@ -129,5 +131,13 @@ export function hasActiveSpanSink(): boolean {
 export function emitSpan(span: CompletedSpan): void {
   const sink = getSpanSinkStore()[SPAN_SINK_SYMBOL];
   if (typeof sink !== "function") return;
-  sink(span);
+  try {
+    sink(span);
+  } catch (error) {
+    if (!spanSinkErrorLogged) {
+      spanSinkErrorLogged = true;
+      const reason = error instanceof Error ? error.name : "error";
+      console.warn(`[TraceContext] Span sink threw (${reason}); dropping span.`);
+    }
+  }
 }

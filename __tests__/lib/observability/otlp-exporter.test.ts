@@ -104,16 +104,16 @@ describe("OTLP/HTTP JSON exporter", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("parses OTLP headers with URL decoding while dropping malformed values without leaking secrets", async () => {
+  it("parses OTLP headers with lowercase keys and URL decoding while dropping malformed, CTL, and non-latin1 values", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { parseOtlpHeaders } = await import("@/lib/observability/otlp-exporter.server");
 
     const headers = parseOtlpHeaders(
-      "Authorization=Bearer%20secret%3Dtoken, x-tenant=web, broken, bad-enc=%E0%A4%A, crlf=val%0D%0Ainjected",
+      "Authorization=Bearer%20secret%3Dtoken, X-Tenant=web, broken, bad-enc=%E0%A4%A, crlf=val%0D%0Ainjected, tab=val%09x, unicode=%E2%9C%93",
     );
 
     expect(headers).toEqual({
-      Authorization: "Bearer secret=token",
+      authorization: "Bearer secret=token",
       "x-tenant": "web",
     });
     expect(warnSpy).toHaveBeenCalledOnce();
@@ -122,15 +122,25 @@ describe("OTLP/HTTP JSON exporter", () => {
     expect(warning).not.toContain("injected");
   });
 
-  it("exports batched spans and correlated structured logs as OTLP/HTTP JSON and flushes on shutdown", async () => {
+  it("exports batched spans with sub-ms precision and correlated structured logs, and drains in-flight plus trailing batches on shutdown", async () => {
     process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "https://collector.example.test/v1/traces";
     process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = "https://collector.example.test/v1/logs";
     process.env.OTEL_EXPORTER_OTLP_HEADERS = "Authorization=Bearer%20abc%3D123";
     process.env.OTEL_SERVICE_NAME = "williamcallahan-web";
 
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(null, { status: 200 }));
+    let releaseFirstTrace: (() => void) | undefined;
+    let tracePostCount = 0;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/v1/traces")) {
+        tracePostCount += 1;
+        if (tracePostCount === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstTrace = resolve;
+          });
+        }
+      }
+      return new Response("ok", { status: 200 });
+    });
 
     const { installOtlpExporter } = await import("@/lib/observability/otlp-exporter.server");
     const { default: logger } = await import("@/lib/utils/logger");
@@ -143,14 +153,29 @@ describe("OTLP/HTTP JSON exporter", () => {
     emitSpan({
       traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
       spanId: "00f067aa0ba902b7",
-      name: "GET /blog",
-      kind: "server",
-      startTimeMs: 1_700_000_000_000,
-      endTimeMs: 1_700_000_000_042,
+      name: "proxy GET /blog",
+      kind: "internal",
+      startTimeMs: 1_700_000_000_000.25,
+      endTimeMs: 1_700_000_000_042.75,
+      status: "unset",
+      attributes: {
+        component: "proxy",
+        "http.request.method": "GET",
+      },
+    });
+
+    // Start first trace flush (stays in flight), then enqueue a trailing span before shutdown.
+    const inFlightFlush = handle.flush();
+    emitSpan({
+      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+      spanId: "1111111111111111",
+      name: "proxy GET /about",
+      kind: "internal",
+      startTimeMs: 1_700_000_001_000,
+      endTimeMs: 1_700_000_001_010,
       status: "ok",
       attributes: {
-        "http.request.method": "GET",
-        "http.response.status_code": 200,
+        component: "proxy",
       },
     });
 
@@ -166,22 +191,22 @@ describe("OTLP/HTTP JSON exporter", () => {
       },
     );
 
-    await handle.shutdown();
+    const shutdownPromise = handle.shutdown();
+    releaseFirstTrace?.();
+    await Promise.all([inFlightFlush, shutdownPromise]);
 
     expect(hasActiveSpanSink()).toBe(false);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(tracePostCount).toBe(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
 
-    const callsByUrl = new Map(
-      fetchSpy.mock.calls.map(([url, init]) => [String(url), init as RequestInit]),
-    );
-
-    const traceInit = callsByUrl.get("https://collector.example.test/v1/traces");
-    expect(traceInit?.method).toBe("POST");
-    expect(traceInit?.headers).toEqual({
+    const firstTraceCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/v1/traces"));
+    const firstTraceInit = firstTraceCall?.[1] as RequestInit;
+    expect(firstTraceInit?.method).toBe("POST");
+    expect(firstTraceInit?.headers).toEqual({
       "content-type": "application/json",
-      Authorization: "Bearer abc=123",
+      authorization: "Bearer abc=123",
     });
-    const traceBody = JSON.parse(String(traceInit?.body)) as {
+    const traceBody = JSON.parse(String(firstTraceInit?.body)) as {
       resourceSpans: Array<{
         resource: { attributes: Array<{ key: string; value: { stringValue?: string } }> };
         scopeSpans: Array<{
@@ -199,12 +224,13 @@ describe("OTLP/HTTP JSON exporter", () => {
     };
     const exportedSpan = traceBody.resourceSpans[0]?.scopeSpans[0]?.spans[0];
     expect(exportedSpan?.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
-    expect(exportedSpan?.kind).toBe(2);
-    expect(exportedSpan?.startTimeUnixNano).toBe("1700000000000000000");
-    expect(exportedSpan?.endTimeUnixNano).toBe("1700000000042000000");
-    expect(exportedSpan?.status.code).toBe(1);
+    expect(exportedSpan?.kind).toBe(1);
+    expect(exportedSpan?.startTimeUnixNano).toBe("1700000000000250000");
+    expect(exportedSpan?.endTimeUnixNano).toBe("1700000000042750000");
+    expect(exportedSpan?.status.code).toBe(0);
 
-    const logInit = callsByUrl.get("https://collector.example.test/v1/logs");
+    const logCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/v1/logs"));
+    const logInit = logCall?.[1] as RequestInit;
     const logBody = JSON.parse(String(logInit?.body)) as {
       resourceLogs: Array<{
         scopeLogs: Array<{
@@ -231,8 +257,10 @@ describe("OTLP/HTTP JSON exporter", () => {
     });
   });
 
-  it("rejects non-http endpoints without throwing or registering sinks", async () => {
+  it("rejects non-http endpoints and embedded credentials without throwing or registering sinks", async () => {
     process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "ftp://collector.example.test/v1/traces";
+    process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT =
+      "https://user:secret@collector.example.test/v1/logs";
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { installOtlpExporter } = await import("@/lib/observability/otlp-exporter.server");
 
@@ -240,6 +268,29 @@ describe("OTLP/HTTP JSON exporter", () => {
 
     expect(handle.enabled).toBe(false);
     expect(hasActiveSpanSink()).toBe(false);
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+    expect(String(warnSpy.mock.calls[1]?.[0])).not.toContain("secret");
+  });
+
+  it("swallows throwing span sinks with a single warning", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    registerSpanSink(() => {
+      throw new Error("sink boom");
+    });
+
+    const span = {
+      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+      spanId: "00f067aa0ba902b7",
+      name: "proxy GET /blog",
+      kind: "internal" as const,
+      startTimeMs: 1,
+      endTimeMs: 2,
+      status: "unset" as const,
+      attributes: { component: "proxy" },
+    };
+
+    expect(() => emitSpan(span)).not.toThrow();
+    expect(() => emitSpan(span)).not.toThrow();
     expect(warnSpy).toHaveBeenCalledOnce();
   });
 

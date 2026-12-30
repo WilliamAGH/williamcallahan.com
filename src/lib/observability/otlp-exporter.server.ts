@@ -32,16 +32,38 @@ const DEFAULT_SERVICE_NAME = "williamcallahan-web";
 const MAX_BUFFERED_ITEMS = 512;
 const FLUSH_INTERVAL_MS = 5_000;
 const EXPORT_TIMEOUT_MS = 3_000;
+const SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
 const FAILURE_LOG_INTERVAL_MS = 60_000;
 const NANOS_PER_MS = 1_000_000n;
+const MAX_CTL_CHAR_CODE = 0x1f;
+const DEL_CHAR_CODE = 0x7f;
+const MAX_LATIN1_CHAR_CODE = 0xff;
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const CONTROL_CHAR_PATTERN = /[\r\n\0]/;
 
-const otlpEndpointSchema = z
-  .url()
-  .refine((candidate) => candidate.startsWith("http://") || candidate.startsWith("https://"), {
-    message: "OTLP endpoint must use http or https protocol",
-  });
+const otlpEndpointSchema = z.url().refine(
+  (candidate) => {
+    const parsed = URL.parse(candidate);
+    return (
+      parsed !== null &&
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.username === "" &&
+      parsed.password === ""
+    );
+  },
+  {
+    message: "OTLP endpoint must use http or https protocol without embedded credentials",
+  },
+);
+
+function hasForbiddenHeaderChar(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= MAX_CTL_CHAR_CODE || code === DEL_CHAR_CODE || code > MAX_LATIN1_CHAR_CODE) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const SPAN_KIND_CODE: Record<SpanKindValue, number> = {
   internal: 1,
@@ -102,7 +124,7 @@ export function parseOtlpHeaders(rawHeaders: string | undefined): { [key: string
       continue;
     }
 
-    const name = trimmed.slice(0, equalsIndex).trim();
+    const name = trimmed.slice(0, equalsIndex).trim().toLowerCase();
     const rawValue = trimmed.slice(equalsIndex + 1).trim();
     const decoded = safeDecodeHeaderValue(rawValue);
 
@@ -110,7 +132,7 @@ export function parseOtlpHeaders(rawHeaders: string | undefined): { [key: string
       !HEADER_NAME_PATTERN.test(name) ||
       decoded === null ||
       decoded.length === 0 ||
-      CONTROL_CHAR_PATTERN.test(decoded)
+      hasForbiddenHeaderChar(decoded)
     ) {
       skippedCount += 1;
       continue;
@@ -153,8 +175,10 @@ function toAttributeList(attributes: { [key: string]: unknown }): OtlpKeyValue[]
 }
 
 function msToUnixNanoString(epochMs: number): string {
-  const safeMs = Number.isFinite(epochMs) && epochMs >= 0 ? epochMs : 0;
-  return (BigInt(Math.round(safeMs)) * NANOS_PER_MS).toString();
+  if (!Number.isFinite(epochMs) || epochMs < 0) return "0";
+  const wholeMs = Math.floor(epochMs);
+  const fractionalNanos = Math.round((epochMs - wholeMs) * Number(NANOS_PER_MS));
+  return (BigInt(wholeMs) * NANOS_PER_MS + BigInt(fractionalNanos)).toString();
 }
 
 function buildResourceAttributes(): OtlpKeyValue[] {
@@ -266,7 +290,10 @@ export function installOtlpExporter(): OtlpExporterHandle {
     traces: -FAILURE_LOG_INTERVAL_MS,
     logs: -FAILURE_LOG_INTERVAL_MS,
   };
-  const inFlight: { traces: boolean; logs: boolean } = { traces: false, logs: false };
+  const inFlight: { traces: Promise<void> | null; logs: Promise<void> | null } = {
+    traces: null,
+    logs: null,
+  };
 
   const warnThrottled = (signal: "traces" | "logs", detail: string): void => {
     const now = performance.now();
@@ -288,6 +315,7 @@ export function installOtlpExporter(): OtlpExporterHandle {
         body,
         signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS),
       });
+      await response.body?.cancel();
       if (!response.ok) {
         warnThrottled(signal, `HTTP ${response.status}`);
       }
@@ -297,30 +325,60 @@ export function installOtlpExporter(): OtlpExporterHandle {
     }
   };
 
-  const flushTraces = async (): Promise<void> => {
-    if (!tracesEndpoint || inFlight.traces || spanQueue.length === 0) return;
+  const startTraceBatch = (): Promise<void> | null => {
+    if (!tracesEndpoint || spanQueue.length === 0) return null;
     const batch = spanQueue.splice(0, spanQueue.length);
-    inFlight.traces = true;
-    try {
-      await postBatch("traces", tracesEndpoint, formatTraceBatch(resourceAttributes, batch));
-    } finally {
-      inFlight.traces = false;
-    }
+    const task = postBatch(
+      "traces",
+      tracesEndpoint,
+      formatTraceBatch(resourceAttributes, batch),
+    ).finally(() => {
+      inFlight.traces = null;
+    });
+    inFlight.traces = task;
+    return task;
   };
 
-  const flushLogs = async (): Promise<void> => {
-    if (!logsEndpoint || inFlight.logs || logQueue.length === 0) return;
+  const startLogBatch = (): Promise<void> | null => {
+    if (!logsEndpoint || logQueue.length === 0) return null;
     const batch = logQueue.splice(0, logQueue.length);
-    inFlight.logs = true;
-    try {
-      await postBatch("logs", logsEndpoint, formatLogBatch(resourceAttributes, batch));
-    } finally {
-      inFlight.logs = false;
-    }
+    const task = postBatch("logs", logsEndpoint, formatLogBatch(resourceAttributes, batch)).finally(
+      () => {
+        inFlight.logs = null;
+      },
+    );
+    inFlight.logs = task;
+    return task;
   };
 
   const flush = async (): Promise<void> => {
-    await Promise.all([flushTraces(), flushLogs()]);
+    const tasks: Promise<void>[] = [];
+    if (!inFlight.traces) {
+      const traceTask = startTraceBatch();
+      if (traceTask) tasks.push(traceTask);
+    }
+    if (!inFlight.logs) {
+      const logTask = startLogBatch();
+      if (logTask) tasks.push(logTask);
+    }
+    await Promise.all(tasks);
+  };
+
+  const drainSignal = async (
+    signal: "traces" | "logs",
+    startBatch: () => Promise<void> | null,
+    deadlineMs: number,
+  ): Promise<void> => {
+    while (performance.now() < deadlineMs) {
+      const active = inFlight[signal];
+      if (active) {
+        await active;
+        continue;
+      }
+      const next = startBatch();
+      if (!next) return;
+      await next;
+    }
   };
 
   if (tracesEndpoint) {
@@ -342,7 +400,11 @@ export function installOtlpExporter(): OtlpExporterHandle {
       clearInterval(timer);
       if (tracesEndpoint) registerSpanSink(null);
       if (logsEndpoint) registerLogSink(null);
-      await flush();
+      const deadlineMs = performance.now() + SHUTDOWN_DRAIN_TIMEOUT_MS;
+      await Promise.all([
+        drainSignal("traces", startTraceBatch, deadlineMs),
+        drainSignal("logs", startLogBatch, deadlineMs),
+      ]);
       delete store[EXPORTER_SYMBOL];
     },
   };

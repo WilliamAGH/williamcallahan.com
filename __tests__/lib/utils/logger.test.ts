@@ -171,4 +171,30 @@ describe("structured logger", () => {
     expect(received[1]?.body).toBe("server_pageview");
     expect(received[1]?.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
   });
+
+  it("ignores empty trace_id and survives a throwing log sink with a single warning", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("LOG_LEVEL", "info");
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const { emitStructuredEvent, registerLogSink } = await import("@/lib/utils/logger");
+    const received: Array<{ traceId?: string; spanId?: string }> = [];
+    registerLogSink((event) => received.push(event));
+
+    try {
+      emitStructuredEvent("info", { type: "empty_trace", trace_id: "", span_id: "" });
+      expect(received[0]?.traceId).toBeUndefined();
+      expect(received[0]?.spanId).toBeUndefined();
+
+      registerLogSink(() => {
+        throw new Error("sink failure");
+      });
+      expect(() => emitStructuredEvent("info", { type: "event_one" })).not.toThrow();
+      expect(() => emitStructuredEvent("info", { type: "event_two" })).not.toThrow();
+      expect(warnSpy).toHaveBeenCalledOnce();
+    } finally {
+      registerLogSink(null);
+    }
+  });
 });

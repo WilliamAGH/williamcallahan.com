@@ -35,7 +35,7 @@ describe("proxy tracing and structured request logs", () => {
     vi.restoreAllMocks();
   });
 
-  it("propagates incoming traceparent, logs duration_ms/trace_id/span_id, and records a server span when active", async () => {
+  it("propagates incoming traceparent, logs proxy_duration_ms/trace_id/span_id, and records an internal proxy span", async () => {
     const capturedSpans: CompletedSpan[] = [];
     registerSpanSink((span) => capturedSpans.push(span));
 
@@ -43,7 +43,7 @@ describe("proxy tracing and structured request logs", () => {
     const { proxy } = await import("@/proxy");
 
     const incomingTraceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
-    const request = buildProxyRequest("https://williamcallahan.com/blog", {
+    const request = buildProxyRequest("https://williamcallahan.com/blog/some-post-slug", {
       traceparent: incomingTraceparent,
       "user-agent": "Vitest",
     });
@@ -60,25 +60,98 @@ describe("proxy tracing and structured request logs", () => {
       traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
       parentSpanId: "00f067aa0ba902b7",
       spanId: childSpanId,
-      name: "GET /blog",
-      kind: "server",
-      status: "ok",
+      name: "proxy GET /blog/:slug",
+      kind: "internal",
+      status: "unset",
+      attributes: {
+        component: "proxy",
+        "http.request.method": "GET",
+        "http.route": "/blog/:slug",
+      },
     });
+    expect(capturedSpans[0]?.attributes).not.toHaveProperty("http.response.status_code");
 
     expect(logSpy).toHaveBeenCalledOnce();
     const parsedLog = JSON.parse(String(logSpy.mock.calls[0]?.[0])) as {
       type: string;
       trace_id?: string;
       span_id?: string;
+      proxy_duration_ms?: number;
       duration_ms?: number;
       data: { path: string };
     };
     expect(parsedLog.type).toBe("server_pageview");
     expect(parsedLog.trace_id).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
     expect(parsedLog.span_id).toBe(childSpanId);
-    expect(typeof parsedLog.duration_ms).toBe("number");
-    expect(parsedLog.duration_ms).toBeGreaterThanOrEqual(0);
-    expect(parsedLog.data.path).toBe("/blog");
+    expect(typeof parsedLog.proxy_duration_ms).toBe("number");
+    expect(parsedLog.proxy_duration_ms).toBeGreaterThanOrEqual(0);
+    expect(parsedLog.duration_ms).toBeUndefined();
+    expect(parsedLog.data.path).toBe("/blog/some-post-slug");
+  });
+
+  it("normalizes unknown methods/routes, records status only when terminated, and omits traceparent on cacheable responses", async () => {
+    const capturedSpans: CompletedSpan[] = [];
+    registerSpanSink((span) => capturedSpans.push(span));
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    const { proxy } = await import("@/proxy");
+
+    // Unknown route + invalid method normalizes to low-cardinality bucket; cache-control is no-store for non-dot path.
+    const probeRequest = new NextRequest("https://williamcallahan.com/wp-login.php", {
+      method: "PROPFIND",
+      headers: {
+        "x-request-id": "invalid id with spaces\r\n",
+      },
+    });
+    Object.defineProperty(probeRequest, "nextUrl", {
+      value: new URL("https://williamcallahan.com/wp-login.php"),
+    });
+    const probeResponse = await proxy(probeRequest);
+    expect(capturedSpans[0]?.name).toBe("proxy _OTHER /:other");
+    // Path with a dot bypasses setCacheHeaders so proxy does not echo traceparent onto cacheable responses.
+    expect(probeResponse.headers.get("traceparent")).toBeUndefined();
+
+    // Terminated debug endpoint in production records status code and echoes traceparent.
+    const debugResponse = await proxy(
+      buildProxyRequest("https://williamcallahan.com/api/debug/posts", {}),
+    );
+    expect(debugResponse.status).toBe(404);
+    expect(debugResponse.headers.get("traceparent")).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(capturedSpans[1]).toMatchObject({
+      name: "proxy GET /api/debug",
+      kind: "internal",
+      status: "ok",
+      attributes: {
+        component: "proxy",
+        "http.request.method": "GET",
+        "http.route": "/api/debug",
+        "http.response.status_code": 404,
+      },
+    });
+
+    // Edge cache helper strips traceparent on storable responses and keeps it on no-store responses.
+    const { withEdgeCachePolicy } = await import("@/lib/worker-edge-cache.mjs");
+    const cachedOg = withEdgeCachePolicy(
+      new Request("https://williamcallahan.com/api/og/blog"),
+      new Response("ok", {
+        status: 200,
+        headers: { traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" },
+      }),
+      { NEXT_PUBLIC_SITE_URL: "https://williamcallahan.com" },
+    );
+    expect(cachedOg.headers.get("traceparent")).toBeNull();
+
+    const uncachedAdmin = withEdgeCachePolicy(
+      new Request("https://williamcallahan.com/admin"),
+      new Response("ok", {
+        status: 200,
+        headers: { traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" },
+      }),
+      { NEXT_PUBLIC_SITE_URL: "https://williamcallahan.com" },
+    );
+    expect(uncachedAdmin.headers.get("traceparent")).toBe(
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    );
   });
 
   it("generates an unsampled root traceparent when absent and no span sink is active", async () => {
@@ -95,10 +168,10 @@ describe("proxy tracing and structured request logs", () => {
     const parsedLog = JSON.parse(String(logSpy.mock.calls[0]?.[0])) as {
       trace_id?: string;
       span_id?: string;
-      duration_ms?: number;
+      proxy_duration_ms?: number;
     };
     expect(parsedLog.trace_id).toBe(parts[1]);
     expect(parsedLog.span_id).toBe(parts[2]);
-    expect(typeof parsedLog.duration_ms).toBe("number");
+    expect(typeof parsedLog.proxy_duration_ms).toBe("number");
   });
 });

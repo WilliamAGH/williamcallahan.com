@@ -450,7 +450,7 @@ export type DataUpdaterFlag =
 export interface RequestLog {
   timestamp: string;
   type: "server_pageview";
-  duration_ms?: number;
+  proxy_duration_ms?: number;
   trace_id?: string;
   span_id?: string;
   data: {

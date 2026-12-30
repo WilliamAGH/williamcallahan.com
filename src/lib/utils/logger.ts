@@ -24,9 +24,22 @@ import type {
 } from "@/types/logging";
 
 const LOG_SINK_SYMBOL = Symbol.for("williamcallahan.otlpLogSink");
+let logSinkErrorLogged = false;
 
 function getActiveLogSink(): LogSink | undefined {
   return (globalThis as LogSinkStore)[LOG_SINK_SYMBOL];
+}
+
+function forwardToLogSink(logSink: LogSink, event: LogSinkEvent): void {
+  try {
+    logSink(event);
+  } catch (error) {
+    if (!logSinkErrorLogged) {
+      logSinkErrorLogged = true;
+      const reason = error instanceof Error ? error.name : "error";
+      console.warn(`[Logger] Log sink threw (${reason}); dropping log event.`);
+    }
+  }
 }
 
 /** Register or clear the process-wide structured log exporter sink. */
@@ -34,6 +47,7 @@ export function registerLogSink(sink: LogSink | null): void {
   const store = globalThis as LogSinkStore;
   if (sink) {
     store[LOG_SINK_SYMBOL] = sink;
+    logSinkErrorLogged = false;
   } else {
     delete store[LOG_SINK_SYMBOL];
   }
@@ -299,13 +313,16 @@ function writeLogEntry(
     const record = buildLogRecord(level, message, optionalParams, bindings);
     consoleMethod(safeJsonStringify(record));
     if (logSink) {
-      logSink(toLogSinkEventFromRecord(record));
+      forwardToLogSink(logSink, toLogSinkEventFromRecord(record));
     }
     return;
   }
 
   if (logSink) {
-    logSink(toLogSinkEventFromRecord(buildLogRecord(level, message, optionalParams, bindings)));
+    forwardToLogSink(
+      logSink,
+      toLogSinkEventFromRecord(buildLogRecord(level, message, optionalParams, bindings)),
+    );
   }
 
   const requestContext = getRequestContext();
@@ -398,12 +415,21 @@ export function emitStructuredEvent(
         ? enrichedPayload.type
         : "structured_event";
 
-  logSink({
+  const traceId =
+    typeof enrichedPayload.trace_id === "string" && enrichedPayload.trace_id.length > 0
+      ? enrichedPayload.trace_id
+      : undefined;
+  const spanId =
+    typeof enrichedPayload.span_id === "string" && enrichedPayload.span_id.length > 0
+      ? enrichedPayload.span_id
+      : undefined;
+
+  forwardToLogSink(logSink, {
     timestamp,
     level,
     body,
-    ...(typeof enrichedPayload.trace_id === "string" ? { traceId: enrichedPayload.trace_id } : {}),
-    ...(typeof enrichedPayload.span_id === "string" ? { spanId: enrichedPayload.span_id } : {}),
+    ...(traceId ? { traceId } : {}),
+    ...(spanId ? { spanId } : {}),
     attributes,
   });
 }

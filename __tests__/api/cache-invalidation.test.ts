@@ -332,33 +332,59 @@ describe("Cache Invalidation via API Routes", () => {
       expect(queryResponse.headers.get("vary")).toBe("Accept");
       expect(queryText).toContain("williamcallahan_health_up 1");
       expect(queryText).toContain('williamcallahan_runtime_info{runtime="nodejs"} 1');
+      expect(queryText).toContain("Sample wall-clock timestamp in seconds since the Unix epoch.");
       expect(queryText).toContain("process_resident_memory_bytes 100");
       expect(queryText).toContain("process_cpu_seconds_total 2.5");
       expect(queryText.endsWith("\n")).toBe(true);
 
-      const acceptResponse = await healthMetricsHandler(
-        new NextRequest("http://localhost:3000/api/health/metrics", {
-          headers: {
-            authorization: "Bearer health-secret",
-            accept: "text/plain; version=0.0.4; charset=utf-8",
-          },
-        }),
-      );
-      expect(acceptResponse.status).toBe(200);
-      expect(acceptResponse.headers.get("content-type")).toBe(
-        "text/plain; version=0.0.4; charset=utf-8",
-      );
+      const acceptCases: ReadonlyArray<{ accept: string; expectedType: string }> = [
+        {
+          accept: "text/plain; version=0.0.4; charset=utf-8",
+          expectedType: "text/plain; version=0.0.4; charset=utf-8",
+        },
+        {
+          accept:
+            "application/openmetrics-text;version=1.0.0;q=0.6,text/plain;version=0.0.4;q=0.4,*/*;q=0.2",
+          expectedType: "text/plain; version=0.0.4; charset=utf-8",
+        },
+        {
+          accept: "text/plain;q=0.9, application/json;q=0.5",
+          expectedType: "text/plain; version=0.0.4; charset=utf-8",
+        },
+        {
+          accept: "application/json, text/plain, */*",
+          expectedType: "application/json",
+        },
+        {
+          accept: "application/json, text/plain;q=0.5",
+          expectedType: "application/json",
+        },
+        {
+          accept: "text/plain;q=0, application/json",
+          expectedType: "application/json",
+        },
+        {
+          accept: "text/plain;q=abc",
+          expectedType: "application/json",
+        },
+        {
+          accept: "*/*",
+          expectedType: "application/json",
+        },
+      ];
 
-      const rejectedTextResponse = await healthMetricsHandler(
-        new NextRequest("http://localhost:3000/api/health/metrics", {
-          headers: {
-            authorization: "Bearer health-secret",
-            accept: "text/plain;q=0, application/json",
-          },
-        }),
-      );
-      expect(rejectedTextResponse.status).toBe(200);
-      expect(rejectedTextResponse.headers.get("content-type")).toBe("application/json");
+      for (const { accept, expectedType } of acceptCases) {
+        const acceptResponse = await healthMetricsHandler(
+          new NextRequest("http://localhost:3000/api/health/metrics", {
+            headers: {
+              authorization: "Bearer health-secret",
+              accept,
+            },
+          }),
+        );
+        expect(acceptResponse.status).toBe(200);
+        expect(acceptResponse.headers.get("content-type")).toBe(expectedType);
+      }
     });
 
     it("returns Prometheus down gauge on probe failure when Prometheus format is requested", async () => {

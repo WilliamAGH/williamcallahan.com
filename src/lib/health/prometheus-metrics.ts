@@ -15,26 +15,25 @@ export const PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8
 const MS_PER_SECOND = 1_000;
 const MICROSECONDS_PER_SECOND = 1_000_000;
 const PROMETHEUS_MEDIA_TYPES = new Set(["text/plain", "application/openmetrics-text"]);
+const QVALUE_PATTERN = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
 
-function isAcceptedMediaRange(mediaRange: string): boolean {
-  const parts = mediaRange.split(";").map((part) => part.trim().toLowerCase());
-  const mediaType = parts[0] ?? "";
-  if (!PROMETHEUS_MEDIA_TYPES.has(mediaType)) return false;
-
-  for (const parameter of parts.slice(1)) {
+function parseQualityFactor(parameters: string[]): number | null {
+  for (const parameter of parameters) {
     if (!parameter.startsWith("q=")) continue;
-    const quality = Number(parameter.slice(2));
-    if (Number.isFinite(quality) && quality <= 0) {
-      return false;
-    }
+    const rawValue = parameter.slice(2);
+    if (!QVALUE_PATTERN.test(rawValue)) return null;
+    const quality = Number(rawValue);
+    if (!Number.isFinite(quality) || quality < 0 || quality > 1) return null;
+    return quality;
   }
-  return true;
+  return 1;
 }
 
 /**
  * Returns true when the caller requests Prometheus exposition text via
- * `?format=prometheus` or an `Accept` header accepting `text/plain` or
- * `application/openmetrics-text` with positive quality factor.
+ * `?format=prometheus` or an `Accept` header preferring `text/plain` or
+ * `application/openmetrics-text` over `application/json` and wildcard ranges.
+ * Ties default to JSON.
  */
 export function wantsPrometheusFormat(request: NextRequest): boolean {
   const searchParams = request.nextUrl?.searchParams ?? new URL(request.url).searchParams;
@@ -44,7 +43,29 @@ export function wantsPrometheusFormat(request: NextRequest): boolean {
   const acceptHeader = request.headers.get("accept");
   if (!acceptHeader) return false;
 
-  return acceptHeader.split(",").some((mediaRange) => isAcceptedMediaRange(mediaRange));
+  let maxPrometheusQ = 0;
+  let maxJsonQ = 0;
+  let maxWildcardQ = 0;
+
+  for (const mediaRange of acceptHeader.split(",")) {
+    const parts = mediaRange.split(";").map((part) => part.trim().toLowerCase());
+    const mediaType = parts[0] ?? "";
+    if (!mediaType) continue;
+
+    const quality = parseQualityFactor(parts.slice(1));
+    if (quality === null || quality <= 0) continue;
+
+    if (PROMETHEUS_MEDIA_TYPES.has(mediaType)) {
+      maxPrometheusQ = Math.max(maxPrometheusQ, quality);
+    } else if (mediaType === "application/json") {
+      maxJsonQ = Math.max(maxJsonQ, quality);
+    } else if (mediaType === "*/*" || mediaType === "application/*") {
+      maxWildcardQ = Math.max(maxWildcardQ, quality);
+    }
+  }
+
+  const effectiveJsonQ = Math.max(maxJsonQ, maxWildcardQ);
+  return maxPrometheusQ > 0 && maxPrometheusQ > effectiveJsonQ;
 }
 
 function escapeLabelValue(raw: string): string {
@@ -78,7 +99,7 @@ export function formatSystemMetricsPrometheus(metrics: SystemMetrics): string {
   pushGauge(
     lines,
     "williamcallahan_metrics_timestamp_seconds",
-    "Monotonic sample timestamp in seconds since the Unix epoch.",
+    "Sample wall-clock timestamp in seconds since the Unix epoch.",
     metrics.ts / MS_PER_SECOND,
   );
 

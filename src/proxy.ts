@@ -45,6 +45,72 @@ const NON_LOGGED_PATHS = new Set(["/favicon.ico", "/robots.txt", "/sitemap.xml"]
 const NON_LOGGED_PREFIXES = ["/_next/", "/api/"] as const;
 const DURATION_PRECISION_FACTOR = 100;
 const HTTP_SERVER_ERROR_STATUS = 500;
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+const UNCACHEABLE_DIRECTIVE_PATTERN = /\b(?:no-store|private|no-cache)\b/i;
+const KNOWN_HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+const EXACT_ROUTE_BUCKETS = new Set([
+  "/",
+  "/about",
+  "/blog",
+  "/bookmarks",
+  "/books",
+  "/cv",
+  "/education",
+  "/experience",
+  "/investments",
+  "/projects",
+  "/sign-in",
+  "/social",
+  "/thoughts",
+  "/admin",
+  "/admin/upload",
+  "/upload-file",
+  "/stats",
+  "/api/send",
+  "/api/debug",
+  "/api/health",
+  "/api/upload",
+]);
+const PREFIX_ROUTE_BUCKETS: ReadonlyArray<readonly [string, string]> = [
+  ["/blog/tags/", "/blog/tags/:tag"],
+  ["/blog/", "/blog/:slug"],
+  ["/bookmarks/tags/", "/bookmarks/tags/:tag"],
+  ["/bookmarks/domain/", "/bookmarks/domain/:domain"],
+  ["/bookmarks/", "/bookmarks/:slug"],
+  ["/books/", "/books/:slug"],
+  ["/projects/", "/projects/:slug"],
+  ["/thoughts/", "/thoughts/:slug"],
+  ["/admin/", "/admin/:subpath"],
+  ["/stats/", "/stats/:subpath"],
+  ["/api/debug/", "/api/debug"],
+  ["/api/health/", "/api/health/:subpath"],
+  ["/api/assets/", "/api/assets/:id"],
+  ["/api/books/cover/", "/api/books/cover/:id"],
+  ["/api/og/", "/api/og/:entity"],
+  ["/api/admin/", "/api/admin/:subpath"],
+  ["/api/upload/", "/api/upload"],
+  ["/api/", "/api/:other"],
+  ["/_next/image", "/_next/image"],
+];
+
+function normalizeHttpMethod(method: string): string {
+  const upper = method.toUpperCase();
+  return KNOWN_HTTP_METHODS.has(upper) ? upper : "_OTHER";
+}
+
+function normalizeProxyRouteBucket(pathname: string): string {
+  if (EXACT_ROUTE_BUCKETS.has(pathname)) return pathname;
+  for (const [prefix, bucket] of PREFIX_ROUTE_BUCKETS) {
+    if (pathname.startsWith(prefix)) return bucket;
+  }
+  return "/:other";
+}
+
+function sanitizeRequestId(raw: string | null): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || !REQUEST_ID_PATTERN.test(trimmed)) return undefined;
+  return trimmed;
+}
 
 function shouldLogRequest(pathname: string, method: string): boolean {
   if (method !== "GET") return false;
@@ -132,30 +198,42 @@ function setCacheHeaders(response: NextResponse, url: string, isDev: boolean): v
 async function proxyHandler(request: NextRequest): Promise<NextResponse> {
   const startedAt = performance.now();
   const { pathname } = request.nextUrl;
+  const methodBucket = normalizeHttpMethod(request.method);
+  const routeBucket = normalizeProxyRouteBucket(pathname);
   const tracingActive = hasActiveSpanSink();
   const traceContext = resolveOrCreateTraceContext(request.headers.get("traceparent"), {
     sampledByDefault: tracingActive,
   });
   const traceparent = formatTraceparent(traceContext);
-  const requestId = request.headers.get("x-request-id")?.trim() || traceContext.traceId;
+  const requestId = sanitizeRequestId(request.headers.get("x-request-id")) ?? traceContext.traceId;
 
-  const finalizeResponse = (response: NextResponse): NextResponse => {
-    response.headers.set("traceparent", traceparent);
+  const finalizeResponse = (response: NextResponse, terminated: boolean): NextResponse => {
+    const cacheControl = response.headers.get("cache-control") ?? "";
+    const isUncacheable = terminated || UNCACHEABLE_DIRECTIVE_PATTERN.test(cacheControl);
+    // Avoid echoing request-scoped traceparent onto cacheable public CDN responses.
+    if (isUncacheable) {
+      response.headers.set("traceparent", traceparent);
+    }
     if (tracingActive) {
       const endedAt = performance.now();
       emitSpan({
         traceId: traceContext.traceId,
         spanId: traceContext.spanId,
         ...(traceContext.parentSpanId ? { parentSpanId: traceContext.parentSpanId } : {}),
-        name: `${request.method} ${pathname}`,
-        kind: "server",
+        name: `proxy ${methodBucket} ${routeBucket}`,
+        kind: "internal",
         startTimeMs: performance.timeOrigin + startedAt,
         endTimeMs: performance.timeOrigin + endedAt,
-        status: response.status >= HTTP_SERVER_ERROR_STATUS ? "error" : "ok",
+        status: terminated
+          ? response.status >= HTTP_SERVER_ERROR_STATUS
+            ? "error"
+            : "ok"
+          : "unset",
         attributes: {
-          "http.request.method": request.method,
-          "url.path": pathname,
-          "http.response.status_code": response.status,
+          component: "proxy",
+          "http.request.method": methodBucket,
+          "http.route": routeBucket,
+          ...(terminated ? { "http.response.status_code": response.status } : {}),
         },
       });
     }
@@ -165,17 +243,17 @@ async function proxyHandler(request: NextRequest): Promise<NextResponse> {
   return withRequestContext(
     {
       requestId,
-      operation: `${request.method} ${pathname}`,
+      operation: `${methodBucket} ${routeBucket}`,
       traceId: traceContext.traceId,
       spanId: traceContext.spanId,
       traceFlags: traceContext.traceFlags,
     },
     async () => {
       const rateLimitResponse = sitewideRateLimitMiddleware(request);
-      if (rateLimitResponse) return finalizeResponse(rateLimitResponse);
+      if (rateLimitResponse) return finalizeResponse(rateLimitResponse, true);
       // SECURITY: Block debug endpoints in production
       if (pathname.startsWith("/api/debug") && process.env.NODE_ENV === "production") {
-        return finalizeResponse(NextResponse.json({ error: "Not found" }, { status: 404 }));
+        return finalizeResponse(NextResponse.json({ error: "Not found" }, { status: 404 }), true);
       }
 
       const analyticsResponse = retiredAnalyticsResponse(pathname);
@@ -207,13 +285,13 @@ async function proxyHandler(request: NextRequest): Promise<NextResponse> {
       if (!analyticsResponse) setCacheHeaders(response, url, isDev);
 
       if (shouldLogRequest(pathname, request.method)) {
-        const durationMs =
+        const proxyDurationMs =
           Math.round(Math.max(0, performance.now() - startedAt) * DURATION_PRECISION_FACTOR) /
           DURATION_PRECISION_FACTOR;
         const log: RequestLog = {
           timestamp: new Date().toISOString(),
           type: "server_pageview",
-          duration_ms: durationMs,
+          proxy_duration_ms: proxyDurationMs,
           trace_id: traceContext.traceId,
           span_id: traceContext.spanId,
           data: {
@@ -229,7 +307,7 @@ async function proxyHandler(request: NextRequest): Promise<NextResponse> {
         emitStructuredEvent("info", { ...log });
       }
 
-      return finalizeResponse(response);
+      return finalizeResponse(response, analyticsResponse !== null);
     },
   );
 }
