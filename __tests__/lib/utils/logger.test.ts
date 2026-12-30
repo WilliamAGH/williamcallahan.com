@@ -106,4 +106,69 @@ describe("structured logger", () => {
     expect(JSON.parse(String(logSpy.mock.calls[0]?.[0])).level).toBe("debug");
     expect(JSON.parse(String(warnSpy.mock.calls[0]?.[0])).level).toBe("warn");
   });
+
+  it("propagates trace_id, span_id, and duration_ms without mutating caller data and forwards to log sink", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("LOG_LEVEL", "info");
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    const {
+      default: logger,
+      emitStructuredEvent,
+      registerLogSink,
+    } = await import("@/lib/utils/logger");
+    const { withRequestContext } = await import("@/lib/utils/request-context");
+
+    const received: Array<{
+      body: string;
+      traceId?: string;
+      spanId?: string;
+      attributes: { [key: string]: unknown };
+    }> = [];
+    registerLogSink((event) => received.push(event));
+
+    try {
+      await withRequestContext(
+        {
+          requestId: "req-trace",
+          traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+          spanId: "00f067aa0ba902b7",
+        },
+        async () => {
+          logger.info("Chat completed", { durationMs: 85, tokens: 120 });
+          emitStructuredEvent("info", { type: "server_pageview", duration_ms: 12 });
+        },
+      );
+    } finally {
+      registerLogSink(null);
+    }
+
+    const structured = JSON.parse(String(logSpy.mock.calls[0]?.[0])) as {
+      trace_id?: string;
+      span_id?: string;
+      duration_ms?: number;
+      data?: { durationMs: number; tokens: number };
+    };
+    expect(structured.trace_id).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
+    expect(structured.span_id).toBe("00f067aa0ba902b7");
+    expect(structured.duration_ms).toBe(85);
+    expect(structured.data).toEqual({ durationMs: 85, tokens: 120 });
+
+    const pageview = JSON.parse(String(logSpy.mock.calls[1]?.[0])) as {
+      type: string;
+      trace_id?: string;
+      span_id?: string;
+      duration_ms?: number;
+    };
+    expect(pageview.type).toBe("server_pageview");
+    expect(pageview.trace_id).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
+    expect(pageview.span_id).toBe("00f067aa0ba902b7");
+    expect(pageview.duration_ms).toBe(12);
+
+    expect(received).toHaveLength(2);
+    expect(received[0]?.body).toBe("Chat completed");
+    expect(received[0]?.attributes.duration_ms).toBe(85);
+    expect(received[1]?.body).toBe("server_pageview");
+    expect(received[1]?.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
+  });
 });

@@ -81,6 +81,15 @@ export async function register(): Promise<void> {
     });
   }
 
+  /** Opt-in OTLP/HTTP JSON export (Node-only; disabled when endpoints are unset) **/
+  if (
+    process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim() ||
+    process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT?.trim()
+  ) {
+    const { installOtlpExporter } = await import("@/lib/observability/otlp-exporter.server");
+    installOtlpExporter();
+  }
+
   /** Image manifest warm-up **/
   try {
     const { loadImageManifests } = await import("@/lib/image-handling/image-manifest-loader");

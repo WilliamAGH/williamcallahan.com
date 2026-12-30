@@ -23,6 +23,13 @@ import { sitewideRateLimitMiddleware } from "@/lib/middleware/sitewide-rate-limi
 import { hasClerkAdminRole } from "@/lib/utils/api-utils";
 import { getClientIp, shouldApplyHtmlCachePolicy } from "@/lib/utils/request-utils";
 import { emitStructuredEvent } from "@/lib/utils/logger";
+import { withRequestContext } from "@/lib/utils/request-context";
+import {
+  emitSpan,
+  formatTraceparent,
+  hasActiveSpanSink,
+  resolveOrCreateTraceContext,
+} from "@/lib/observability/trace-context";
 import type { ClerkMiddlewareAuth } from "@clerk/nextjs/server";
 import type { ProxyFunction } from "@/types/middleware";
 
@@ -36,6 +43,8 @@ import type { RequestLog } from "@/types/lib";
 
 const NON_LOGGED_PATHS = new Set(["/favicon.ico", "/robots.txt", "/sitemap.xml"]);
 const NON_LOGGED_PREFIXES = ["/_next/", "/api/"] as const;
+const DURATION_PRECISION_FACTOR = 100;
+const HTTP_SERVER_ERROR_STATUS = 500;
 
 function shouldLogRequest(pathname: string, method: string): boolean {
   if (method !== "GET") return false;
@@ -121,59 +130,108 @@ function setCacheHeaders(response: NextResponse, url: string, isDev: boolean): v
  * @returns The modified response with added headers
  */
 async function proxyHandler(request: NextRequest): Promise<NextResponse> {
+  const startedAt = performance.now();
   const { pathname } = request.nextUrl;
+  const tracingActive = hasActiveSpanSink();
+  const traceContext = resolveOrCreateTraceContext(request.headers.get("traceparent"), {
+    sampledByDefault: tracingActive,
+  });
+  const traceparent = formatTraceparent(traceContext);
+  const requestId = request.headers.get("x-request-id")?.trim() || traceContext.traceId;
 
-  const rateLimitResponse = sitewideRateLimitMiddleware(request);
-  if (rateLimitResponse) return rateLimitResponse;
-  // SECURITY: Block debug endpoints in production
-  if (pathname.startsWith("/api/debug") && process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
+  const finalizeResponse = (response: NextResponse): NextResponse => {
+    response.headers.set("traceparent", traceparent);
+    if (tracingActive) {
+      const endedAt = performance.now();
+      emitSpan({
+        traceId: traceContext.traceId,
+        spanId: traceContext.spanId,
+        ...(traceContext.parentSpanId ? { parentSpanId: traceContext.parentSpanId } : {}),
+        name: `${request.method} ${pathname}`,
+        kind: "server",
+        startTimeMs: performance.timeOrigin + startedAt,
+        endTimeMs: performance.timeOrigin + endedAt,
+        status: response.status >= HTTP_SERVER_ERROR_STATUS ? "error" : "ok",
+        attributes: {
+          "http.request.method": request.method,
+          "url.path": pathname,
+          "http.response.status_code": response.status,
+        },
+      });
+    }
+    return response;
+  };
 
-  const analyticsResponse = retiredAnalyticsResponse(pathname);
+  return withRequestContext(
+    {
+      requestId,
+      operation: `${request.method} ${pathname}`,
+      traceId: traceContext.traceId,
+      spanId: traceContext.spanId,
+      traceFlags: traceContext.traceFlags,
+    },
+    async () => {
+      const rateLimitResponse = sitewideRateLimitMiddleware(request);
+      if (rateLimitResponse) return finalizeResponse(rateLimitResponse);
+      // SECURITY: Block debug endpoints in production
+      if (pathname.startsWith("/api/debug") && process.env.NODE_ENV === "production") {
+        return finalizeResponse(NextResponse.json({ error: "Not found" }, { status: 404 }));
+      }
 
-  // If the request is for a .map file, let Next.js handle it directly
-  // without applying our custom headers or logic.
-  if (pathname.endsWith(".map") && !analyticsResponse) {
-    return NextResponse.next(); // Pass through without modifications
-  }
+      const analyticsResponse = retiredAnalyticsResponse(pathname);
 
-  const response = analyticsResponse ?? NextResponse.next();
-  const ip = getClientIp(request.headers);
+      // If the request is for a .map file, let Next.js handle it directly
+      // without applying our custom headers or logic.
+      if (pathname.endsWith(".map") && !analyticsResponse) {
+        return NextResponse.next(); // Pass through without modifications
+      }
 
-  setSecurityHeaders(response);
-  if (isExcludedFromSearchIndexing(request)) {
-    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-  }
+      const forwardedHeaders = new Headers(request.headers);
+      forwardedHeaders.set("traceparent", traceparent);
+      const response =
+        analyticsResponse ?? NextResponse.next({ request: { headers: forwardedHeaders } });
+      const ip = getClientIp(request.headers);
 
-  const csp = await buildCspHeader();
-  response.headers.set("Content-Security-Policy", csp);
+      setSecurityHeaders(response);
+      if (isExcludedFromSearchIndexing(request)) {
+        response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+      }
 
-  // Apply cache headers only to routes covered by the proxy matcher.
-  const url = request.nextUrl.pathname;
-  const isDev = process.env.NODE_ENV === "development";
+      const csp = await buildCspHeader();
+      response.headers.set("Content-Security-Policy", csp);
 
-  if (!analyticsResponse) setCacheHeaders(response, url, isDev);
+      // Apply cache headers only to routes covered by the proxy matcher.
+      const url = request.nextUrl.pathname;
+      const isDev = process.env.NODE_ENV === "development";
 
-  if (shouldLogRequest(pathname, request.method)) {
-    // Log the request with the real IP
-    const log: RequestLog = {
-      timestamp: new Date().toISOString(),
-      type: "server_pageview",
-      data: {
-        path: request.nextUrl.pathname,
-        fullPath: request.nextUrl.pathname + request.nextUrl.search,
-        method: request.method,
-        clientIp: ip,
-        userAgent: request.headers.get("user-agent") || "unknown",
-        referer: request.headers.get("referer") || "direct",
-      },
-    };
+      if (!analyticsResponse) setCacheHeaders(response, url, isDev);
 
-    emitStructuredEvent("info", { ...log });
-  }
+      if (shouldLogRequest(pathname, request.method)) {
+        const durationMs =
+          Math.round(Math.max(0, performance.now() - startedAt) * DURATION_PRECISION_FACTOR) /
+          DURATION_PRECISION_FACTOR;
+        const log: RequestLog = {
+          timestamp: new Date().toISOString(),
+          type: "server_pageview",
+          duration_ms: durationMs,
+          trace_id: traceContext.traceId,
+          span_id: traceContext.spanId,
+          data: {
+            path: request.nextUrl.pathname,
+            fullPath: request.nextUrl.pathname + request.nextUrl.search,
+            method: request.method,
+            clientIp: ip,
+            userAgent: request.headers.get("user-agent") || "unknown",
+            referer: request.headers.get("referer") || "direct",
+          },
+        };
 
-  return response;
+        emitStructuredEvent("info", { ...log });
+      }
+
+      return finalizeResponse(response);
+    },
+  );
 }
 
 /** Create the proxy handler - conditionally wraps with Clerk if configured. */

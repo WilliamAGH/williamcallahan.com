@@ -126,6 +126,9 @@ export interface RequestContext {
   requestId: string;
   operation?: string;
   userId?: string;
+  traceId?: string;
+  spanId?: string;
+  traceFlags?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -447,6 +450,9 @@ export type DataUpdaterFlag =
 export interface RequestLog {
   timestamp: string;
   type: "server_pageview";
+  duration_ms?: number;
+  trace_id?: string;
+  span_id?: string;
   data: {
     path: string;
     fullPath: string;
