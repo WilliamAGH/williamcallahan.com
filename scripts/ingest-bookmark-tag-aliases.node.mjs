@@ -272,7 +272,7 @@ async function requestAliasPlan(client, modelConfig, seedBookmarkId, bookmarks, 
       title: bookmark.title,
       url: bookmark.url,
       tags,
-      existingAliases,
+      ...(existingAliases.length > 0 ? { existingAliases } : {}),
     };
   });
 
@@ -281,23 +281,28 @@ async function requestAliasPlan(client, modelConfig, seedBookmarkId, bookmarks, 
       client.chat.completions.create({
         model: modelConfig.model,
         temperature: 0.1,
+        reasoning_effort: "low",
         response_format: { type: "text" },
         messages: [
           {
             role: "system",
             content:
-              "You standardize bookmark tags. Return compact JSON only. Output alias mappings only when alias and canonical are truly equivalent.",
+              'You standardize bookmark tags. Return compact JSON only: {"aliasMappings":[{"alias":"string","canonical":"string"}]}.\n1) Propose alias -> canonical tag mappings only between exact tags or existing canonical targets shown in the context. Do not invent tags.\n2) Output alias mappings only when alias and canonical are truly equivalent. Related tags are not aliases. Keep distinct resources within the same product or ecosystem separate. Neither broaden nor narrow an existing term, and do not change an existing alias mapping.',
           },
           {
             role: "user",
-            content: `Seed bookmark ID: ${seedBookmarkId}\nTask:\n1) Propose alias -> canonical tag mappings only between exact tags or existing canonical targets shown in the context. Do not invent tags.\n2) Related tags are not aliases. Keep distinct resources within the same product or ecosystem separate. Neither broaden nor narrow an existing term, and do not change an existing alias mapping.\n\nContext JSON:\n${JSON.stringify(context, null, 2)}\n\nReturn JSON: {"aliasMappings":[{"alias":"string","canonical":"string"}]}`,
+            content: `Seed bookmark ID: ${seedBookmarkId}\nContext JSON:\n${JSON.stringify(context)}`,
           },
         ],
       }),
     { label: seedBookmarkId },
   );
 
-  const content = completion.choices[0]?.message?.content?.trim();
+  const choice = completion.choices[0];
+  if (choice?.finish_reason === "length") {
+    throw new Error("LLM tag alias response truncated at token limit (finish_reason=length).");
+  }
+  const content = choice?.message?.content?.trim();
   if (!content) throw new Error("LLM returned empty tag alias response.");
   const rawJson = parseStructuredJson(content);
   if (!rawJson) throw new Error("LLM response did not contain parseable JSON.");
@@ -421,7 +426,9 @@ async function main() {
       apiKey: modelConfig.apiKey,
       baseURL: modelConfig.baseUrl,
       defaultHeaders: {
+        "X-Tier": "batch",
         "X-User-ID": "williamcallahan.com:bookmarkTagAliases:batch",
+        "X-LGW-Caller-Budget-Ms": String(DEFAULT_TIMEOUT_MS),
         ...gatewayClientHostHeaders(),
       },
       timeout: DEFAULT_TIMEOUT_MS,

@@ -34,6 +34,19 @@ import { emitDeferredContentEvents } from "./upstream-error";
 /** Approximate characters per token for thinking-token estimation */
 const APPROX_CHARS_PER_TOKEN = 4;
 
+/**
+ * Stable KV-cache & gateway affinity key for reusable prefixes >= 1,024 tokens.
+ * Only `terminal_chat` clears that threshold (~1,450–1,950 tokens across tools +
+ * system prompt + static site context); short analysis prefixes stay unpinned.
+ */
+function resolvePromptCacheKey(
+  feature: UpstreamTurnParams["feature"],
+  forcedToolName: string | undefined,
+): string | undefined {
+  if (feature !== "terminal_chat") return undefined;
+  return `williamcallahan.com:terminal_chat:${forcedToolName ?? "all-tools"}:v1`;
+}
+
 export async function executeChatCompletionsTurn(
   requestMessages: OpenAiCompatibleChatMessage[],
   params: UpstreamTurnParams,
@@ -45,6 +58,7 @@ export async function executeChatCompletionsTurn(
       ? allChatTools.filter((t) => t.function.name === forcedToolName)
       : allChatTools
     : undefined;
+  const promptCacheKey = resolvePromptCacheKey(params.feature, forcedToolName);
   const request: OpenAiCompatibleChatCompletionsRequest = {
     model: turnConfig.model,
     messages: requestMessages,
@@ -56,6 +70,7 @@ export async function executeChatCompletionsTurn(
     max_tokens: params.maxTokens,
     ...(params.reasoningEffort == null ? {} : { reasoning_effort: params.reasoningEffort }),
     ...(params.responseFormat ? { response_format: params.responseFormat } : {}),
+    ...(promptCacheKey ? { prompt_cache_key: promptCacheKey } : {}),
   };
   const callArgs = {
     baseUrl: turnConfig.baseUrl,
@@ -64,6 +79,7 @@ export async function executeChatCompletionsTurn(
     signal,
     tier: "production-a" as const,
     workload: `williamcallahan.com:${params.feature}:live` as const,
+    ...(promptCacheKey ? { affinityKey: promptCacheKey } : {}),
   };
 
   let startMeta: { id: string; model: string } | null = null;
@@ -104,7 +120,8 @@ export async function executeChatCompletionsTurn(
     });
   }
 
-  const assistantMessage = upstream.choices[0]?.message;
+  const choice = upstream.choices[0];
+  const assistantMessage = choice?.message;
   if (!assistantMessage) {
     console.warn("[upstream-turn] Upstream returned empty choices array", {
       model: turnConfig.model,
@@ -112,6 +129,16 @@ export async function executeChatCompletionsTurn(
       choicesCount: upstream.choices?.length ?? 0,
     });
     return { kind: "empty" };
+  }
+
+  const truncated = choice.finish_reason === "length";
+  if (truncated) {
+    console.warn("[upstream-turn] Chat completions output truncated at token limit", {
+      feature: params.feature,
+      model: turnConfig.model,
+      responseId: upstream.id,
+      finishReason: choice.finish_reason,
+    });
   }
 
   const toolCalls = assistantMessage.tool_calls ?? [];
@@ -129,7 +156,7 @@ export async function executeChatCompletionsTurn(
         includeStartEvent: !emittedStartEvent,
       });
     }
-    return { kind: "content", text };
+    return { kind: "content", text, ...(truncated ? { truncated: true } : {}) };
   }
 
   const assistantMsg: OpenAiCompatibleChatMessage = {
@@ -157,6 +184,7 @@ export async function executeResponsesTurn(
       ? allResponsesTools.filter((t) => t.name === forcedToolName)
       : allResponsesTools
     : undefined;
+  const promptCacheKey = resolvePromptCacheKey(params.feature, forcedToolName);
   const request = {
     model: turnConfig.model,
     input: requestMessages,
@@ -167,6 +195,7 @@ export async function executeResponsesTurn(
     top_p: params.topP,
     max_output_tokens: params.maxTokens,
     ...(params.reasoningEffort == null ? {} : { reasoning: { effort: params.reasoningEffort } }),
+    ...(promptCacheKey ? { prompt_cache_key: promptCacheKey } : {}),
   };
 
   const callArgs = {
@@ -176,6 +205,7 @@ export async function executeResponsesTurn(
     signal,
     tier: "production-a" as const,
     workload: `williamcallahan.com:${params.feature}:live` as const,
+    ...(promptCacheKey ? { affinityKey: promptCacheKey } : {}),
   };
 
   let startMeta: { id: string; model: string } | null = null;

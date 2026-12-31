@@ -33,12 +33,21 @@ class EndpointCompatibleEmbeddingRequestError extends Error {
     readonly status: number,
     readonly retryAfterMs?: number,
     responseSummary?: string,
+    readonly shouldRetry?: boolean,
   ) {
     super(
       `[endpoint-compatible-embeddings] HTTP ${status} while embedding${responseSummary ? `: ${responseSummary}` : "."}`,
     );
     this.name = "EndpointCompatibleEmbeddingRequestError";
   }
+}
+
+function parseShouldRetryHeader(value: string | null): boolean | undefined {
+  if (!value) return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "false") return false;
+  if (normalized === "true") return true;
+  return undefined;
 }
 
 function summarizeErrorResponse(body: string): string | undefined {
@@ -86,6 +95,7 @@ export function resolveEndpointCompatibleEmbeddingTimeoutMs(
 
 function isRetryableEmbeddingRequestError(error: unknown): boolean {
   if (error instanceof EndpointCompatibleEmbeddingRequestError) {
+    if (error.shouldRetry === false) return false;
     return error.status === HTTP_RATE_LIMITED || error.status >= HTTP_SERVER_ERROR_MIN;
   }
   if (error instanceof DOMException) {
@@ -135,6 +145,28 @@ function buildEmbeddingInputPlan(input: string[]): {
   return { input: plannedInput, ranges };
 }
 
+function validateEmbeddingVector(
+  embedding: number[],
+  itemIndex: number,
+  expectedWidth: number | undefined,
+): number {
+  if (embedding.length === 0) {
+    throw new Error(`Embedding vector at index ${itemIndex} is empty.`);
+  }
+  if (expectedWidth !== undefined && embedding.length !== expectedWidth) {
+    throw new Error(
+      `Inconsistent embedding dimensions at index ${itemIndex}. Expected ${expectedWidth}, received ${embedding.length}.`,
+    );
+  }
+  for (let i = 0; i < embedding.length; i += 1) {
+    const value = embedding[i];
+    if (value === undefined || !Number.isFinite(value)) {
+      throw new TypeError(`Embedding at index ${itemIndex} contains non-finite value at ${i}.`);
+    }
+  }
+  return embedding.length;
+}
+
 function orderResponseEmbeddings(
   data: Array<{ index: number; embedding: number[] }>,
   expectedCount: number,
@@ -147,6 +179,7 @@ function orderResponseEmbeddings(
     ordered[item.index] = item.embedding;
   }
   const complete: number[][] = [];
+  let expectedWidth: number | undefined;
   for (let index = 0; index < expectedCount; index += 1) {
     const embedding = ordered[index];
     if (!embedding) {
@@ -154,6 +187,7 @@ function orderResponseEmbeddings(
         `Embedding count mismatch. Expected ${expectedCount}, received ${data.length}.`,
       );
     }
+    expectedWidth = validateEmbeddingVector(embedding, index, expectedWidth);
     complete.push(embedding);
   }
   return complete;
@@ -233,6 +267,7 @@ export async function embedTextsWithEndpointCompatibleModel(args: {
         "Content-Type": "application/json",
         "X-Tier": args.tier,
         "X-User-ID": args.workload,
+        "X-LGW-Caller-Budget-Ms": String(Math.ceil(timeoutMs)),
         ...gatewayClientHostHeaders(),
       },
       body: JSON.stringify(request),
@@ -241,11 +276,13 @@ export async function embedTextsWithEndpointCompatibleModel(args: {
 
     if (!response.ok) {
       const retryAfterMs = parseRetryAfterMilliseconds(response.headers.get("Retry-After"));
+      const shouldRetry = parseShouldRetryHeader(response.headers.get("x-should-retry"));
       const responseSummary = summarizeErrorResponse(await response.text());
       throw new EndpointCompatibleEmbeddingRequestError(
         response.status,
         retryAfterMs,
         responseSummary,
+        shouldRetry,
       );
     }
 
@@ -262,6 +299,7 @@ export async function embedTextsWithEndpointCompatibleModel(args: {
     maxRetries: retry.maxRetries,
     baseDelay: retry.baseDelayMs,
     maxBackoff: retry.maxDelayMs,
+    jitter: true,
     isRetryable: (error) => {
       // A capped sleep would retry before the provider permits it. Preserve the
       // typed 429 so batch callers can checkpoint its full Retry-After instead.

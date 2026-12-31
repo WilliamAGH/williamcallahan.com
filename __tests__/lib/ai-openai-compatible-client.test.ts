@@ -92,6 +92,7 @@ describe("OpenAI-Compatible AI client adapter", () => {
       expect(requestOptions?.headers).toEqual({
         "X-Tier": "production-a",
         "X-User-ID": "williamcallahan.com:terminal_chat:live",
+        "X-LGW-Caller-Budget-Ms": "30000",
       });
     });
 
@@ -308,12 +309,24 @@ describe("OpenAI-Compatible AI client adapter", () => {
         apiKey: "test-key",
         tier: "production-a",
         workload: "williamcallahan.com:terminal_chat:live",
+        affinityKey: "williamcallahan.com:terminal_chat:all-tools:v1",
         request: {
           model: "test-model",
           messages: [{ role: "user", content: "hello" }],
+          prompt_cache_key: "williamcallahan.com:terminal_chat:all-tools:v1",
         },
         onStart,
         onDelta,
+      });
+      expect(mockChatStream.mock.calls[0]?.[0]?.prompt_cache_key).toBe(
+        "williamcallahan.com:terminal_chat:all-tools:v1",
+      );
+      expect(mockChatStream.mock.calls[0]?.[1]?.headers).toEqual({
+        "X-Tier": "production-a",
+        "X-User-ID": "williamcallahan.com:terminal_chat:live",
+        "X-LGW-Caller-Budget-Ms": "180000",
+        "X-LGW-First-Byte-Budget-S": "120",
+        "X-LGW-Affinity-Key": "williamcallahan.com:terminal_chat:all-tools:v1",
       });
       expect(onStart).toHaveBeenCalledWith({ id: "chatcmpl_1", model: "test-model" });
       expect(onDelta.mock.calls.map(([delta]) => delta)).toEqual(["o", "k"]);

@@ -44,6 +44,10 @@ export interface DynamicResult {
 export interface FormattedContext {
   text: string;
   tokenEstimate: number;
+  /** Invariant static site context safe for system-role prefix caching. */
+  staticText?: string;
+  /** Per-turn variable inventory + dynamic search context (belongs in user role, never system). */
+  dynamicText?: string;
 }
 
 /**
@@ -248,6 +252,10 @@ export interface BuildContextOptions {
  */
 export interface BuildContextResult {
   contextText: string;
+  /** Invariant static site context safe for system-role prefix caching. */
+  staticContextText?: string;
+  /** Per-turn variable inventory + dynamic search context (belongs in user role, never system). */
+  dynamicContextText?: string;
   tokenEstimate: number;
   searchResultCount: number;
   searchDurationMs: number;

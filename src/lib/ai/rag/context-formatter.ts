@@ -53,7 +53,7 @@ function truncateToTokenBudget(
   inventoryText: string,
   dynamicText: string,
   maxTokens: number,
-): { text: string; tokenEstimate: number } {
+): FormattedContext {
   const staticTokens = estimateTokens(staticText);
   const inventoryTokens = estimateTokens(inventoryText);
   const dynamicTokens = estimateTokens(dynamicText);
@@ -61,8 +61,11 @@ function truncateToTokenBudget(
 
   // If within budget, return full context
   if (totalTokens <= maxTokens) {
+    const variableText = `${inventoryText}${dynamicText}`.trim();
     return {
       text: staticText + inventoryText + dynamicText,
+      staticText,
+      dynamicText: variableText,
       tokenEstimate: totalTokens,
     };
   }
@@ -71,8 +74,11 @@ function truncateToTokenBudget(
     const remainingTokens = maxTokens - staticTokens - inventoryTokens;
     const maxDynamicChars = remainingTokens * CHARS_PER_TOKEN;
     const truncatedDynamic = dynamicText.slice(0, maxDynamicChars);
+    const variableText = `${inventoryText}${truncatedDynamic}`.trim();
     return {
       text: staticText + inventoryText + truncatedDynamic,
+      staticText,
+      dynamicText: variableText,
       tokenEstimate: staticTokens + inventoryTokens + estimateTokens(truncatedDynamic),
     };
   }
@@ -83,6 +89,8 @@ function truncateToTokenBudget(
     const truncatedStatic = staticText.slice(0, maxChars) + "\n[Context truncated]";
     return {
       text: truncatedStatic,
+      staticText: truncatedStatic,
+      dynamicText: "",
       tokenEstimate: maxTokens,
     };
   }
@@ -94,6 +102,8 @@ function truncateToTokenBudget(
 
   return {
     text: staticText + truncatedInventory,
+    staticText,
+    dynamicText: truncatedInventory.trim(),
     tokenEstimate: staticTokens + estimateTokens(truncatedInventory),
   };
 }

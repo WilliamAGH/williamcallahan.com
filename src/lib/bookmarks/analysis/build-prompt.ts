@@ -34,8 +34,24 @@ export function buildBookmarkAnalysisSystemPrompt(): string {
 export function buildBookmarkAnalysisUserPrompt(context: BookmarkAnalysisContext): string {
   const sections: string[] = [];
 
-  // Header
+  // Invariant instructions & schema prefix first for prompt KV-cache reuse;
+  // variable per-bookmark metadata and excerpt come last.
   sections.push("Analyze this bookmark and return a JSON object with the structure shown below.");
+  sections.push("");
+  sections.push("EXPECTED JSON RESPONSE:");
+  sections.push(ANALYSIS_LENGTH_INSTRUCTIONS);
+  sections.push(`{
+  "summary": "a concise overview of what this content is about within the character budget",
+  "category": "a concise category label appropriate to the content (e.g., 'Python Library', 'Recipe', 'Research Paper', 'Design Tool', 'Travel Guide', 'Album Review')",
+  "highlights": ["3-5 key points, notable aspects, or main takeaways"],
+  "contextualDetails": {
+    "primaryDomain": "main subject area (e.g., 'Machine Learning', 'Italian Cuisine', 'Jazz Music') or null if not applicable",
+    "format": "format explicitly stated in the supplied description or excerpt, or null",
+    "accessMethod": "access terms explicitly stated in the supplied description or excerpt, or null"
+  },
+  "relatedResources": ["related topics, tools, or references (concise keywords or titles only, no sentences)"],
+  "targetAudience": "who would find this valuable (e.g., 'Developers', 'Home Cooks') - use descriptive text, avoid symbols"
+}`);
   sections.push("");
 
   // Bookmark metadata section
@@ -69,23 +85,6 @@ export function buildBookmarkAnalysisUserPrompt(context: BookmarkAnalysisContext
     sections.push("CONTENT EXCERPT:");
     sections.push(context.contentExcerpt);
   }
-
-  // Response format section
-  sections.push("");
-  sections.push("EXPECTED JSON RESPONSE:");
-  sections.push(ANALYSIS_LENGTH_INSTRUCTIONS);
-  sections.push(`{
-  "summary": "a concise overview of what this content is about within the character budget",
-  "category": "a concise category label appropriate to the content (e.g., 'Python Library', 'Recipe', 'Research Paper', 'Design Tool', 'Travel Guide', 'Album Review')",
-  "highlights": ["3-5 key points, notable aspects, or main takeaways"],
-  "contextualDetails": {
-    "primaryDomain": "main subject area (e.g., 'Machine Learning', 'Italian Cuisine', 'Jazz Music') or null if not applicable",
-    "format": "format explicitly stated in the supplied description or excerpt, or null",
-    "accessMethod": "access terms explicitly stated in the supplied description or excerpt, or null"
-  },
-  "relatedResources": ["related topics, tools, or references (concise keywords or titles only, no sentences)"],
-  "targetAudience": "who would find this valuable (e.g., 'Developers', 'Home Cooks') - use descriptive text, avoid symbols"
-}`);
 
   return sections.join("\n");
 }

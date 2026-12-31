@@ -77,12 +77,19 @@ export async function buildContextForQuery(
   const searchDurationMs = getMonotonicTime() - searchStart;
 
   // Format combined context
-  const { text, tokenEstimate } = formatContext(staticCtx, dynamicResults, inventoryText, {
-    maxTokens,
-  });
+  const { text, staticText, dynamicText, tokenEstimate } = formatContext(
+    staticCtx,
+    dynamicResults,
+    inventoryText,
+    {
+      maxTokens,
+    },
+  );
 
   return {
     contextText: text,
+    ...(staticText !== undefined && { staticContextText: staticText }),
+    ...(dynamicText !== undefined && { dynamicContextText: dynamicText }),
     tokenEstimate,
     searchResultCount: dynamicResults.length,
     searchDurationMs,

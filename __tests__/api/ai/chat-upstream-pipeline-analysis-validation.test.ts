@@ -203,6 +203,9 @@ describe("AI Chat Upstream Pipeline Analysis Validation", () => {
       expect(userPrompt).toContain(
         "contextualDetails or technicalDetails string within 140 characters",
       );
+      expect(userPrompt.indexOf("EXPECTED JSON RESPONSE:")).toBeLessThan(
+        userPrompt.search(/(?:BOOKMARK|BOOK|PROJECT) DATA:/),
+      );
       const ctx = createValidatedContext({ responseFormat });
       mockCallOpenAiCompatibleChatCompletions.mockResolvedValueOnce({
         choices: [{ message: { role: "assistant", content: response() } }],

@@ -4,10 +4,12 @@ import type { ParsedRequestBody } from "@/types/schemas/ai-chat";
 import type { FeatureModelDefaults, ResolvedModelParams } from "@/types/features/ai-chat";
 import { buildBookAnalysisSystemPrompt } from "@/lib/books/analysis/build-prompt";
 import { buildBookmarkAnalysisSystemPrompt } from "@/lib/bookmarks/analysis/build-prompt";
+import { buildProjectAnalysisSystemPrompt } from "@/lib/projects/analysis/build-prompt";
 
 const FEATURE_SYSTEM_PROMPTS: Record<string, string> = {
   "book-analysis": buildBookAnalysisSystemPrompt(),
   "bookmark-analysis": buildBookmarkAnalysisSystemPrompt(),
+  "project-analysis": buildProjectAnalysisSystemPrompt(),
   terminal_chat: `You are a helpful assistant in a terminal interface on williamcallahan.com, the personal website of William Callahan (software engineer, investor, entrepreneur).
 
 Response style:
