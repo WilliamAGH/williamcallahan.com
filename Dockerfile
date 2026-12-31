@@ -59,6 +59,7 @@ ENV HUSKY=0
 
 # 1. Lockfile inputs only, so this layer rebuilds only when dependencies change
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 
 # 2. The init-csp-hashes script and config directory the postinstall step reads
 COPY scripts/init-csp-hashes.ts ./scripts/init-csp-hashes.ts

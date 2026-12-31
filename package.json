@@ -220,7 +220,7 @@
     "eslint-plugin-oxlint": "1.87.0",
     "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-hooks": "^5.2.0",
-    "glob": "^14.0.6",
+    "glob": "^15.0.14",
     "globals": "16.4.0",
     "jiti": "^2.6.1",
     "jsdom": "^26.1.0",
