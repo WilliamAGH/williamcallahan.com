@@ -80,7 +80,7 @@ export const BookmarksWithOptions: React.FC<BookmarksWithOptionsClientProps> = (
   const allTags = activeBookmarks
     .flatMap((bookmark) => getTagsAsStringArray(bookmark.tags))
     .filter((tag, index, self) => tag && self.indexOf(tag) === index)
-    .toSorted((a, b) => a.localeCompare(b));
+    .sort((a, b) => a.localeCompare(b));
 
   const filteredBookmarks = selectedTag
     ? activeBookmarks.filter((bookmark) => {

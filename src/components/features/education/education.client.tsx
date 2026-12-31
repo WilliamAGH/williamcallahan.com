@@ -114,7 +114,7 @@ export function EducationClient({
 
         return true;
       })
-      .toSorted((a, b) => {
+      .sort((a, b) => {
         // Handle sorting
         let valueA: string | number | undefined;
         let valueB: string | number | undefined;

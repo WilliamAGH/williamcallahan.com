@@ -34,8 +34,25 @@ export function buildProjectAnalysisSystemPrompt(): string {
 export function buildProjectAnalysisUserPrompt(context: ProjectAnalysisContext): string {
   const sections: string[] = [];
 
-  // Header
+  // Invariant instructions & schema prefix first for prompt KV-cache reuse;
+  // variable per-project metadata and description come last.
   sections.push("Analyze this project and return a JSON object with the structure shown below.");
+  sections.push("");
+  sections.push("EXPECTED JSON RESPONSE:");
+  sections.push(ANALYSIS_LENGTH_INSTRUCTIONS);
+  sections.push(`{
+  "summary": "a concise overview of what the project does and its purpose within the character budget",
+  "category": "primary category (e.g., 'Developer Tool', 'Web Application', 'Library')",
+  "keyFeatures": ["3-5 key features, capabilities, or notable aspects"],
+  "targetUsers": "description of who would benefit from using this project",
+  "technicalDetails": {
+    "architecture": "architecture pattern (e.g., 'serverless', 'monolith', 'microservices') or null",
+    "complexity": "complexity level (e.g., 'simple utility', 'moderate', 'enterprise-grade') or null",
+    "maturity": "maturity level (e.g., 'experimental', 'production-ready', 'mature') or null"
+  },
+  "relatedProjects": ["similar projects, alternatives, or complementary tools"],
+  "uniqueValue": "what makes this project interesting or innovative"
+}`);
   sections.push("");
 
   // Project metadata section
@@ -67,24 +84,6 @@ export function buildProjectAnalysisUserPrompt(context: ProjectAnalysisContext):
     sections.push("NOTE:");
     sections.push(context.note);
   }
-
-  // Response format section
-  sections.push("");
-  sections.push("EXPECTED JSON RESPONSE:");
-  sections.push(ANALYSIS_LENGTH_INSTRUCTIONS);
-  sections.push(`{
-  "summary": "a concise overview of what the project does and its purpose within the character budget",
-  "category": "primary category (e.g., 'Developer Tool', 'Web Application', 'Library')",
-  "keyFeatures": ["3-5 key features, capabilities, or notable aspects"],
-  "targetUsers": "description of who would benefit from using this project",
-  "technicalDetails": {
-    "architecture": "architecture pattern (e.g., 'serverless', 'monolith', 'microservices') or null",
-    "complexity": "complexity level (e.g., 'simple utility', 'moderate', 'enterprise-grade') or null",
-    "maturity": "maturity level (e.g., 'experimental', 'production-ready', 'mature') or null"
-  },
-  "relatedProjects": ["similar projects, alternatives, or complementary tools"],
-  "uniqueValue": "what makes this project interesting or innovative"
-}`);
 
   return sections.join("\n");
 }

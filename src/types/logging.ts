@@ -24,9 +24,27 @@ export interface StructuredLogEntry {
   requestId?: string;
   operation?: string;
   userId?: string;
+  trace_id?: string;
+  span_id?: string;
+  duration_ms?: number;
   metadata?: { [key: string]: unknown };
   data?: unknown;
   err?: SerializedLogError;
+}
+
+export interface LogSinkEvent {
+  timestamp: string;
+  level: EmittedLogLevel;
+  body: string;
+  traceId?: string;
+  spanId?: string;
+  attributes: { [key: string]: unknown };
+}
+
+export type LogSink = (event: LogSinkEvent) => void;
+
+export interface LogSinkStore {
+  [key: symbol]: LogSink | undefined;
 }
 
 export interface LoggerBindings {

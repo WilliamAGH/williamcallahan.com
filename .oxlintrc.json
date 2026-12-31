@@ -202,6 +202,8 @@
     ],
     "typescript/restrict-template-expressions": "off",
     "unicorn/consistent-function-scoping": "off",
+    "unicorn/no-array-reverse": "off",
+    "unicorn/no-array-sort": "off",
     "unicorn/no-await-expression-member": "warn",
     "unicorn/no-empty-file": "warn",
     "unicorn/no-instanceof-array": "error",
@@ -325,6 +327,12 @@
       "files": ["src/hooks/use-clerk-safe.client.ts"],
       "rules": {
         "react/rules-of-hooks": "off"
+      }
+    },
+    {
+      "files": ["__tests__/components/es2023-array-compat.test.tsx"],
+      "rules": {
+        "no-extend-native": "off"
       }
     }
   ],

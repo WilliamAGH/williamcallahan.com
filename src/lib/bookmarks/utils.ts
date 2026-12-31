@@ -177,7 +177,7 @@ export const calculateBookmarksChecksum = (
   bookmarks: ReadonlyArray<Pick<UnifiedBookmark, "id" | "dateBookmarked" | "modifiedAt">>,
 ): string =>
   [...bookmarks]
-    .toSorted((a, b) => (a.id || "").localeCompare(b.id || ""))
+    .sort((a, b) => (a.id || "").localeCompare(b.id || ""))
     .map((b) => `${b.id}:${b.modifiedAt || b.dateBookmarked}`)
     .join("|");
 

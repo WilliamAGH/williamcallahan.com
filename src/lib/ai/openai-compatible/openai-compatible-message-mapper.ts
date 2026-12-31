@@ -106,21 +106,38 @@ export function toChatRequest(request: OpenAiCompatibleChatCompletionsRequest): 
   if (request.parallel_tool_calls !== undefined)
     baseRequest.parallel_tool_calls = request.parallel_tool_calls;
   if (request.response_format !== undefined) baseRequest.response_format = request.response_format;
+  if (request.prompt_cache_key !== undefined)
+    baseRequest.prompt_cache_key = request.prompt_cache_key;
   return baseRequest;
 }
 
 export function toRequestOptions(args: {
   timeoutMs?: number;
+  firstByteBudgetSeconds?: number;
+  affinityKey?: string;
   signal?: AbortSignal;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;
 }): OpenAIClient.RequestOptions {
-  const options: OpenAIClient.RequestOptions = {
-    headers: {
-      "X-Tier": args.tier,
-      "X-User-ID": args.workload,
-    },
+  const headers: Record<string, string> = {
+    "X-Tier": args.tier,
+    "X-User-ID": args.workload,
   };
+  if (typeof args.timeoutMs === "number" && Number.isFinite(args.timeoutMs) && args.timeoutMs > 0) {
+    headers["X-LGW-Caller-Budget-Ms"] = String(Math.ceil(args.timeoutMs));
+  }
+  if (
+    typeof args.firstByteBudgetSeconds === "number" &&
+    Number.isFinite(args.firstByteBudgetSeconds) &&
+    args.firstByteBudgetSeconds > 0
+  ) {
+    headers["X-LGW-First-Byte-Budget-S"] = String(Math.ceil(args.firstByteBudgetSeconds));
+  }
+  const affinityKey = args.affinityKey?.trim();
+  if (affinityKey) {
+    headers["X-LGW-Affinity-Key"] = affinityKey;
+  }
+  const options: OpenAIClient.RequestOptions = { headers };
   if (typeof args.timeoutMs === "number") options.timeout = args.timeoutMs;
   if (args.signal) options.signal = args.signal;
   return options;

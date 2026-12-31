@@ -139,6 +139,7 @@ describe("embedTextsWithEndpointCompatibleModel", () => {
       const headers = new Headers(init?.headers);
       expect(headers.get("X-Tier")).toBe("batch");
       expect(headers.get("X-User-ID")).toBe("williamcallahan.com:bookmarkIndexEmbedding:batch");
+      expect(headers.get("X-LGW-Caller-Budget-Ms")).toBe("30000");
       expect(headers.get(CLIENT_HOST_HEADER)).toBe(
         gatewayClientHostHeaders()[CLIENT_HOST_HEADER] ?? null,
       );
@@ -329,5 +330,71 @@ describe("embedTextsWithEndpointCompatibleModel", () => {
     if (!(thrown instanceof Error)) throw new Error("Expected an endpoint error.");
     expect(thrown.message).toContain("provider overload:");
     expect(thrown.message).not.toContain("x".repeat(513));
+  });
+
+  it.each([429, 503])(
+    "honors x-should-retry: false on HTTP %s without retrying",
+    async (status) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response("partial array failure", {
+          status,
+          headers: { "x-should-retry": "false" },
+        }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(
+        embedTextsWithEndpointCompatibleModel({
+          config: embeddingConfig,
+          input: ["alpha", "beta"],
+          tier: "batch",
+          workload: "williamcallahan.com:bookmarkIndexEmbedding:batch",
+          retry: { maxRetries: 2, baseDelayMs: 0, maxDelayMs: 0 },
+        }),
+      ).rejects.toThrow(`HTTP ${status}`);
+
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("rejects empty vectors and inconsistent vector widths before returning", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          object: "list",
+          data: [{ object: "embedding", embedding: [], index: 0 }],
+        }),
+      ),
+    );
+    await expect(
+      embedTextsWithEndpointCompatibleModel({
+        config: embeddingConfig,
+        input: ["alpha"],
+        tier: "production-z",
+        workload: "williamcallahan.com:bookmarkSearchEmbedding:live",
+      }),
+    ).rejects.toThrow();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          object: "list",
+          data: [
+            { object: "embedding", embedding: [1, 2], index: 0 },
+            { object: "embedding", embedding: [1, 2, 3], index: 1 },
+          ],
+        }),
+      ),
+    );
+    await expect(
+      embedTextsWithEndpointCompatibleModel({
+        config: embeddingConfig,
+        input: ["alpha", "beta"],
+        tier: "batch",
+        workload: "williamcallahan.com:bookmarkIndexEmbedding:batch",
+      }),
+    ).rejects.toThrow("Inconsistent embedding dimensions");
   });
 });

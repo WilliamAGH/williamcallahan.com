@@ -138,7 +138,7 @@ export type StreamStartMeta = { id: string; model: string };
 /** Result of a single upstream API turn (Chat Completions or Responses) */
 export type UpstreamTurnOutcome =
   | { kind: "empty" }
-  | { kind: "content"; text: string | undefined }
+  | { kind: "content"; text: string | undefined; truncated?: boolean }
   | {
       kind: "tool_calls";
       newMessages: OpenAiCompatibleChatMessage[];
@@ -161,6 +161,8 @@ export type UpstreamRunnerConfig = {
   hasToolSupport: boolean;
   forcedToolName: string | undefined;
   latestUserMessage?: string;
+  /** Variable per-turn RAG context placed in user role; URLs here remain allowlisted. */
+  preloadedContext?: string;
   bookCategory?: string | undefined;
   modelParams: ResolvedModelParams;
   signal: AbortSignal;

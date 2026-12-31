@@ -73,26 +73,111 @@ function buildApiBaseUrl(baseUrl) {
   return url.toString();
 }
 
+const EMBEDDING_RETRY_MAX_ATTEMPTS = 2;
+const EMBEDDING_RETRY_BASE_DELAY_MS = 1_000;
+const EMBEDDING_RETRY_MAX_DELAY_MS = 15_000;
+
+function parseRetryAfterMs(header) {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) ? seconds * 1_000 : undefined;
+  }
+  const retryAt = Date.parse(trimmed);
+  return Number.isNaN(retryAt) ? undefined : Math.max(retryAt - Date.now(), 0);
+}
+
+function orderAndValidateEmbeddings(data, expectedCount) {
+  const ordered = Array.from({ length: expectedCount });
+  for (const item of data) {
+    if (
+      !item ||
+      !Number.isInteger(item.index) ||
+      item.index < 0 ||
+      item.index >= expectedCount ||
+      ordered[item.index] !== undefined
+    ) {
+      throw new Error(`Invalid embedding response index: ${item?.index}`);
+    }
+    if (!Array.isArray(item.embedding) || item.embedding.length !== EMBEDDING_DIMENSIONS) {
+      throw new Error(
+        `Dimensions must be ${EMBEDDING_DIMENSIONS} at index ${item.index}, got ${Array.isArray(item.embedding) ? item.embedding.length : "non-array"}`,
+      );
+    }
+    for (let i = 0; i < item.embedding.length; i += 1) {
+      if (!Number.isFinite(item.embedding[i])) {
+        throw new TypeError(`Non-finite embedding value at item ${item.index}, dim ${i}`);
+      }
+    }
+    ordered[item.index] = item.embedding;
+  }
+  for (let i = 0; i < expectedCount; i += 1) {
+    if (!ordered[i]) {
+      throw new Error(`Count mismatch: expected ${expectedCount}, missing index ${i}`);
+    }
+  }
+  return ordered;
+}
+
 async function embedTexts(apiBaseUrl, apiKey, model, input, timeoutMs, domain) {
-  const res = await fetch(`${apiBaseUrl}/embeddings`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      "X-Tier": "batch",
-      "X-User-ID": `williamcallahan.com:${domain}IndexEmbedding:batch`,
-      ...gatewayClientHostHeaders(),
-    },
-    body: JSON.stringify({ model, input }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
-  const json = await res.json();
-  if (!json?.data || !Array.isArray(json.data)) throw new Error("Invalid response: no data array");
-  const embeddings = [...json.data].toSorted((a, b) => a.index - b.index).map((d) => d.embedding);
-  if (embeddings.length !== input.length)
-    throw new Error(`Count mismatch: expected ${input.length}, got ${embeddings.length}`);
-  return embeddings;
+  for (let attempt = 0; ; attempt += 1) {
+    let res;
+    try {
+      res = await fetch(`${apiBaseUrl}/embeddings`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "X-Tier": "batch",
+          "X-User-ID": `williamcallahan.com:${domain}IndexEmbedding:batch`,
+          "X-LGW-Caller-Budget-Ms": String(Math.ceil(timeoutMs)),
+          ...gatewayClientHostHeaders(),
+        },
+        body: JSON.stringify({ model, input }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      const retryableNetwork =
+        (error instanceof DOMException && error.name === "TimeoutError") ||
+        error instanceof TypeError;
+      if (!retryableNetwork || attempt >= EMBEDDING_RETRY_MAX_ATTEMPTS) throw error;
+      const delayMs = Math.min(
+        EMBEDDING_RETRY_BASE_DELAY_MS * 2 ** attempt * (0.8 + Math.random() * 0.4),
+        EMBEDDING_RETRY_MAX_DELAY_MS,
+      );
+      await new Promise((resolve) => setTimeout(resolve, Math.round(delayMs)));
+      continue;
+    }
+
+    if (!res.ok) {
+      const shouldRetry = res.headers.get("x-should-retry")?.trim().toLowerCase();
+      const retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
+      const retryableStatus = res.status === 429 || res.status >= 500;
+      const body = await res.text();
+      if (
+        shouldRetry !== "false" &&
+        retryableStatus &&
+        attempt < EMBEDDING_RETRY_MAX_ATTEMPTS &&
+        (retryAfterMs === undefined || retryAfterMs <= EMBEDDING_RETRY_MAX_DELAY_MS)
+      ) {
+        const fallbackDelayMs = Math.min(
+          EMBEDDING_RETRY_BASE_DELAY_MS * 2 ** attempt * (0.8 + Math.random() * 0.4),
+          EMBEDDING_RETRY_MAX_DELAY_MS,
+        );
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.round(retryAfterMs ?? fallbackDelayMs)),
+        );
+        continue;
+      }
+      throw new Error(`HTTP ${res.status}: ${body}`);
+    }
+
+    const json = await res.json();
+    if (!json?.data || !Array.isArray(json.data))
+      throw new Error("Invalid response: no data array");
+    return orderAndValidateEmbeddings(json.data, input.length);
+  }
 }
 
 function serializeHalfvec(embedding) {

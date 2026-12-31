@@ -23,6 +23,13 @@ import { sitewideRateLimitMiddleware } from "@/lib/middleware/sitewide-rate-limi
 import { hasClerkAdminRole } from "@/lib/utils/api-utils";
 import { getClientIp, shouldApplyHtmlCachePolicy } from "@/lib/utils/request-utils";
 import { emitStructuredEvent } from "@/lib/utils/logger";
+import { withRequestContext } from "@/lib/utils/request-context";
+import {
+  emitSpan,
+  formatTraceparent,
+  hasActiveSpanSink,
+  resolveOrCreateTraceContext,
+} from "@/lib/observability/trace-context";
 import type { ClerkMiddlewareAuth } from "@clerk/nextjs/server";
 import type { ProxyFunction } from "@/types/middleware";
 
@@ -36,6 +43,74 @@ import type { RequestLog } from "@/types/lib";
 
 const NON_LOGGED_PATHS = new Set(["/favicon.ico", "/robots.txt", "/sitemap.xml"]);
 const NON_LOGGED_PREFIXES = ["/_next/", "/api/"] as const;
+const DURATION_PRECISION_FACTOR = 100;
+const HTTP_SERVER_ERROR_STATUS = 500;
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+const UNCACHEABLE_DIRECTIVE_PATTERN = /\b(?:no-store|private|no-cache)\b/i;
+const KNOWN_HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+const EXACT_ROUTE_BUCKETS = new Set([
+  "/",
+  "/about",
+  "/blog",
+  "/bookmarks",
+  "/books",
+  "/cv",
+  "/education",
+  "/experience",
+  "/investments",
+  "/projects",
+  "/sign-in",
+  "/social",
+  "/thoughts",
+  "/admin",
+  "/admin/upload",
+  "/upload-file",
+  "/stats",
+  "/api/send",
+  "/api/debug",
+  "/api/health",
+  "/api/upload",
+]);
+const PREFIX_ROUTE_BUCKETS: ReadonlyArray<readonly [string, string]> = [
+  ["/blog/tags/", "/blog/tags/:tag"],
+  ["/blog/", "/blog/:slug"],
+  ["/bookmarks/tags/", "/bookmarks/tags/:tag"],
+  ["/bookmarks/domain/", "/bookmarks/domain/:domain"],
+  ["/bookmarks/", "/bookmarks/:slug"],
+  ["/books/", "/books/:slug"],
+  ["/projects/", "/projects/:slug"],
+  ["/thoughts/", "/thoughts/:slug"],
+  ["/admin/", "/admin/:subpath"],
+  ["/stats/", "/stats/:subpath"],
+  ["/api/debug/", "/api/debug"],
+  ["/api/health/", "/api/health/:subpath"],
+  ["/api/assets/", "/api/assets/:id"],
+  ["/api/books/cover/", "/api/books/cover/:id"],
+  ["/api/og/", "/api/og/:entity"],
+  ["/api/admin/", "/api/admin/:subpath"],
+  ["/api/upload/", "/api/upload"],
+  ["/api/", "/api/:other"],
+  ["/_next/image", "/_next/image"],
+];
+
+function normalizeHttpMethod(method: string): string {
+  const upper = method.toUpperCase();
+  return KNOWN_HTTP_METHODS.has(upper) ? upper : "_OTHER";
+}
+
+function normalizeProxyRouteBucket(pathname: string): string {
+  if (EXACT_ROUTE_BUCKETS.has(pathname)) return pathname;
+  for (const [prefix, bucket] of PREFIX_ROUTE_BUCKETS) {
+    if (pathname.startsWith(prefix)) return bucket;
+  }
+  return "/:other";
+}
+
+function sanitizeRequestId(raw: string | null): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || !REQUEST_ID_PATTERN.test(trimmed)) return undefined;
+  return trimmed;
+}
 
 function shouldLogRequest(pathname: string, method: string): boolean {
   if (method !== "GET") return false;
@@ -121,59 +196,120 @@ function setCacheHeaders(response: NextResponse, url: string, isDev: boolean): v
  * @returns The modified response with added headers
  */
 async function proxyHandler(request: NextRequest): Promise<NextResponse> {
+  const startedAt = performance.now();
   const { pathname } = request.nextUrl;
+  const methodBucket = normalizeHttpMethod(request.method);
+  const routeBucket = normalizeProxyRouteBucket(pathname);
+  const tracingActive = hasActiveSpanSink();
+  const traceContext = resolveOrCreateTraceContext(request.headers.get("traceparent"), {
+    sampledByDefault: tracingActive,
+  });
+  const traceparent = formatTraceparent(traceContext);
+  const requestId = sanitizeRequestId(request.headers.get("x-request-id")) ?? traceContext.traceId;
 
-  const rateLimitResponse = sitewideRateLimitMiddleware(request);
-  if (rateLimitResponse) return rateLimitResponse;
-  // SECURITY: Block debug endpoints in production
-  if (pathname.startsWith("/api/debug") && process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
+  const finalizeResponse = (response: NextResponse, terminated: boolean): NextResponse => {
+    const cacheControl = response.headers.get("cache-control") ?? "";
+    const isUncacheable = terminated || UNCACHEABLE_DIRECTIVE_PATTERN.test(cacheControl);
+    // Avoid echoing request-scoped traceparent onto cacheable public CDN responses.
+    if (isUncacheable) {
+      response.headers.set("traceparent", traceparent);
+    }
+    if (tracingActive) {
+      const endedAt = performance.now();
+      emitSpan({
+        traceId: traceContext.traceId,
+        spanId: traceContext.spanId,
+        ...(traceContext.parentSpanId ? { parentSpanId: traceContext.parentSpanId } : {}),
+        name: `proxy ${methodBucket} ${routeBucket}`,
+        kind: "internal",
+        startTimeMs: performance.timeOrigin + startedAt,
+        endTimeMs: performance.timeOrigin + endedAt,
+        status: terminated
+          ? response.status >= HTTP_SERVER_ERROR_STATUS
+            ? "error"
+            : "ok"
+          : "unset",
+        attributes: {
+          component: "proxy",
+          "http.request.method": methodBucket,
+          "http.route": routeBucket,
+          ...(terminated ? { "http.response.status_code": response.status } : {}),
+        },
+      });
+    }
+    return response;
+  };
 
-  const analyticsResponse = retiredAnalyticsResponse(pathname);
+  return withRequestContext(
+    {
+      requestId,
+      operation: `${methodBucket} ${routeBucket}`,
+      traceId: traceContext.traceId,
+      spanId: traceContext.spanId,
+      traceFlags: traceContext.traceFlags,
+    },
+    async () => {
+      const rateLimitResponse = sitewideRateLimitMiddleware(request);
+      if (rateLimitResponse) return finalizeResponse(rateLimitResponse, true);
+      // SECURITY: Block debug endpoints in production
+      if (pathname.startsWith("/api/debug") && process.env.NODE_ENV === "production") {
+        return finalizeResponse(NextResponse.json({ error: "Not found" }, { status: 404 }), true);
+      }
 
-  // If the request is for a .map file, let Next.js handle it directly
-  // without applying our custom headers or logic.
-  if (pathname.endsWith(".map") && !analyticsResponse) {
-    return NextResponse.next(); // Pass through without modifications
-  }
+      const analyticsResponse = retiredAnalyticsResponse(pathname);
 
-  const response = analyticsResponse ?? NextResponse.next();
-  const ip = getClientIp(request.headers);
+      // If the request is for a .map file, let Next.js handle it directly
+      // without applying our custom headers or logic.
+      if (pathname.endsWith(".map") && !analyticsResponse) {
+        return NextResponse.next(); // Pass through without modifications
+      }
 
-  setSecurityHeaders(response);
-  if (isExcludedFromSearchIndexing(request)) {
-    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-  }
+      const forwardedHeaders = new Headers(request.headers);
+      forwardedHeaders.set("traceparent", traceparent);
+      const response =
+        analyticsResponse ?? NextResponse.next({ request: { headers: forwardedHeaders } });
+      const ip = getClientIp(request.headers);
 
-  const csp = await buildCspHeader();
-  response.headers.set("Content-Security-Policy", csp);
+      setSecurityHeaders(response);
+      if (isExcludedFromSearchIndexing(request)) {
+        response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+      }
 
-  // Apply cache headers only to routes covered by the proxy matcher.
-  const url = request.nextUrl.pathname;
-  const isDev = process.env.NODE_ENV === "development";
+      const csp = await buildCspHeader();
+      response.headers.set("Content-Security-Policy", csp);
 
-  if (!analyticsResponse) setCacheHeaders(response, url, isDev);
+      // Apply cache headers only to routes covered by the proxy matcher.
+      const url = request.nextUrl.pathname;
+      const isDev = process.env.NODE_ENV === "development";
 
-  if (shouldLogRequest(pathname, request.method)) {
-    // Log the request with the real IP
-    const log: RequestLog = {
-      timestamp: new Date().toISOString(),
-      type: "server_pageview",
-      data: {
-        path: request.nextUrl.pathname,
-        fullPath: request.nextUrl.pathname + request.nextUrl.search,
-        method: request.method,
-        clientIp: ip,
-        userAgent: request.headers.get("user-agent") || "unknown",
-        referer: request.headers.get("referer") || "direct",
-      },
-    };
+      if (!analyticsResponse) setCacheHeaders(response, url, isDev);
 
-    emitStructuredEvent("info", { ...log });
-  }
+      if (shouldLogRequest(pathname, request.method)) {
+        const proxyDurationMs =
+          Math.round(Math.max(0, performance.now() - startedAt) * DURATION_PRECISION_FACTOR) /
+          DURATION_PRECISION_FACTOR;
+        const log: RequestLog = {
+          timestamp: new Date().toISOString(),
+          type: "server_pageview",
+          proxy_duration_ms: proxyDurationMs,
+          trace_id: traceContext.traceId,
+          span_id: traceContext.spanId,
+          data: {
+            path: request.nextUrl.pathname,
+            fullPath: request.nextUrl.pathname + request.nextUrl.search,
+            method: request.method,
+            clientIp: ip,
+            userAgent: request.headers.get("user-agent") || "unknown",
+            referer: request.headers.get("referer") || "direct",
+          },
+        };
 
-  return response;
+        emitStructuredEvent("info", { ...log });
+      }
+
+      return finalizeResponse(response, analyticsResponse !== null);
+    },
+  );
 }
 
 /** Create the proxy handler - conditionally wraps with Clerk if configured. */

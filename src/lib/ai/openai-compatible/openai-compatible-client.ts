@@ -38,7 +38,12 @@ import {
 } from "./openai-compatible-message-mapper";
 
 const DEFAULT_REQUEST_OPTIONS = { timeoutMs: 30_000, maxRetries: 1 } as const;
-const INTERACTIVE_STREAM_REQUEST_OPTIONS = { timeoutMs: 180_000, maxRetries: 0 } as const;
+const INTERACTIVE_STREAM_FIRST_BYTE_BUDGET_S = 120;
+const INTERACTIVE_STREAM_REQUEST_OPTIONS = {
+  timeoutMs: 180_000,
+  maxRetries: 0,
+  firstByteBudgetSeconds: INTERACTIVE_STREAM_FIRST_BYTE_BUDGET_S,
+} as const;
 
 const clientByConfig = new Map<string, OpenAIClient>();
 
@@ -72,7 +77,7 @@ function resolveClient(args: { baseUrl: string; apiKey?: string }): OpenAIClient
 
 function resolveRequestOptions(
   args: Parameters<typeof toRequestOptions>[0] & { baseUrl: string },
-  defaults: { timeoutMs: number; maxRetries: number },
+  defaults: { timeoutMs: number; maxRetries: number; firstByteBudgetSeconds?: number },
 ): OpenAIClient.RequestOptions {
   let timeoutMs = args.timeoutMs;
   if (timeoutMs === undefined) {
@@ -85,7 +90,15 @@ function resolveRequestOptions(
     });
     timeoutMs = defaults.timeoutMs;
   }
-  return { ...toRequestOptions({ ...args, timeoutMs }), maxRetries: defaults.maxRetries };
+  const firstByteBudgetSeconds =
+    args.firstByteBudgetSeconds ??
+    (defaults.firstByteBudgetSeconds !== undefined
+      ? Math.min(Math.ceil(timeoutMs / 1000), defaults.firstByteBudgetSeconds)
+      : undefined);
+  return {
+    ...toRequestOptions({ ...args, timeoutMs, firstByteBudgetSeconds }),
+    maxRetries: defaults.maxRetries,
+  };
 }
 
 function validateChatRequest(request: OpenAiCompatibleChatCompletionsRequest) {
@@ -179,6 +192,7 @@ export async function callOpenAiCompatibleChatCompletions(args: {
   request: OpenAiCompatibleChatCompletionsRequest;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;
+  affinityKey?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<OpenAiCompatibleChatCompletionsResponse> {
@@ -197,6 +211,7 @@ export async function streamOpenAiCompatibleChatCompletions(args: {
   request: OpenAiCompatibleChatCompletionsRequest;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;
+  affinityKey?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
   onStart?: (meta: { id: string; model: string }) => void;
@@ -253,6 +268,7 @@ export async function callOpenAiCompatibleResponses(args: {
   request: OpenAiCompatibleResponsesRequest;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;
+  affinityKey?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<OpenAiCompatibleResponsesResponse> {
@@ -274,6 +290,7 @@ export async function streamOpenAiCompatibleResponses(args: {
   request: OpenAiCompatibleResponsesRequest;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;
+  affinityKey?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
   onStart?: (meta: { id: string; model: string }) => void;

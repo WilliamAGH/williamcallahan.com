@@ -201,6 +201,12 @@ function readHeaderValue(headers, name) {
   return null;
 }
 
+function hasNoRetryHeader(error) {
+  if (!error || typeof error !== "object" || !("headers" in error)) return false;
+  const raw = readHeaderValue(error.headers, "x-should-retry");
+  return typeof raw === "string" && raw.trim().toLowerCase() === "false";
+}
+
 function parseRetryAfterMilliseconds(error) {
   if (!error || typeof error !== "object" || !("headers" in error)) return undefined;
   const raw = readHeaderValue(error.headers, "retry-after");
@@ -260,7 +266,7 @@ export async function withTransientAiRetry(operation, options = {}) {
     try {
       return await operation();
     } catch (error) {
-      if (!isTransientAliasAiError(error) || attempt >= maxRetries) {
+      if (hasNoRetryHeader(error) || !isTransientAliasAiError(error) || attempt >= maxRetries) {
         throw error;
       }
       const retryAfterMs = parseRetryAfterMilliseconds(error);

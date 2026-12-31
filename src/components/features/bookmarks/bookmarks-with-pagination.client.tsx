@@ -120,7 +120,7 @@ export const BookmarksWithPagination: React.FC<BookmarksWithPaginationClientProp
     return bookmarks
       .flatMap((bookmark: UnifiedBookmark) => getTagsAsStringArray(bookmark.tags))
       .filter((t, i, self) => t && self.indexOf(t) === i)
-      .toSorted((a, b) => a.localeCompare(b));
+      .sort((a, b) => a.localeCompare(b));
   }, [bookmarks]);
 
   const filteredBookmarks = useMemo(() => {

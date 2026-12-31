@@ -34,8 +34,25 @@ export function buildBookAnalysisSystemPrompt(): string {
 export function buildBookAnalysisUserPrompt(context: BookAnalysisContext): string {
   const sections: string[] = [];
 
-  // Header
+  // Invariant instructions & schema prefix first for prompt KV-cache reuse;
+  // variable per-book metadata and description come last.
   sections.push("Analyze this book and return a JSON object with the structure shown below.");
+  sections.push("");
+  sections.push("EXPECTED JSON RESPONSE:");
+  sections.push(ANALYSIS_LENGTH_INSTRUCTIONS);
+  sections.push(`{
+  "summary": "a concise overview of the book's content and significance within the character budget",
+  "category": "first supplied catalog genre or Unclassified if none was supplied",
+  "keyThemes": ["3-5 key themes, ideas, or takeaways from the book"],
+  "idealReader": "description of who would benefit most from reading this book",
+  "contextualDetails": {
+    "writingStyle": "writing style (e.g., 'academic', 'conversational', 'narrative') or null",
+    "readingLevel": "difficulty/depth level (e.g., 'introductory', 'intermediate', 'expert') or null",
+    "commitment": "reading commitment (e.g., 'quick read', 'deep dive', 'reference') or null"
+  },
+  "relatedReading": ["related books, authors, or topics worth exploring"],
+  "whyItMatters": "why this book matters or what makes it stand out"
+}`);
   sections.push("");
 
   // Book metadata section
@@ -75,24 +92,6 @@ export function buildBookAnalysisUserPrompt(context: BookAnalysisContext): strin
     sections.push("READER'S THOUGHTS:");
     sections.push(context.thoughts);
   }
-
-  // Response format section
-  sections.push("");
-  sections.push("EXPECTED JSON RESPONSE:");
-  sections.push(ANALYSIS_LENGTH_INSTRUCTIONS);
-  sections.push(`{
-  "summary": "a concise overview of the book's content and significance within the character budget",
-  "category": "first supplied catalog genre or Unclassified if none was supplied",
-  "keyThemes": ["3-5 key themes, ideas, or takeaways from the book"],
-  "idealReader": "description of who would benefit most from reading this book",
-  "contextualDetails": {
-    "writingStyle": "writing style (e.g., 'academic', 'conversational', 'narrative') or null",
-    "readingLevel": "difficulty/depth level (e.g., 'introductory', 'intermediate', 'expert') or null",
-    "commitment": "reading commitment (e.g., 'quick read', 'deep dive', 'reference') or null"
-  },
-  "relatedReading": ["related books, authors, or topics worth exploring"],
-  "whyItMatters": "why this book matters or what makes it stand out"
-}`);
 
   return sections.join("\n");
 }

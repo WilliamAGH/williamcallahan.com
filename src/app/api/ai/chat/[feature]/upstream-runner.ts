@@ -79,14 +79,17 @@ function resolveToolContent(
   outcomeText: string | undefined,
   toolObservedResults: Array<{ title: string; url: string }>,
   messages: OpenAiCompatibleChatMessage[],
+  preloadedContext?: string,
 ): ToolContentResolution {
   if (outcomeText) {
+    const instructionSources = messages.flatMap((message) =>
+      message.role === "system" ? [message.content] : [],
+    );
+    if (preloadedContext) instructionSources.push(preloadedContext);
     const sanitized = sanitizeBookmarkLinksAgainstAllowlist({
       text: outcomeText,
       observedResults: toolObservedResults,
-      instructions: messages
-        .flatMap((message) => (message.role === "system" ? [message.content] : []))
-        .join("\n"),
+      instructions: instructionSources.join("\n"),
     });
     if (!sanitized.hadDisallowedLink) {
       return { source: "model", text: sanitized.sanitizedText };
@@ -108,12 +111,14 @@ function handleAnalysisValidation(params: {
   messageId: string;
   analysisFeature: AnalysisFeatureId;
   outcomeText: string | undefined;
+  truncated?: boolean;
   bookCategory: string | undefined;
   attemptsSoFar: number;
   fallbackModel: string | undefined;
   activeModel: string;
 }): AnalysisHandleResult {
-  const { analysisFeature, outcomeText, attemptsSoFar, fallbackModel, activeModel } = params;
+  const { analysisFeature, outcomeText, truncated, attemptsSoFar, fallbackModel, activeModel } =
+    params;
   const text = typeof outcomeText === "string" ? outcomeText.trim() : "";
   if (text.length === 0) {
     console.warn("[upstream-pipeline] Analysis output missing content; validating empty response", {
@@ -123,7 +128,12 @@ function handleAnalysisValidation(params: {
       model: activeModel,
     });
   }
-  const validation = validateAnalysisOutput(analysisFeature, text, params.bookCategory);
+  const validation = truncated
+    ? {
+        ok: false as const,
+        reason: "Response was truncated at the output token limit (finish_reason=length).",
+      }
+    : validateAnalysisOutput(analysisFeature, text, params.bookCategory);
   if (!("reason" in validation)) return { action: "done", text: validation.normalizedText };
   const nextAttempt = attemptsSoFar + 1;
   if (nextAttempt < MAX_ANALYSIS_VALIDATION_ATTEMPTS) {
@@ -329,6 +339,7 @@ async function handleContentOutcome(ctx: ContentOutcomeCtx): Promise<ContentOutc
       ctx.result.text,
       ctx.loopState.toolObservedResults,
       ctx.args.messages,
+      ctx.args.preloadedContext,
     );
     if (resolution.source === "deterministic_fallback") {
       const forcedFallback = await resolveForcedToolFallback(ctx);
@@ -346,6 +357,7 @@ async function handleContentOutcome(ctx: ContentOutcomeCtx): Promise<ContentOutc
       messageId: ctx.args.messageId,
       analysisFeature: ctx.analysisFeature,
       outcomeText: ctx.result.text,
+      truncated: ctx.result.truncated,
       bookCategory: ctx.args.bookCategory,
       attemptsSoFar: ctx.loopState.analysisValidationAttempts,
       fallbackModel: ctx.args.fallbackModel,
@@ -364,5 +376,13 @@ async function handleContentOutcome(ctx: ContentOutcomeCtx): Promise<ContentOutc
     throw new AnalysisOutputValidationError(result.message);
   }
   if (ctx.result.text) return { done: true, text: ctx.done(ctx.result.text) };
+  if (ctx.result.truncated) {
+    throw Object.assign(
+      new Error(
+        `[upstream-pipeline] Upstream chat response was truncated at the token limit before producing text (${ctx.args.feature}).`,
+      ),
+      { status: 502 },
+    );
+  }
   return { done: false, retry: false };
 }

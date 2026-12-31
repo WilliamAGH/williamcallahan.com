@@ -48,6 +48,7 @@ ENV HUSKY=0
 ENV pnpm_config_virtual_store_type=project
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 # The postinstall step (init-csp-hashes) reads these
 COPY scripts/init-csp-hashes.ts ./scripts/init-csp-hashes.ts
 COPY config ./config

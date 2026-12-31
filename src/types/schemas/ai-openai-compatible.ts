@@ -191,6 +191,7 @@ export const openAiCompatibleChatCompletionsRequestSchema = z.object({
   tool_choice: openAiCompatibleToolChoiceSchema.optional(),
   parallel_tool_calls: z.boolean().optional(),
   response_format: openAiCompatibleResponseFormatSchema.optional(),
+  prompt_cache_key: z.string().min(1).optional(),
 });
 
 export type OpenAiCompatibleChatCompletionsRequest = z.infer<
@@ -249,6 +250,7 @@ export const openAiCompatibleResponsesRequestSchema = z
     tools: z.array(openAiCompatibleResponsesFunctionToolSchema).optional(),
     tool_choice: openAiCompatibleResponsesToolChoiceSchema.optional(),
     parallel_tool_calls: z.boolean().optional(),
+    prompt_cache_key: z.string().min(1).optional(),
     reasoning: z
       .object({
         effort: reasoningEffortSchema.nullable().optional(),
@@ -335,7 +337,7 @@ export const endpointCompatibleEmbeddingsResponseSchema = z.object({
     .array(
       z.object({
         object: z.literal("embedding"),
-        embedding: z.array(z.number()),
+        embedding: z.array(z.number()).min(1),
         index: z.number().int().nonnegative(),
       }),
     )

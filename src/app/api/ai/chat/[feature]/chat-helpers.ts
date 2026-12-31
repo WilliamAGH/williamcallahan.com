@@ -206,7 +206,12 @@ function shouldIncludeInventory(userMessage: string, isPaginating: boolean): boo
 export async function buildRagContextForChat(
   feature: string,
   parsedBody: ParsedRequestBody,
-): Promise<{ augmentedPrompt: string | undefined; status: RagContextStatus }> {
+): Promise<{
+  augmentedPrompt: string | undefined;
+  staticPrompt?: string | undefined;
+  dynamicPrompt?: string | undefined;
+  status: RagContextStatus;
+}> {
   if (feature !== "terminal_chat") {
     return { augmentedPrompt: undefined, status: "not_applicable" };
   }
@@ -238,27 +243,34 @@ export async function buildRagContextForChat(
       },
     });
 
+    const splitContext = {
+      ...(ragContext.staticContextText !== undefined && {
+        staticPrompt: ragContext.staticContextText,
+      }),
+      ...(ragContext.dynamicContextText ? { dynamicPrompt: ragContext.dynamicContextText } : {}),
+    };
+
     if (ragContext.retrievalStatus === "success") {
-      return { augmentedPrompt: ragContext.contextText, status: "included" };
+      return { augmentedPrompt: ragContext.contextText, ...splitContext, status: "included" };
     } else if (ragContext.retrievalStatus === "partial") {
       logger.warn("[AI Chat] RAG context retrieval partial", {
         failedScopes: ragContext.failedScopes,
       });
-      return { augmentedPrompt: ragContext.contextText, status: "partial" };
+      return { augmentedPrompt: ragContext.contextText, ...splitContext, status: "partial" };
     } else {
       logger.error("[AI Chat] RAG context retrieval failed", {
         status: ragContext.retrievalStatus,
       });
       // contextText always contains static context (biography, home page highlights)
       // even when dynamic retrieval fails; discarding it leaves the model ungrounded
-      return { augmentedPrompt: ragContext.contextText, status: "failed" };
+      return { augmentedPrompt: ragContext.contextText, ...splitContext, status: "failed" };
     }
   } catch (error) {
     logger.error("[AI Chat] RAG context retrieval exception:", { error });
     // Static context (biography, home page highlights) is always available in-memory;
     // inject it so the model has grounding facts even when the full RAG pipeline throws
     const fallbackContext = formatStaticContext(getStaticContext());
-    return { augmentedPrompt: fallbackContext, status: "failed" };
+    return { augmentedPrompt: fallbackContext, staticPrompt: fallbackContext, status: "failed" };
   }
 }
 
