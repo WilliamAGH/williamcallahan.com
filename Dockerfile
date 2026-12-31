@@ -163,6 +163,7 @@ RUN bash -c 'set -euo pipefail \
 # After `next build`, scripts/archive-static-assets.ts copies .next/static/chunks to the CDN
 # bucket, so every release's hashed chunks exist there before its rollout starts
 # (docs/ops/deployment.md "Static asset archive"); a failed copy fails the build.
+# Drop Turbopack's build-only cache before the runtime stage copies .next.
 # Credentials are mounted directly as environment variables. Public build
 # configuration uses canonical secret filenames and only replaces ARG/ENV values
 # when present, so absent optional secrets cannot erase build arguments.
@@ -197,7 +198,7 @@ RUN --mount=type=cache,id=corepack-${TARGETARCH},target=/root/.cache/node/corepa
       && pnpm run build \
       && pnpm exec tsx scripts/archive-static-assets.ts \
       && printf %s "${release_id}" > /app/.next/RELEASE_ID \
-      && (find /app/.next/cache -type f -mtime +5 -delete 2>/dev/null || true)'
+      && rm -rf -- /app/.next/cache/turbopack'
 
 # ---------- Runtime stage ----------
 # Production image, copy all the files and run next
