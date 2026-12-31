@@ -45,7 +45,8 @@ export async function register(): Promise<void> {
   }
 
   /** Sentry (Node) **/
-  if (process.env.NODE_ENV === "production" && process.env.SENTRY_DSN) {
+  const sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim();
+  if (process.env.NODE_ENV === "production" && sentryDsn) {
     const Sentry = await import("@sentry/nextjs");
     // Ref: @sentry/nextjs 10.27.0 server/index.js:111 — SDK defaults environment to
     // SENTRY_ENVIRONMENT || VERCEL_ENV || NODE_ENV. We override with a deployment-
@@ -53,7 +54,7 @@ export async function register(): Promise<void> {
     // alpha/dev/production deployments instead of showing a generic "production".
     const { resolveSentryEnvironment } = await import("@/lib/sentry/resolve-environment");
     Sentry.init({
-      dsn: process.env.SENTRY_DSN,
+      dsn: sentryDsn,
       release: releaseVersion,
       environment: resolveSentryEnvironment(),
       // Next.js 16 cache components can throw `next-prerender-crypto` when
