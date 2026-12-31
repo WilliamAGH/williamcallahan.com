@@ -10,9 +10,12 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // This endpoint proxies Sentry events from the client `tunnel` option to the Sentry ingest URL
 export async function POST(request: NextRequest) {
-  const dsn = process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN;
+  const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
   if (!dsn) {
-    return NextResponse.json({ error: "SENTRY_DSN is not configured" }, { status: 500 });
+    return NextResponse.json(
+      { error: "NEXT_PUBLIC_SENTRY_DSN is not configured" },
+      { status: 500 },
+    );
   }
 
   // Parse DSN to build the envelope endpoint
@@ -28,8 +31,8 @@ export async function POST(request: NextRequest) {
     ingestHost = url.host;
     envelopeUrl = `${url.protocol}//${ingestHost}/api/${projectId}/envelope/`;
   } catch {
-    console.error("Failed to parse SENTRY_DSN:", "Invalid URL");
-    return NextResponse.json({ error: "Invalid SENTRY_DSN format" }, { status: 500 });
+    console.error("Failed to parse NEXT_PUBLIC_SENTRY_DSN:", "Invalid URL");
+    return NextResponse.json({ error: "Invalid NEXT_PUBLIC_SENTRY_DSN format" }, { status: 500 });
   }
 
   // Forward the raw request body to Sentry

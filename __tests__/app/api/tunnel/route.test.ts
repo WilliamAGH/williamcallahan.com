@@ -28,8 +28,7 @@ function createTunnelRequest(headers: Record<string, string> = {}): NextRequest 
 
 describe("POST /api/tunnel", () => {
   beforeEach(() => {
-    vi.stubEnv("SENTRY_DSN", TEST_DSN);
-    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", TEST_DSN);
   });
 
   afterEach(() => {
@@ -124,20 +123,20 @@ describe("POST /api/tunnel", () => {
     expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("returns 500 without logging DSN credentials or query tokens when SENTRY_DSN is malformed", async () => {
+  it("returns 500 without logging DSN credentials or query tokens when NEXT_PUBLIC_SENTRY_DSN is malformed", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.stubEnv("SENTRY_DSN", "https://secret_token@bad host/456?token=abc");
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://secret_token@bad host/456?token=abc");
 
     const response = await POST(createTunnelRequest());
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "Invalid SENTRY_DSN format" });
+    expect(await response.json()).toEqual({ error: "Invalid NEXT_PUBLIC_SENTRY_DSN format" });
     expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
 
     const loggedOutput = consoleErrorSpy.mock.calls[0]
       ?.map((part) => (typeof part === "string" ? part : inspect(part)))
       .join(" ");
-    expect(loggedOutput).toBe("Failed to parse SENTRY_DSN: Invalid URL");
+    expect(loggedOutput).toBe("Failed to parse NEXT_PUBLIC_SENTRY_DSN: Invalid URL");
     expect(loggedOutput).not.toContain("secret_token");
     expect(loggedOutput).not.toContain("token=abc");
     expect(loggedOutput).not.toContain("bad host");

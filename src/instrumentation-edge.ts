@@ -17,21 +17,15 @@ let sentryInitialized = false;
 import { resolveSentryEnvironment } from "@/lib/sentry/resolve-environment";
 
 function resolveEdgeDsn(): string | null {
-  const privateDsn = process.env.SENTRY_DSN?.trim();
-  if (privateDsn && privateDsn.length > 0) {
-    console.info("[EdgeInstrumentation] Using SENTRY_DSN for edge Sentry initialization.");
-    return privateDsn;
-  }
-
   const publicDsn = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim();
   if (publicDsn && publicDsn.length > 0) {
-    console.warn(
-      "[EdgeInstrumentation] SENTRY_DSN missing; falling back to NEXT_PUBLIC_SENTRY_DSN for edge Sentry initialization.",
+    console.info(
+      "[EdgeInstrumentation] Using NEXT_PUBLIC_SENTRY_DSN for edge Sentry initialization.",
     );
     return publicDsn;
   }
 
-  console.error("[EdgeInstrumentation] No DSN found in SENTRY_DSN or NEXT_PUBLIC_SENTRY_DSN.");
+  console.error("[EdgeInstrumentation] No DSN found in NEXT_PUBLIC_SENTRY_DSN.");
   return null;
 }
 

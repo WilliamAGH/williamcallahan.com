@@ -155,8 +155,9 @@ describe("node instrumentation register", () => {
       ...ORIGINAL_ENV,
       NODE_ENV: "production",
       NEXT_PHASE: "",
-      SENTRY_DSN: "https://public@example.com/1",
+      NEXT_PUBLIC_SENTRY_DSN: "https://public@example.com/1",
     };
+    delete process.env.SENTRY_DSN;
     globalThis.INSTRUMENTATION_NODE_INSTALLED = undefined;
     vi.resetModules();
     vi.doUnmock("../../src/instrumentation-node");
