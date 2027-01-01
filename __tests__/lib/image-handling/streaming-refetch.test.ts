@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { vi, type Mock } from "vitest";
+import { vi } from "vitest";
 import { NextRequest } from "next/server";
 import { ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { Readable } from "node:stream";
@@ -55,7 +55,7 @@ vi.mock("@aws-sdk/lib-storage", () => {
         ? Promise.resolve({ Location: "https://bucket.s3.amazonaws.com/key" })
         : new Promise<{ Location: string }>(() => undefined),
     );
-    on = vi.fn<() => MockUploadInstance>(() => this);
+    on = vi.fn<() => MockUploadInstance>((): MockUploadInstance => this);
 
     constructor() {
       uploadInstances.push(this);
@@ -78,8 +78,8 @@ vi.mock("@/lib/s3/objects", () => ({
   deleteFromS3: vi.fn<typeof deleteFromS3>(),
 }));
 
-const mockFetchWithTimeout = fetchWithTimeout as Mock;
-const mockCheckIfS3ObjectExists = checkIfS3ObjectExists as Mock;
+const mockFetchWithTimeout = vi.mocked(fetchWithTimeout);
+const mockCheckIfS3ObjectExists = vi.mocked(checkIfS3ObjectExists);
 
 describe("UnifiedImageService streaming fallback", () => {
   beforeEach(() => {
@@ -104,36 +104,17 @@ describe("UnifiedImageService streaming fallback", () => {
   });
 
   it("re-fetches when response body is already used before buffering", async () => {
-    // Create a mock response that reports bodyUsed: true
-    const firstResponse = {
-      status: 200,
-      ok: true,
-      headers: new Headers({ "content-type": "image/png" }),
-      bodyUsed: true,
-      arrayBuffer: () => Promise.reject(new Error("Body already used")),
-    } as unknown as Response;
-
-    const secondResponse = {
-      status: 200,
-      headers: new Headers({ "content-type": "image/png" }),
-      ok: true,
-      bodyUsed: false,
-      arrayBuffer: () => {
-        const arr = new Uint8Array([4, 5, 6]);
-        return Promise.resolve(arr.buffer);
-      },
-    } as unknown as Response;
+    const headers = { "content-type": "image/png" };
+    const firstResponse = new Response(new Uint8Array([1, 2, 3]), { headers });
+    await firstResponse.arrayBuffer();
+    const secondResponse = new Response(new Uint8Array([4, 5, 6]), { headers });
 
     mockFetchWithTimeout.mockResolvedValueOnce(firstResponse).mockResolvedValueOnce(secondResponse);
 
     const service = new UnifiedImageService();
     const result = await service.getImage("https://example.com/image.png", { skipUpload: true });
 
-    // Verify the result has valid buffer with expected length from the second (re-fetched) response
-    expect(result.buffer).toBeDefined();
-    expect(result.buffer?.length).toBe(3);
-    // Note: Buffer content verification skipped due to ArrayBuffer/Buffer transfer quirks in tests
-    // The length assertion confirms re-fetch succeeded with new response data
+    expect(result.buffer).toEqual(Buffer.from([4, 5, 6]));
   });
 
   it("aborts multipart upload and returns when streaming times out", async () => {

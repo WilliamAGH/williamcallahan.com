@@ -16,6 +16,7 @@ import { withDatabase } from "./lib/with-database.node.mjs";
 
 const PREFIX = "[seed-investments]";
 
+/** @param {string} flag */
 function hasFlag(flag) {
   return process.argv.slice(2).includes(flag);
 }

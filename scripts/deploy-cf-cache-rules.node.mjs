@@ -22,20 +22,49 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import Ajv from "ajv";
+import { z } from "zod/v4";
 
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
 const CF_API_TIMEOUT_MS = 30_000; // 30s timeout for CF API calls
 const PHASE = "http_request_cache_settings";
 const CONFIG_PATH = resolve(import.meta.dirname, "../infra/cloudflare/cache-rules.json");
 const SCHEMA_PATH = resolve(import.meta.dirname, "../infra/cloudflare/cache-rules.schema.json");
+/** @typedef {{ description?: unknown; expression?: unknown; enabled?: unknown; action_parameters?: unknown; [key: string]: unknown }} RuleForDisplay */
+/** @type {z.ZodType<RuleForDisplay>} */
+const ruleForDisplaySchema = z.custom((rule) => rule !== null && typeof rule === "object");
+const responseSchema = z.object({
+  success: z.unknown().optional(),
+  errors: z.unknown().optional(),
+  result: z.unknown().optional(),
+});
+const apiErrorSchema = z.object({ message: z.unknown().optional() });
+const edgeTtlSchema = z.object({ mode: z.unknown().optional(), default: z.unknown().optional() });
+const actionParametersSchema = z.object({ edge_ttl: z.unknown().optional() });
+const currentRuleSchema = ruleForDisplaySchema.nullable();
+const rulesetSchema = z.object({
+  rules: z.unknown().optional(),
+  id: z.unknown().optional(),
+  version: z.unknown().optional(),
+});
+
+/** @typedef {RuleForDisplay & {
+ *   description: string;
+ *   action_parameters: { edge_ttl?: { status_code_ttl?: { status_code_range?: { from?: number | undefined; to?: number | undefined } | undefined }[] | undefined } | undefined };
+ * }} DesiredRule */
+/** @typedef {{ rules: DesiredRule[] }} CacheRulesConfig */
+
+/** @type {unknown} */
 const schema = JSON.parse(readFileSync(SCHEMA_PATH, "utf-8"));
 const ajv = new Ajv({ allErrors: true });
-const validateCacheRulesSchema = ajv.compile(schema);
+// Ajv checks the untrusted schema during compilation; its declaration accepts only schema types.
+/** @type {import("ajv").ValidateFunction<CacheRulesConfig>} */
+const validateCacheRulesSchema = ajv.compile(/** @type {import("ajv").Schema} */ (schema));
 
 // ---------------------------------------------------------------------------
 // Config & env
 // ---------------------------------------------------------------------------
 
+/** @param {unknown} config */
 export function validateCacheRulesConfig(config) {
   if (!validateCacheRulesSchema(config)) {
     throw new Error(
@@ -78,7 +107,8 @@ function getEnv() {
     console.error("  Find it in Cloudflare dashboard > Overview > Zone ID (right sidebar).");
     process.exit(1);
   }
-  if (!apiToken && !globalKey) {
+  if (apiToken) return { zoneId, apiToken };
+  if (!globalKey) {
     console.error("ERROR: CF_API_TOKEN or CLOUDFLARE_API_KEY environment variable is required.");
     console.error("  Option 1: CF_API_TOKEN — scoped API Token (recommended)");
     console.error("    Create at https://dash.cloudflare.com/profile/api-tokens");
@@ -86,7 +116,7 @@ function getEnv() {
     console.error("  Option 2: CLOUDFLARE_API_KEY + CLOUDFLARE_EMAIL — Global API Key");
     process.exit(1);
   }
-  if (globalKey && !apiToken && !email) {
+  if (!email) {
     console.error(
       "ERROR: CLOUDFLARE_EMAIL is required when using CLOUDFLARE_API_KEY (Global API Key).",
     );
@@ -95,19 +125,21 @@ function getEnv() {
     process.exit(1);
   }
 
-  return { zoneId, apiToken, globalKey, email };
+  return { zoneId, globalKey, email };
 }
 
 // ---------------------------------------------------------------------------
 // Cloudflare API helpers
 // ---------------------------------------------------------------------------
 
+/** @param {string} path @param {{method?: string; body?: CacheRulesConfig}} [options] */
 async function cfFetch(path, { method = "GET", body } = {}) {
   const { zoneId, apiToken, globalKey, email } = getEnv();
   const url = `${CF_API_BASE}/zones/${zoneId}${path}`;
 
+  /** @type {HeadersInit} */
   const headers = { "Content-Type": "application/json" };
-  if (apiToken) {
+  if (apiToken !== undefined) {
     headers.Authorization = `Bearer ${apiToken}`;
   } else {
     headers["X-Auth-Key"] = globalKey;
@@ -117,6 +149,7 @@ async function cfFetch(path, { method = "GET", body } = {}) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), CF_API_TIMEOUT_MS);
 
+  /** @type {RequestInit} */
   const opts = { method, headers, signal: controller.signal };
   if (body) opts.body = JSON.stringify(body);
 
@@ -134,6 +167,7 @@ async function cfFetch(path, { method = "GET", body } = {}) {
   }
   clearTimeout(timeoutId);
 
+  /** @type {unknown} */
   let json;
   try {
     json = await res.json();
@@ -144,12 +178,23 @@ async function cfFetch(path, { method = "GET", body } = {}) {
     );
   }
 
-  if (!json.success) {
-    const msg = json.errors?.map((e) => e.message).join("; ") ?? "Unknown CF API error";
+  if (json === null) throw new Error(`CF API returned a null response for ${method} ${path}`);
+  const envelope = responseSchema.safeParse(json).data;
+  if (!envelope?.success) {
+    const errors = envelope?.errors;
+    if (errors != null && !Array.isArray(errors))
+      throw new TypeError("Cloudflare API errors must be an array");
+    const msg =
+      errors
+        ?.map((/** @type {unknown} */ entry) => {
+          if (entry === null) throw new TypeError("Cloudflare API error entry is null");
+          return apiErrorSchema.safeParse(entry).data?.message;
+        })
+        .join("; ") ?? "Unknown CF API error";
     throw new Error(`CF API error (${method} ${path}): ${msg}`);
   }
 
-  return json.result;
+  return envelope.result;
 }
 
 async function getCurrentRules() {
@@ -164,6 +209,7 @@ async function getCurrentRules() {
   }
 }
 
+/** @param {DesiredRule[]} rules */
 async function deployRules(rules) {
   return cfFetch(`/rulesets/phases/${PHASE}/entrypoint`, {
     method: "PUT",
@@ -175,17 +221,23 @@ async function deployRules(rules) {
 // Display helpers
 // ---------------------------------------------------------------------------
 
+/** @param {unknown} seconds */
 function formatTtl(seconds) {
-  if (seconds >= 86400) return `${seconds / 86400}d`;
-  if (seconds >= 3600) return `${seconds / 3600}h`;
+  const numericSeconds = Number(seconds);
+  if (numericSeconds >= 86400) return `${numericSeconds / 86400}d`;
+  if (numericSeconds >= 3600) return `${numericSeconds / 3600}h`;
   return `${seconds}s`;
 }
 
+/** @param {RuleForDisplay | null} rule @param {number} index */
 function printRule(rule, index) {
-  const edge = rule.action_parameters?.edge_ttl;
-  const edgeStr = edge
-    ? `${edge.mode}${edge.default ? ` (${formatTtl(edge.default)})` : ""}`
-    : "default";
+  if (rule === null) throw new TypeError("Cloudflare cache rule is null");
+  const edge = actionParametersSchema.safeParse(rule.action_parameters).data?.edge_ttl;
+  let edgeStr = "default";
+  if (edge) {
+    const { mode, default: ttl } = edgeTtlSchema.safeParse(edge).data ?? {};
+    edgeStr = `${mode}${ttl ? ` (${formatTtl(ttl)})` : ""}`;
+  }
 
   const status = rule.enabled ? "ON" : "OFF";
   console.log(`  ${index + 1}. [${status}] ${rule.description}`);
@@ -193,6 +245,7 @@ function printRule(rule, index) {
   console.log(`     Edge TTL: ${edgeStr}`);
 }
 
+/** @param {string} label @param {(RuleForDisplay | null)[]} rules */
 function printRuleset(label, rules) {
   console.log(`\n${label} (${rules.length} rule${rules.length !== 1 ? "s" : ""}):`);
   rules.forEach(printRule);
@@ -212,9 +265,26 @@ async function main() {
 
   // Fetch current state
   console.log("Fetching current cache rules...");
-  const current = await getCurrentRules();
-  const currentRules = current?.rules ?? [];
-
+  const current = rulesetSchema.safeParse(await getCurrentRules()).data;
+  const receivedRules = current?.rules ?? [];
+  if (!Array.isArray(receivedRules)) {
+    const count =
+      typeof receivedRules === "string" ||
+      (typeof receivedRules === "object" && "length" in receivedRules)
+        ? receivedRules.length
+        : undefined;
+    if (Number(count) > 0) {
+      console.log(`\nCurrent rules (${count} rule${count !== 1 ? "s" : ""}):`);
+    } else {
+      console.log("\nNo existing cache rules found.");
+      printRuleset("Desired rules", desiredRules);
+    }
+    throw new TypeError("Cloudflare cache rules must be an array");
+  }
+  const currentRules = receivedRules.map(
+    (/** @type {unknown} */ rule) =>
+      currentRuleSchema.safeParse(rule).data ?? (rule === null ? null : {}),
+  );
   if (currentRules.length > 0) {
     printRuleset("Current rules", currentRules);
   } else {
@@ -224,11 +294,12 @@ async function main() {
   printRuleset("Desired rules", desiredRules);
 
   // Compare desired vs current by description (identity) and content (equality)
-  const currentByDesc = new Map(currentRules.map((r) => [r.description, r]));
+  const currentByDesc = new Map(currentRules.map((rule) => [rule?.description, rule]));
+  /** @type {Set<unknown>} */
   const desiredDescriptions = new Set(desiredRules.map((r) => r.description));
 
   const toAdd = desiredRules.filter((r) => !currentByDesc.has(r.description));
-  const toRemove = currentRules.filter((r) => !desiredDescriptions.has(r.description));
+  const toRemove = currentRules.filter((rule) => !desiredDescriptions.has(rule?.description));
   const toUpdate = desiredRules.filter((desired) => {
     const existingRule = currentByDesc.get(desired.description);
     if (!existingRule) return false;
@@ -240,7 +311,7 @@ async function main() {
 
   console.log(`\nChanges:`);
   if (toAdd.length) console.log(`  + Add: ${toAdd.map((r) => r.description).join(", ")}`);
-  if (toRemove.length) console.log(`  - Remove: ${toRemove.map((r) => r.description).join(", ")}`);
+  if (toRemove.length) console.log(`  - Remove: ${toRemove.map((r) => r?.description).join(", ")}`);
   if (toUpdate.length) console.log(`  ~ Update: ${toUpdate.map((r) => r.description).join(", ")}`);
   const hasChanges = toAdd.length > 0 || toRemove.length > 0 || toUpdate.length > 0;
   if (!hasChanges) {
@@ -259,19 +330,28 @@ async function main() {
 
   // Deploy
   console.log("\nDeploying cache rules...");
-  const result = await deployRules(desiredRules);
-  console.log(`Deployed ${result.rules?.length ?? 0} cache rules successfully.`);
-  console.log(`Ruleset ID: ${result.id}`);
-  console.log(`Version: ${result.version}`);
+  const deployed = await deployRules(desiredRules);
+  if (deployed == null) throw new Error("CF API did not return the deployed ruleset");
+  const result = rulesetSchema.safeParse(deployed).data;
+  const rules = result?.rules;
+  const count =
+    typeof rules === "string"
+      ? rules.length
+      : rules && typeof rules === "object" && "length" in rules
+        ? rules.length
+        : undefined;
+  console.log(`Deployed ${count ?? 0} cache rules successfully.`);
+  console.log(`Ruleset ID: ${result?.id}`);
+  console.log(`Version: ${result?.version}`);
 }
 
 const isEntrypoint =
   process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename;
 
 if (isEntrypoint) {
-  main().catch((err) => {
-    console.error("Fatal error:", err.message);
-    if (err.stack) console.error(err.stack);
+  main().catch((/** @type {unknown} */ err) => {
+    console.error("Fatal error:", err instanceof Error ? err.message : err);
+    if (err instanceof Error && err.stack) console.error(err.stack);
     process.exit(1);
   });
 }

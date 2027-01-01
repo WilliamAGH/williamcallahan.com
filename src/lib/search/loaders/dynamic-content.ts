@@ -291,7 +291,7 @@ function buildBooksIndex(books: Book[]): MiniSearch<Book> {
     storeFields: BOOKS_INDEX_CONFIG.storeFields,
     idField: BOOKS_INDEX_CONFIG.idField,
     searchOptions: {
-      boost: BOOKS_INDEX_CONFIG.boost as { [fieldName: string]: number } | undefined,
+      boost: BOOKS_INDEX_CONFIG.boost,
       fuzzy: BOOKS_INDEX_CONFIG.fuzzy ?? 0.2,
       prefix: true,
     },

@@ -173,7 +173,7 @@ describe("client ES2023 array method compatibility", () => {
     const reverseOrder = [
       { id: "b", dateBookmarked: "2025-01-02T00:00:00.000Z" },
       { id: "a", dateBookmarked: "2025-01-01T00:00:00.000Z" },
-    ];
+    ] as const;
     const sortedOrder = [reverseOrder[1], reverseOrder[0]];
 
     expect(calculateBookmarksChecksum(reverseOrder)).toBe(calculateBookmarksChecksum(sortedOrder));

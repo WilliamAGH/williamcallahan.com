@@ -78,12 +78,12 @@ describe("db connection session settings", () => {
     expect(db.select()).toBe("postgres://hd@hyperdrive-1:5432/db");
     expect(db.select()).toBe("postgres://hd@hyperdrive-1:5432/db");
     expect(mocks.postgres).toHaveBeenCalledTimes(1);
+    const textArray: unknown = expect.objectContaining({ from: [1009, 1015, 2951] });
+    const types: unknown = expect.objectContaining({ textArray });
     expect(mocks.postgres.mock.calls[0]?.[1]).toMatchObject({
       fetch_types: false,
       prepare: true,
-      types: expect.objectContaining({
-        textArray: expect.objectContaining({ from: [1009, 1015, 2951] }),
-      }),
+      types,
     });
     expect(mocks.postgres.mock.calls[0]?.[1]?.ssl).toBeUndefined();
 

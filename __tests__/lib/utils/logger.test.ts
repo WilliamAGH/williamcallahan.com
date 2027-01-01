@@ -103,8 +103,8 @@ describe("structured logger", () => {
 
     expect(logSpy).toHaveBeenCalledOnce();
     expect(warnSpy).toHaveBeenCalledOnce();
-    expect(JSON.parse(String(logSpy.mock.calls[0]?.[0])).level).toBe("debug");
-    expect(JSON.parse(String(warnSpy.mock.calls[0]?.[0])).level).toBe("warn");
+    expect<unknown>(JSON.parse(String(logSpy.mock.calls[0]?.[0]))).toHaveProperty("level", "debug");
+    expect<unknown>(JSON.parse(String(warnSpy.mock.calls[0]?.[0]))).toHaveProperty("level", "warn");
   });
 
   it("propagates trace_id, span_id, and duration_ms without mutating caller data and forwards to log sink", async () => {

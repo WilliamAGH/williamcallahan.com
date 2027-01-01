@@ -13,7 +13,7 @@ export class S3ConfigError extends Error {
 
 export class S3DryRunError extends Error {
   public readonly operation: string;
-  public readonly key?: string;
+  public readonly key?: string | undefined;
 
   constructor(operation: string, key?: string) {
     super(`S3 operation blocked by DRY_RUN: ${operation}${key ? ` (${key})` : ""}`);
@@ -25,10 +25,10 @@ export class S3DryRunError extends Error {
 
 export class S3OperationError extends Error {
   public readonly operation: string;
-  public readonly key?: string;
-  public readonly code?: string;
-  public readonly httpStatus?: number;
-  public readonly cause?: unknown;
+  public readonly key?: string | undefined;
+  public readonly code?: string | undefined;
+  public readonly httpStatus?: number | undefined;
+  public override readonly cause?: unknown;
 
   constructor(message: string, context: S3ErrorContext, cause?: unknown) {
     super(message);
@@ -58,7 +58,7 @@ export class S3JsonParseError extends S3OperationError {
 
 export class S3InvalidContentTypeError extends S3OperationError {
   public readonly expected: string;
-  public readonly received?: string;
+  public readonly received?: string | undefined;
 
   constructor(context: S3ErrorContext, expected: string, received?: string) {
     super(

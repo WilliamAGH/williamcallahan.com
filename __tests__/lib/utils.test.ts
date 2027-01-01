@@ -46,18 +46,13 @@ describe("formatPercentage", () => {
 });
 
 describe("formatDate", () => {
-  // Mock timezone to ensure consistent behavior
-  const realDate = global.Date;
   beforeAll(() => {
-    global.Date = class extends realDate {
-      constructor(date?: number | string | Date) {
-        super(date || "2024-03-14T12:00:00Z");
-      }
-    } as DateConstructor;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2024-03-14T12:00:00Z"));
   });
 
   afterAll(() => {
-    global.Date = realDate;
+    vi.useRealTimers();
   });
 
   it("should format an ISO string with PT offset correctly", () => {
@@ -199,8 +194,8 @@ describe("randomString", () => {
     });
 
     it("rejects null and undefined values", () => {
-      expect(isValidUrl(null as unknown as string)).toBe(false);
-      expect(isValidUrl(undefined as unknown as string)).toBe(false);
+      expect(isValidUrl(null)).toBe(false);
+      expect(isValidUrl(undefined)).toBe(false);
     });
   });
 

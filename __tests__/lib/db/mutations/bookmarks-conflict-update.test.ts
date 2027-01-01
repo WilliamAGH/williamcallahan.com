@@ -161,7 +161,7 @@ describe("bounded bookmark refresh", () => {
 
     await expect(refreshAndPersistBookmarks()).rejects.toBe(refusal);
     await expect(refreshAndPersistBookmarks()).rejects.toBe(nextRefusal);
-    expect(loggedFailure.mock.calls.map(([, error]) => error)).toEqual([
+    expect(loggedFailure.mock.calls.map(([, error]: unknown[]) => error)).toEqual([
       String(refusal),
       String(nextRefusal),
     ]);

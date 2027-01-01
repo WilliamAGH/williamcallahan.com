@@ -37,7 +37,7 @@ const mockGetSlugMappingRows = vi.mocked(getSlugMappingRowsFromDatabase);
 const mockGetBookmarkIdBySlug = vi.mocked(getBookmarkIdBySlug);
 
 describe("Bookmark Slug Mapping", () => {
-  const mockBookmarks: Parameters<typeof generateSlugMapping>[0] = [
+  const mockBookmarks = [
     {
       id: "bookmark1",
       url: "https://example.com",
@@ -53,7 +53,7 @@ describe("Bookmark Slug Mapping", () => {
       url: "https://example.com",
       title: "Example Site Again",
     },
-  ];
+  ] as const satisfies Parameters<typeof generateSlugMapping>[0];
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -81,8 +81,8 @@ describe("Bookmark Slug Mapping", () => {
 
       const mapping = generateSlugMapping(bookmarksWithSlugs);
 
-      expect(mapping.slugs.bookmark1.slug).toBe("stable-example-slug");
-      expect(mapping.slugs.bookmark2.slug).toBe("stable-github-slug");
+      expect(mapping.slugs.bookmark1?.slug).toBe("stable-example-slug");
+      expect(mapping.slugs.bookmark2?.slug).toBe("stable-github-slug");
       expect(mapping.reverseMap["stable-example-slug"]).toBe("bookmark1");
       expect(mapping.reverseMap["stable-github-slug"]).toBe("bookmark2");
     });
@@ -95,8 +95,10 @@ describe("Bookmark Slug Mapping", () => {
       const mapping = generateSlugMapping(mockBookmarks);
 
       // Both example.com bookmarks should have different slugs
-      const slug1 = mapping.slugs.bookmark1.slug;
-      const slug3 = mapping.slugs.bookmark3.slug;
+      const slug1 = mapping.slugs.bookmark1?.slug;
+      const slug3 = mapping.slugs.bookmark3?.slug;
+      if (slug1 === undefined || slug3 === undefined)
+        throw new Error("Expected both example.com slugs");
 
       expect(slug1).not.toBe(slug3);
       expect(slug1).toContain("example-com");
@@ -228,7 +230,7 @@ describe("Bookmark Slug Mapping", () => {
         url: "https://github.com",
         title: "GitHub",
       },
-    ];
+    ] satisfies [unknown, ...unknown[]];
 
     it("should load mapping from PostgreSQL rows", async () => {
       mockGetSlugMappingRows.mockResolvedValue(mockMappingRows);
@@ -396,8 +398,10 @@ describe("Bookmark Slug Mapping", () => {
       const mapping2 = generateSlugMapping(shuffled);
 
       // Same bookmarks should get same slugs
-      for (const bookmarkId of Object.keys(mapping1.slugs)) {
-        expect(mapping1.slugs[bookmarkId].slug).toBe(mapping2.slugs[bookmarkId].slug);
+      for (const [bookmarkId, entry] of Object.entries(mapping1.slugs)) {
+        const shuffledEntry = mapping2.slugs[bookmarkId];
+        if (!shuffledEntry) throw new Error(`Expected a shuffled slug for ${bookmarkId}`);
+        expect(entry.slug).toBe(shuffledEntry.slug);
       }
     });
   });

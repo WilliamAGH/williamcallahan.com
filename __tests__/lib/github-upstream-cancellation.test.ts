@@ -68,7 +68,7 @@ describe("GitHub upstream cancellation and retry", () => {
         kind === "historical inventory"
           ? fetchContributedRepositories("owner", controller.signal)
           : fetchContributorStats("owner", "repo", "owner", controller.signal);
-      const failure = operation.catch((error) => error);
+      const failure = operation.catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(1);
       expect(active).toBe(true);
       controller.abort(deadline);
@@ -103,7 +103,7 @@ describe("GitHub upstream cancellation and retry", () => {
       kind === "GraphQL"
         ? fetchContributionYears("owner", controller.signal)
         : fetchContributorStats("owner", "repo", "owner", controller.signal);
-    const failure = operation.catch((error) => error);
+    const failure = operation.catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(1);
     expect(active).toBe(true);
     controller.abort(deadline);
@@ -127,7 +127,7 @@ describe("GitHub upstream cancellation and retry", () => {
         status === 202
           ? fetchContributorStats("owner", "repo", "owner", controller.signal)
           : fetchContributionYears("owner", controller.signal);
-      const failure = operation.catch((error) => error);
+      const failure = operation.catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(1);
       controller.abort(deadline);
       expect(await failure).toBe(deadline);
@@ -186,7 +186,7 @@ describe("GitHub upstream cancellation and retry", () => {
         .mockImplementation(async () => new Response(null, { status }));
       vi.stubGlobal("fetch", upstream);
       vi.useFakeTimers();
-      const failure = fetchContributionYears("owner").catch((error) => error);
+      const failure = fetchContributionYears("owner").catch((error: unknown) => error);
       await vi.runAllTimersAsync();
       expect(await failure).toMatchObject({
         name: "GitHubUpstreamUnavailableError",
@@ -215,7 +215,7 @@ describe("GitHub upstream cancellation and retry", () => {
     });
     vi.stubGlobal("fetch", upstream);
     vi.useFakeTimers();
-    const failure = fetchContributionYears("owner").catch((error) => error);
+    const failure = fetchContributionYears("owner").catch((error: unknown) => error);
     await vi.runAllTimersAsync();
     expect(await failure).toMatchObject({
       name: "GitHubUpstreamUnavailableError",

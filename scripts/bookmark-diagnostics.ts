@@ -345,7 +345,7 @@ async function main(): Promise<void> {
   process.exit(1);
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
   console.error("Fatal diagnostics error:", error);
   process.exit(1);
 });

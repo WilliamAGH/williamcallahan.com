@@ -8,9 +8,10 @@ import type * as ClerkNextjs from "@clerk/nextjs";
 
 type LoadedClerk = ReturnType<typeof ClerkNextjs.useClerk>;
 type GetToken = ReturnType<typeof ClerkNextjs.useAuth>["getToken"];
+type SignOut = (...args: Parameters<LoadedClerk["signOut"]>) => Promise<void> | undefined;
 
 interface MockClerk {
-  signOut: Mock<LoadedClerk["signOut"]>;
+  signOut: Mock<SignOut>;
   openSignIn: Mock<LoadedClerk["openSignIn"]>;
   openSignUp: Mock<LoadedClerk["openSignUp"]>;
   openUserProfile: Mock<LoadedClerk["openUserProfile"]>;
@@ -41,7 +42,7 @@ interface MockSessionState {
 
 // Mock useClerk hook
 export const useClerk = vi.fn<() => MockClerk>(() => ({
-  signOut: vi.fn<LoadedClerk["signOut"]>(),
+  signOut: vi.fn<SignOut>(),
   openSignIn: vi.fn<LoadedClerk["openSignIn"]>(),
   openSignUp: vi.fn<LoadedClerk["openSignUp"]>(),
   openUserProfile: vi.fn<LoadedClerk["openUserProfile"]>(),

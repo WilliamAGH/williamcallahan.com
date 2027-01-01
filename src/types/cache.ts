@@ -34,7 +34,7 @@ export type LogoValidationResult = {
 export type LogoFetchResult = LogoResult & {
   domain?: string;
   isValid?: boolean;
-  isGlobeIcon?: boolean;
+  isGlobeIcon?: boolean | undefined;
 };
 
 /**

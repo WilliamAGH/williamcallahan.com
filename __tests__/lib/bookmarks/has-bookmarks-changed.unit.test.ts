@@ -147,7 +147,7 @@ describe("refresh change-detection behavior (unit)", () => {
   });
 
   it("returns the persisted slug reconciliation to refresh callers", async () => {
-    const dataset = [buildBookmark("a")];
+    const dataset: [ReturnType<typeof buildBookmark>] = [buildBookmark("a")];
     const reconciled = [{ ...dataset[0], slug: "stable-bookmark-a" }];
     mockGetBookmarksIndexFromDatabase.mockResolvedValue(buildIndex(0, "count:0"));
     mockWriteBookmarkMasterFiles.mockResolvedValue(reconciled);

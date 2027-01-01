@@ -44,7 +44,7 @@ export const createRouteMatcher = vi.fn<(patterns: string[]) => Mock<RouteMatche
       return patterns.some((pattern) => {
         if (typeof pattern === "string") {
           // Simple string matching (supports basic patterns)
-          const regex = new RegExp("^" + pattern.replace(/\*/g, ".*") + "$");
+          const regex = new RegExp("^" + pattern.replace(/(?<!\.)\*/g, ".*") + "$");
           return regex.test(path);
         }
         return false;

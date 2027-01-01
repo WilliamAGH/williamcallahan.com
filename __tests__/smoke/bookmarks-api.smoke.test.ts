@@ -18,7 +18,14 @@
  */
 
 import { BOOKMARKS_API_CONFIG } from "@/lib/constants";
-import type { BookmarksApiResponse, RawApiBookmark } from "@/types/schemas/bookmark";
+import { bookmarksApiResponseSchema } from "@/types/schemas/bookmark";
+import { z } from "zod/v4";
+
+const bookmarkPageSchema = z.object({
+  bookmarks: z.array(z.unknown()),
+  nextCursor: bookmarksApiResponseSchema.shape.nextCursor.optional(),
+});
+const firstBookmarkSchema = z.object({ content: z.unknown() });
 
 const {
   API_URL,
@@ -57,7 +64,7 @@ describe.skipIf(!hasConfiguration)("Bookmarks API Backend Connection", () => {
   vi.setConfig({ testTimeout: 60000 });
 
   it("should connect and fetch all bookmarks via cursor pagination", async () => {
-    const allBookmarks: RawApiBookmark[] = [];
+    const allBookmarks: unknown[] = [];
     let nextCursor: string | null = null;
     let page = 1;
     // The API maximum: smaller pages grow the request count with the collection until the test times out.
@@ -89,9 +96,8 @@ describe.skipIf(!hasConfiguration)("Bookmarks API Backend Connection", () => {
       expect(contentType).toEqual(expect.stringContaining("application/json"));
 
       // Parse and validate response structure
-      const data = (await response.json()) as BookmarksApiResponse;
+      const data = bookmarkPageSchema.parse(await response.json());
       expect(Array.isArray(data.bookmarks)).toBe(true);
-
       allBookmarks.push(...data.bookmarks);
       nextCursor = data.nextCursor || null;
       hasMore = Boolean(nextCursor);
@@ -109,9 +115,10 @@ describe.skipIf(!hasConfiguration)("Bookmarks API Backend Connection", () => {
       expect(first).toHaveProperty("id");
       expect(first).toHaveProperty("content");
 
-      if (first.content) {
-        expect(first.content).toHaveProperty("url");
-        expect(first.content).toHaveProperty("title");
+      const { content } = firstBookmarkSchema.parse(first);
+      if (content) {
+        expect(content).toHaveProperty("url");
+        expect(content).toHaveProperty("title");
       }
     }
   });

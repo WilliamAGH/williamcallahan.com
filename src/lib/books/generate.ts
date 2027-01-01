@@ -44,10 +44,9 @@ function getAbsConfig(): { baseUrl: string; apiKey: string } {
  * DataFetchOperationSummary for pipeline integration.
  */
 export async function generateBooksDataset(
-  config: DataFetchConfig,
+  _config: DataFetchConfig,
 ): Promise<DataFetchOperationSummary> {
   const startTime = getMonotonicTime();
-  void config;
   logger.info("[BooksGenerator] Starting books dataset generation...");
 
   try {

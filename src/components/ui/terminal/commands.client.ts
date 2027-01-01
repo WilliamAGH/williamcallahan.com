@@ -44,7 +44,7 @@ async function searchByScope(
   signal?: AbortSignal,
 ): Promise<SelectionEntry[]> {
   const path = `/api/search/${scope}?q=${encodeURIComponent(query)}`;
-  const response = await fetchSearch(path, { signal });
+  const response = await fetchSearch(path, signal ? { signal } : {});
   return parseSearchResults(await response.json());
 }
 
@@ -59,7 +59,10 @@ async function performSiteWideSearch(
   onWordMatches?: (entries: SelectionEntry[]) => void,
 ): Promise<SelectionEntry[]> {
   const path = `/api/search/all?q=${encodeURIComponent(query)}${focus ? `&focus=${focus}` : ""}`;
-  const response = await fetchSearch(path, { signal, headers: { Accept: "text/event-stream" } });
+  const response = await fetchSearch(path, {
+    ...(signal && { signal }),
+    headers: { Accept: "text/event-stream" },
+  });
   // A response with nothing to stream, such as an empty query, is a single JSON body.
   if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
     return parseSearchResults(await response.json());

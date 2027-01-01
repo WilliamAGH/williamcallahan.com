@@ -22,11 +22,29 @@
  */
 
 import postgres from "postgres";
+import { z } from "zod/v4";
+
+const bookmarkRows = z.array(
+  z.object({
+    id: z.string(),
+    url: z.string(),
+    og_title: z.string().nullable(),
+    og_description: z.string().nullable(),
+    og_image: z.string().nullable(),
+  }),
+);
+const bookmarkCounts = z.object({
+  with_title: z.string(),
+  with_desc: z.string(),
+  with_image: z.string(),
+  total: z.string(),
+});
 
 const PRODUCTION_ENVIRONMENT = "production";
 const DEFAULT_TIMEOUT_MS = 10_000;
 const CONCURRENCY = 4;
 
+/** @param {string} name */
 function readRequiredEnv(name) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`${name} is required.`);
@@ -47,6 +65,7 @@ function resolveWriteEnvironment() {
   return { environment: "unknown", source: "environment-default" };
 }
 
+/** @param {string} operation */
 function assertDatabaseWriteAllowed(operation) {
   const { environment, source } = resolveWriteEnvironment();
   if (environment === PRODUCTION_ENVIRONMENT) return;
@@ -56,9 +75,11 @@ function assertDatabaseWriteAllowed(operation) {
   );
 }
 
+/** @param {string} flag */
 function hasFlag(flag) {
   return process.argv.slice(2).includes(flag);
 }
+/** @param {string} flag */
 function readFlagValue(flag) {
   const args = process.argv.slice(2);
   const idx = args.indexOf(flag);
@@ -68,6 +89,8 @@ function readFlagValue(flag) {
 /**
  * Fetch a URL and extract OpenGraph meta tags from <head>.
  * Reads only the first ~64 KB to avoid downloading full page bodies.
+ * @param {string} url
+ * @param {number} timeoutMs
  */
 async function fetchOgMetadata(url, timeoutMs) {
   const controller = new AbortController();
@@ -123,10 +146,15 @@ async function fetchOgMetadata(url, timeoutMs) {
   }
 }
 
+/** @typedef {{title?: string, description?: string, image?: string, url?: string, error?: string, [key: string]: unknown}} OgTags */
+
 /**
  * Parse OG meta tags from an HTML string.
+ * @param {string} html
+ * @returns {OgTags}
  */
 function parseOgTags(html) {
+  /** @type {OgTags} */
   const result = {};
 
   // Match <meta property="og:xxx" content="yyy"> (both quote styles, attribute order)
@@ -158,6 +186,7 @@ function parseOgTags(html) {
   return Object.keys(result).length > 0 ? result : { error: "No OG tags found" };
 }
 
+/** @param {string} text */
 function decodeHtmlEntities(text) {
   return text
     .replaceAll("&amp;", "&")
@@ -170,6 +199,7 @@ function decodeHtmlEntities(text) {
     .replaceAll("&#x2F;", "/");
 }
 
+/** @template Item, Result @param {Item[]} items @param {number} concurrency @param {(item: Item) => Promise<Result>} handler */
 async function processInBatches(items, concurrency, handler) {
   const results = [];
   for (let i = 0; i < items.length; i += concurrency) {
@@ -211,23 +241,25 @@ async function main() {
   console.log();
 
   try {
-    let rows;
+    /** @type {unknown} */
+    let selectedRows;
     if (TARGET_IDS) {
-      rows = await sql`
+      // The legacy array binder sent comma-separated text, not a PostgreSQL array literal.
+      selectedRows = await sql`
         SELECT id, url, og_title, og_description, og_image
         FROM bookmarks
-        WHERE id = ANY(${sql.array(TARGET_IDS, "text")})
+        WHERE id = ANY(${TARGET_IDS.join(",")})
         ORDER BY id ASC
       `;
     } else if (FORCE) {
-      rows = await sql`
+      selectedRows = await sql`
         SELECT id, url, og_title, og_description, og_image
         FROM bookmarks
         ORDER BY id ASC
         ${MAX_ROWS ? sql`LIMIT ${MAX_ROWS}` : sql``}
       `;
     } else {
-      rows = await sql`
+      selectedRows = await sql`
         SELECT id, url, og_title, og_description, og_image
         FROM bookmarks
         WHERE og_title IS NULL OR og_description IS NULL OR og_image IS NULL
@@ -236,6 +268,7 @@ async function main() {
       `;
     }
 
+    const rows = bookmarkRows.parse(selectedRows);
     console.log(`[db] ${rows.length} rows to process`);
     console.log();
 
@@ -243,6 +276,7 @@ async function main() {
     let skippedNoUrl = 0;
     let skippedUnchanged = 0;
     let fetchErrors = 0;
+    /** @type {Map<string, number>} */
     const errorSummary = new Map();
 
     await processInBatches(rows, CONCURRENCY, async (row) => {
@@ -255,7 +289,9 @@ async function main() {
 
       if (og.error) {
         fetchErrors++;
-        const bucket = og.error.startsWith("HTTP") ? og.error : og.error.split(":")[0];
+        const bucket = og.error.startsWith("HTTP")
+          ? og.error
+          : (og.error.split(":")[0] ?? og.error);
         errorSummary.set(bucket, (errorSummary.get(bucket) || 0) + 1);
         return;
       }
@@ -331,17 +367,17 @@ async function main() {
           count(*) as total
         FROM bookmarks
       `;
-      const s = stats[0];
+      const s = bookmarkCounts.parse(stats[0]);
       console.log();
       console.log("=== Post-backfill state ===");
       console.log(
-        `  og_title:       ${s.with_title}/${s.total} populated (${((s.with_title / s.total) * 100).toFixed(1)}%)`,
+        `  og_title:       ${s.with_title}/${s.total} populated (${((Number(s.with_title) / Number(s.total)) * 100).toFixed(1)}%)`,
       );
       console.log(
-        `  og_description: ${s.with_desc}/${s.total} populated (${((s.with_desc / s.total) * 100).toFixed(1)}%)`,
+        `  og_description: ${s.with_desc}/${s.total} populated (${((Number(s.with_desc) / Number(s.total)) * 100).toFixed(1)}%)`,
       );
       console.log(
-        `  og_image:       ${s.with_image}/${s.total} populated (${((s.with_image / s.total) * 100).toFixed(1)}%)`,
+        `  og_image:       ${s.with_image}/${s.total} populated (${((Number(s.with_image) / Number(s.total)) * 100).toFixed(1)}%)`,
       );
     }
   } finally {
@@ -349,7 +385,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+main().catch((/** @type {unknown} */ error) => {
   console.error("[FATAL]", error);
   process.exit(1);
 });

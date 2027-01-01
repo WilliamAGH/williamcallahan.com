@@ -11,7 +11,12 @@ import { extractBookmarkAnalysisContext } from "@/lib/bookmarks/analysis/extract
 import { normalizeBookmarkTag } from "@/lib/bookmarks/utils";
 import type { RawApiBookmark } from "@/types/schemas/bookmark";
 
-vi.mock("cheerio", () => createRequire(import.meta.url)("cheerio"));
+vi.mock("cheerio", () => {
+  const cheerio: unknown = createRequire(import.meta.url)("cheerio");
+  if (!cheerio || typeof cheerio !== "object")
+    throw new Error("Expected Cheerio's CommonJS exports");
+  return cheerio;
+});
 
 function makeRawBookmark(id: string, htmlContent: string | null): RawApiBookmark {
   return {
@@ -316,7 +321,8 @@ describe("Scraped content pipeline", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(warning.mock.calls[0]?.[0]).toContain("attempt=1");
     expect(error.cause).toBeUndefined();
-    for (const output of [error.stack, ...info.mock.calls.flat(), ...warning.mock.calls.flat()]) {
+    const logged: unknown[][] = info.mock.calls.concat(warning.mock.calls);
+    for (const output of [error.stack, ...logged.flat()]) {
       expect(String(output)).not.toMatch(/password|token=private|Bearer|example\.com|api\/v1/);
       expect(String(output)).not.toContain(marker);
     }
@@ -373,12 +379,8 @@ describe("Scraped content pipeline", () => {
     expect(error.cause).toBeUndefined();
     expect(readText).not.toHaveBeenCalled();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    for (const output of [
-      error.stack,
-      ...info.mock.calls.flat(),
-      ...warning.mock.calls.flat(),
-      ...stderr.mock.calls.flat(),
-    ]) {
+    const logged: unknown[][] = info.mock.calls.concat(warning.mock.calls, stderr.mock.calls);
+    for (const output of [error.stack, ...logged.flat()]) {
       expect(String(output)).not.toContain(marker);
     }
   });

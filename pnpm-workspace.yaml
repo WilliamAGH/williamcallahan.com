@@ -86,3 +86,14 @@ packageExtensions:
   next: { peerDependencies: { "@types/react": "*", "@types/react-dom": "*", critters: "*" } }
   next-themes: { peerDependencies: { "@types/react": "*", "@types/react-dom": "*" } }
   eslint-plugin-oxlint: { peerDependencies: { eslint: "*" } }
+
+minimumReleaseAgeExclude:
+  - "@tsrs/darwin-arm64@7.1.2"
+  - "@tsrs/darwin-x64@7.1.2"
+  - "@tsrs/linux-arm64-gnu@7.1.2"
+  - "@tsrs/linux-arm64-musl@7.1.2"
+  - "@tsrs/linux-x64-gnu@7.1.2"
+  - "@tsrs/linux-x64-musl@7.1.2"
+  - "@tsrs/win32-arm64@7.1.2"
+  - "@tsrs/win32-x64@7.1.2"
+  - tsrs@7.1.2

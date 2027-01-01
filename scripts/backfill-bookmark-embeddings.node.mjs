@@ -30,12 +30,14 @@ import { withDatabase } from "./lib/with-database.node.mjs";
 
 const PREFIX = "[backfill-bookmark-embeddings]";
 
+/** @param {string} flag */
 function readFlagValue(flag) {
   const args = process.argv.slice(2);
   const index = args.indexOf(flag);
   return index === -1 ? undefined : args[index + 1];
 }
 
+/** @param {string} flag */
 function parsePositiveInteger(flag) {
   const value = readFlagValue(flag);
   if (value === undefined) return undefined;
@@ -46,6 +48,7 @@ function parsePositiveInteger(flag) {
   return parsed;
 }
 
+/** @param {import("../src/types/db/bookmarks.ts").BookmarkEmbeddingBackfillOptions} options */
 async function runBackfill(options) {
   return withDatabase(async () => {
     const { backfillBookmarkEmbeddings } =

@@ -15,9 +15,9 @@ export interface CodeBlockProps extends React.ComponentProps<"pre"> {
   /** The content to be displayed in the code block */
   children: React.ReactNode;
   /** Optional className override */
-  className?: string;
+  className?: string | undefined;
   /** If true, indicates the CodeBlock is embedded within another tabbed MacOSFrame, influencing its chrome */
-  embeddedInTabFrame?: boolean;
+  embeddedInTabFrame?: boolean | undefined;
   /** Programming language for syntax highlighting */
   language?: CodeBlockLanguage;
   /** Optional filename to display */

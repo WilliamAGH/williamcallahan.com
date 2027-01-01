@@ -21,6 +21,6 @@ export interface FrontmatterIssue {
 
 export interface ErrorDetail {
   message: string;
-  stack?: string;
+  stack?: string | undefined;
   cause?: unknown;
 }

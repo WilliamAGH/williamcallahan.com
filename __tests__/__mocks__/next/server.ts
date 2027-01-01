@@ -17,10 +17,7 @@ interface CookieOptions {
 }
 
 // Helper to create case-insensitive headers
-function makeCaseInsensitiveHeaders(initHeaders?: Record<string, string>): Map<string, string> & {
-  get: (name: string) => string | undefined;
-  set: (name: string, value: string) => void;
-} {
+function makeCaseInsensitiveHeaders(initHeaders?: Record<string, string>) {
   const headers = new Map<string, string>();
 
   if (initHeaders) {
@@ -34,13 +31,9 @@ function makeCaseInsensitiveHeaders(initHeaders?: Record<string, string>): Map<s
   const originalSet = headers.set.bind(headers);
 
   // Override get method to be case-insensitive
-  (headers as unknown as { get: (name: string) => string | undefined }).get = (name: string) =>
-    originalGet(name.toLowerCase());
+  headers.get = (name) => originalGet(name.toLowerCase());
   // Override set method to normalize keys
-  (headers as unknown as { set: (name: string, value: string) => void }).set = (
-    name: string,
-    value: string,
-  ) => originalSet(name.toLowerCase(), value);
+  headers.set = (name, value) => originalSet(name.toLowerCase(), value);
 
   return headers;
 }
@@ -92,13 +85,20 @@ export class NextRequest {
   }
 }
 
+interface MockResponseInit {
+  status?: number;
+  headers?: Record<string, string> | undefined;
+}
+
+type MockResponseBody = Exclude<BodyInit, ReadableStream> | ReadableStream<Uint8Array>;
+
 export class NextResponse {
-  body: unknown;
+  body: MockResponseBody | null | undefined;
   status: number;
   headers: ReturnType<typeof makeCaseInsensitiveHeaders>;
   cookies: { set: (cookie: CookieOptions) => void };
 
-  constructor(body?: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
+  constructor(body?: MockResponseBody | null, init: MockResponseInit = {}) {
     this.body = body;
     this.status = init.status || 200;
     this.headers = makeCaseInsensitiveHeaders(init.headers);
@@ -131,7 +131,7 @@ export class NextResponse {
     return String(this.body ?? "");
   }
 
-  async json<T = unknown>(): Promise<T> {
+  async json(): Promise<unknown> {
     const text = await this.text();
     return JSON.parse(text);
   }
@@ -146,10 +146,7 @@ export class NextResponse {
     return new TextEncoder().encode(text).buffer;
   }
 
-  static json(
-    data: unknown,
-    init: { status?: number; headers?: Record<string, string> } = {},
-  ): NextResponse {
+  static json(data: unknown, init: MockResponseInit = {}): NextResponse {
     const response = new NextResponse(JSON.stringify(data), init);
     response.headers.set("content-type", "application/json");
     return response;
@@ -159,10 +156,7 @@ export class NextResponse {
     return new NextResponse(null, { status: 200, headers: init?.headers });
   }
 
-  static redirect(
-    url: string | URL,
-    init: number | { status?: number; headers?: Record<string, string> } = {},
-  ): NextResponse {
+  static redirect(url: string | URL, init: number | MockResponseInit = {}): NextResponse {
     const responseInit =
       typeof init === "number"
         ? { status: init }

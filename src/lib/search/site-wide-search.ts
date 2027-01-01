@@ -23,13 +23,14 @@ import {
 import { searchTags } from "@/lib/search/searchers/tag-search";
 import { searchThoughts } from "@/lib/search/searchers/thoughts-search";
 import { getFailureMessage } from "@/lib/utils/error-utils";
-import {
-  KEYWORD_ONLY_SCOPES,
-  VALID_SCOPES,
-  type SearchResult,
-  type SearchScope,
-} from "@/types/schemas/search";
-import type { QueryEmbeddingContext, SiteSearchRequest } from "@/types/search";
+import { KEYWORD_ONLY_SCOPES, VALID_SCOPES, type SearchScope } from "@/types/schemas/search";
+import type {
+  QueryEmbeddingContext,
+  SearchHit,
+  SearchPass,
+  SiteSearchRequest,
+  SourceRows,
+} from "@/types/search";
 
 // Per-source timeout in milliseconds (prevents slow sources from blocking entire search)
 // Note: Cold starts require S3 index loading which can take 2-8+ seconds depending on:
@@ -64,12 +65,6 @@ const TITLE_PREFIXES: Partial<Record<SearchScope, string>> = {
 };
 
 const SCOPE_ORDER: readonly SearchScope[] = VALID_SCOPES;
-
-/** `early` rows are a preview; `full` rows are the list the reader ends up with. */
-type SearchPass = "early" | "full";
-
-/** One scope's ranked rows; empty when its searcher failed or timed out. */
-type SourceRows = readonly [scope: SearchScope, rows: SearchResult[]];
 
 /**
  * Bounds one source: a timeout yields no results, so a slow source cannot block the entire
@@ -116,7 +111,7 @@ function runSource(
   scope: SearchScope,
   query: string,
   context: QueryEmbeddingContext,
-): Promise<SearchResult[]> {
+): Promise<SearchHit[]> {
   switch (scope) {
     case "blog":
       return searchBlogPostsServerSide(query, context);
@@ -175,15 +170,15 @@ function resolveSearchedScopes(scopes: SiteSearchRequest["scopes"]): SearchScope
 // Tag rows are navigation, not content: a bookmark or post that matches the
 // query outranks every "[Tags] > ..." row regardless of score, and tags only
 // fill slots that content left empty.
-const isNavigational = (result: SearchResult): boolean => result.type === "tag";
-const byRelevance = (a: SearchResult, b: SearchResult): number =>
+const isNavigational = (result: SearchHit): boolean => result.type === "tag";
+const byRelevance = (a: SearchHit, b: SearchHit): number =>
   Number(isNavigational(a)) - Number(isNavigational(b)) || b.score - a.score;
 
 function mergeSources(
   sources: readonly SourceRows[],
   focus: SearchScope | null,
   isSingleScope: boolean,
-): SearchResult[] {
+): SearchHit[] {
   // The per-category cap keeps one domain from crowding out the others in a
   // mixed list; a single-scope request has nothing to share the budget with.
   const perCategory = isSingleScope ? MAX_TOTAL_RESULTS : DEFAULT_RESULTS_PER_CATEGORY;
@@ -217,11 +212,11 @@ function mergeSources(
  * The rows to show before the full list is ready. A reader sees only titles, so rows whose title
  * holds every searched word come before rows that match somewhere in their text.
  */
-function pickWordMatches(query: string, ranked: SearchResult[]): SearchResult[] {
+function pickWordMatches(query: string, ranked: SearchHit[]): SearchHit[] {
   const words = query.toLowerCase().split(/\s+/);
-  const isInTitle = ({ title }: SearchResult): boolean => {
-    const lowerTitle = title.toLowerCase();
-    return words.every((word) => lowerTitle.includes(word));
+  const isInTitle = ({ title }: SearchHit): boolean => {
+    const lowerTitle = title?.toLowerCase();
+    return lowerTitle !== undefined && words.every((word) => lowerTitle.includes(word));
   };
   return ranked
     .filter((row) => !isNavigational(row))
@@ -234,9 +229,9 @@ function pickWordMatches(query: string, ranked: SearchResult[]): SearchResult[] 
  * shown row missing from that list makes it longer, by a few rows at most, instead of costing
  * another section a row of its budget.
  */
-function keepInPlace(shown: readonly SearchResult[], ranked: SearchResult[]): SearchResult[] {
+function keepInPlace(shown: readonly SearchHit[], ranked: SearchHit[]): SearchHit[] {
   if (shown.length === 0) return ranked;
-  const keyOf = (row: SearchResult): string => `${row.type}:${row.id}`;
+  const keyOf = (row: SearchHit): string => `${row.type}:${row.id}`;
   const shownKeys = new Set(shown.map(keyOf));
   return [...shown, ...ranked.filter((row) => !shownKeys.has(keyOf(row)))];
 }
@@ -250,8 +245,8 @@ function keepInPlace(shown: readonly SearchResult[], ranked: SearchResult[]): Se
  */
 export async function searchSite(
   { query, scopes, focus: requestedFocus }: SiteSearchRequest,
-  onWordMatches?: (rows: SearchResult[]) => void,
-): Promise<SearchResult[]> {
+  onWordMatches?: (rows: SearchHit[]) => void,
+): Promise<SearchHit[]> {
   const searched = resolveSearchedScopes(scopes);
   const isSingleScope = scopes?.size === 1;
   // A focus the scope filter excludes never runs, so honoring it would only
@@ -265,7 +260,7 @@ export async function searchSite(
   const keywordOnlyRows = runSources(keywordOnlyScopes, query, "full");
 
   let isComplete = false;
-  let shown: SearchResult[] = [];
+  let shown: SearchHit[] = [];
   const wordRows =
     onWordMatches && embeddedScopes.length > 0 ? runSources(embeddedScopes, query, "early") : null;
   const showWordMatches = async (): Promise<void> => {

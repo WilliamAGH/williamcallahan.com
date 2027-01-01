@@ -240,13 +240,9 @@ export function isValidImageUrl(url: string | null | undefined): url is string {
  */
 export function constructKarakeepAssetUrl(
   assetId: string,
-  baseUrl?: string,
-  extension?: string,
+  _baseUrl?: string,
+  _extension?: string,
 ): string {
-  // Mark unused parameters explicitly (kept for API compatibility)
-  void baseUrl;
-  void extension;
-
   // Validate asset ID format (should be non-empty string, potentially UUID)
   if (!assetId || typeof assetId !== "string" || assetId.trim().length === 0) {
     throw new Error("Invalid asset ID provided");

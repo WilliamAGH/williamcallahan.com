@@ -127,8 +127,8 @@ export async function discoverHistoricalRepositories({
   years: number[];
   repositories: Map<string, GraphQLRepoNode>;
   tracker: GitHubRateLimitTracker;
-  signal?: AbortSignal;
-  options?: GitHubContributedReposOptions;
+  signal?: AbortSignal | undefined;
+  options?: GitHubContributedReposOptions | undefined;
 }): Promise<boolean> {
   const now = new Date();
   const currentYear = now.getUTCFullYear();

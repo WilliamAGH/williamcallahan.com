@@ -258,10 +258,11 @@ describe("analysis execution correlation", () => {
       expect(messageId).toMatch(/^[\da-f-]{36}$/);
       expect(repairWarnings()).toHaveLength(repairs);
       for (const [, details] of repairWarnings()) {
+        const reason: unknown = expect.stringContaining("summary");
         expect(details).toMatchObject({
           messageId,
           feature: "bookmark-analysis",
-          reason: expect.stringContaining("summary"),
+          reason,
         });
       }
       if (outcome === "finish-after-disconnect") {

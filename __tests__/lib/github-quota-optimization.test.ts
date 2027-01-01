@@ -130,10 +130,13 @@ describe("GitHub API quota optimizations", () => {
       expect(first.yearLinesAdded).toBe(80);
       expect(first.yearLinesRemoved).toBe(15);
       expect(first.dataComplete).toBe(true);
+      const conditionalHeaders: unknown = expect.objectContaining({
+        "If-None-Match": '"stats-etag-1"',
+      });
       expect(fetchWithTimeout).toHaveBeenCalledWith(
         "https://api.github.com/repos/owner/repo/stats/contributors",
         expect.objectContaining({
-          headers: expect.objectContaining({ "If-None-Match": '"stats-etag-1"' }),
+          headers: conditionalHeaders,
         }),
       );
       expect(writeRepoWeeklyStatsRecord).not.toHaveBeenCalled();

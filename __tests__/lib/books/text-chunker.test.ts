@@ -25,7 +25,7 @@ describe("Text Chunker", () => {
         startOffset: 0,
         endOffset: text.length,
       });
-      expect(chunks[0].wordCount).toBeGreaterThan(0);
+      expect(chunks[0]?.wordCount).toBeGreaterThan(0);
     });
 
     it("should split long text into multiple chunks", () => {
@@ -73,7 +73,7 @@ describe("Text Chunker", () => {
       // Should split at paragraph boundary
       expect(chunks.length).toBeGreaterThanOrEqual(2);
       // First chunk should end with "first" words, second with "second"
-      expect(chunks[0].text).toContain("first");
+      expect(chunks[0]?.text).toContain("first");
     });
 
     it("should prefer sentence breaks over word breaks", () => {
@@ -92,14 +92,16 @@ describe("Text Chunker", () => {
       const chunks = chunkText(text);
 
       expect(chunks).toHaveLength(1);
-      expect(chunks[0].wordCount).toBe(4);
+      expect(chunks[0]?.wordCount).toBe(4);
     });
 
     it("should normalize CRLF to LF", () => {
       const text = "Line one.\r\nLine two.\r\nLine three.";
       const chunks = chunkText(text);
 
-      expect(chunks[0].text).not.toContain("\r");
+      const [firstChunk] = chunks;
+      if (!firstChunk) throw new Error("Expected a chunk from the CRLF input");
+      expect(firstChunk.text).not.toContain("\r");
     });
 
     it("should include overlap between chunks", () => {
@@ -113,8 +115,11 @@ describe("Text Chunker", () => {
 
       // The end of one chunk should be near the start of the next (due to overlap)
       for (let i = 0; i < chunks.length - 1; i++) {
-        const currentEnd = chunks[i].endOffset;
-        const nextStart = chunks[i + 1].startOffset;
+        const currentEnd = chunks[i]?.endOffset;
+        const nextStart = chunks[i + 1]?.startOffset;
+        if (currentEnd === undefined || nextStart === undefined) {
+          throw new Error(`Expected offsets for overlapping chunks ${i} and ${i + 1}`);
+        }
         // Next chunk should start before current ends (overlap)
         expect(nextStart).toBeLessThan(currentEnd);
       }
@@ -137,13 +142,13 @@ describe("Text Chunker", () => {
 
       expect(chunks).toHaveLength(3);
       // Indices should be globally sequential
-      expect(chunks[0].index).toBe(0);
-      expect(chunks[1].index).toBe(1);
-      expect(chunks[2].index).toBe(2);
+      expect(chunks[0]?.index).toBe(0);
+      expect(chunks[1]?.index).toBe(1);
+      expect(chunks[2]?.index).toBe(2);
       // Each chunk should have its chapter metadata
-      expect(chunks[0].chapterId).toBe("ch1");
-      expect(chunks[1].chapterId).toBe("ch2");
-      expect(chunks[2].chapterId).toBe("ch3");
+      expect(chunks[0]?.chapterId).toBe("ch1");
+      expect(chunks[1]?.chapterId).toBe("ch2");
+      expect(chunks[2]?.chapterId).toBe("ch3");
     });
 
     it("should handle chapters with different sizes", () => {
@@ -228,7 +233,7 @@ describe("Text Chunker", () => {
       const chunks = chunkText(text);
 
       expect(chunks).toHaveLength(1);
-      expect(chunks[0].text).toBe(text);
+      expect(chunks[0]?.text).toBe(text);
     });
 
     it("should handle text with only punctuation", () => {

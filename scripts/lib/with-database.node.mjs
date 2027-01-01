@@ -7,6 +7,7 @@
  * query-specific dynamic imports.
  */
 
+/** @template Result @param {() => Result} task */
 export async function withDatabase(task) {
   const { register } = await import("tsx/esm/api");
   const unregister = register({ tsconfig: "./tsconfig.json" });

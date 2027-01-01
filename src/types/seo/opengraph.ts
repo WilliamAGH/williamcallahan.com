@@ -32,8 +32,8 @@ export type ArticleOpenGraph = OpenGraph & {
  */
 export type ProfileOpenGraph = OpenGraph & {
   type: "profile";
-  firstName?: string;
-  lastName?: string;
+  firstName?: string | undefined;
+  lastName?: string | undefined;
   username?: string;
   gender?: string;
   images?: OpenGraphImage[];

@@ -177,7 +177,7 @@ describe("GitHub activity refresh", () => {
     );
     vi.useFakeTimers();
     try {
-      const failure = refreshGitHubActivityDataFromApi().catch((error) => error);
+      const failure = refreshGitHubActivityDataFromApi().catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(GITHUB_ACTIVITY_TOTAL_BUDGET_MS - 1);
       expect(active).toBe(true);
       await vi.advanceTimersByTimeAsync(1);

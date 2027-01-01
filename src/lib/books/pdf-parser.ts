@@ -86,7 +86,7 @@ export async function parsePdfFromBuffer(
 
     // Get text content
     const textResult = await parser.getText({
-      partial: maxPages ? Array.from({ length: maxPages }, (_, i) => i + 1) : undefined,
+      partial: maxPages ? Array.from({ length: maxPages }, (_, i) => i + 1) : [],
     });
 
     // Process pages

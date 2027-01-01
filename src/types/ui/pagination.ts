@@ -25,7 +25,7 @@ export interface PaginationControlProps {
   /** Whether to show first/last page buttons */
   showFirstLast?: boolean;
   /** Whether to show page information text */
-  showPageInfo?: boolean;
+  showPageInfo?: boolean | undefined;
   /** Maximum number of visible page buttons */
   maxVisiblePages?: number;
   /** Custom CSS classes */
@@ -34,7 +34,7 @@ export interface PaginationControlProps {
 
 export interface PaginationControlUrlProps extends PaginationControlProps {
   /** Explicit link builder; bypasses current-query hooks for server-rendered links */
-  getPageHref?: (page: number) => string;
+  getPageHref?: ((page: number) => string) | undefined;
   /** Base URL for page links */
   baseUrl?: string;
   /** URL parameter name for page number */
@@ -48,9 +48,9 @@ export interface UsePaginationOptions<T> {
   apiUrl: string;
   limit?: number;
   initialData?: T[];
-  initialPage?: number;
-  initialTotalPages?: number;
-  initialTotalCount?: number;
+  initialPage?: number | undefined;
+  initialTotalPages?: number | undefined;
+  initialTotalCount?: number | undefined;
   queryParams?: Record<string, string | number>;
 }
 

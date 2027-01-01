@@ -31,10 +31,7 @@ export const ImageWindow = ({
   wrapperClassName,
   src,
   alt,
-  width,
-  height,
   sizes,
-  preload,
   noMargin = false,
   ...props // Spread remaining ImageProps
 }: ImageWindowProps): JSX.Element => {
@@ -231,11 +228,8 @@ export const ImageWindow = ({
             <Image
               src={src}
               alt={alt}
-              width={width}
-              height={height}
               sizes={sizes || "(max-width: 640px) 100vw, (max-width: 1024px) 75vw, 50vw"}
-              preload={preload}
-              loading={preload ? "eager" : "lazy"}
+              loading={props.preload ? "eager" : "lazy"}
               className={imageClasses}
               style={{
                 maxWidth: "100%",

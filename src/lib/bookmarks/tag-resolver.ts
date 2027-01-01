@@ -1,7 +1,7 @@
 import { formatTagDisplay, tagToSlug } from "@/lib/utils/tag-utils";
 import type { TagTaxonomyMaps, BookmarkForDiscovery } from "@/types/features/discovery";
 
-export function extractTagNames(rawTags: unknown): string[] {
+export function extractTagNames(rawTags: BookmarkForDiscovery["tags"]): string[] {
   if (!Array.isArray(rawTags)) return [];
   const names: string[] = [];
   for (const rawTag of rawTags) {
@@ -10,8 +10,8 @@ export function extractTagNames(rawTags: unknown): string[] {
       if (trimmed.length > 0) names.push(trimmed);
       continue;
     }
-    if (typeof rawTag !== "object" || rawTag === null) continue;
-    const maybeName = Reflect.get(rawTag, "name");
+    if (typeof rawTag !== "object" || rawTag === null || !("name" in rawTag)) continue;
+    const maybeName = rawTag.name;
     if (typeof maybeName !== "string") continue;
     const trimmed = maybeName.trim();
     if (trimmed.length > 0) names.push(trimmed);

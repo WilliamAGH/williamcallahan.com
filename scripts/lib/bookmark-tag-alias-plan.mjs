@@ -27,6 +27,19 @@ const aliasEdgesSchema = z.array(
   z.object({ source_tag_slug: z.string(), target_tag_slug: z.string() }),
 );
 const tagNamesSchema = z.array(z.object({ tag_slug: z.string(), tag_name: z.string() }));
+/** @typedef {z.infer<typeof tagNamesSchema>[number]} TagRow */
+/** @typedef {Map<TagRow["tag_slug"], TagRow["tag_name"]>} TagNames */
+/** @typedef {{ alias: TagRow["tag_name"], aliasSlug: TagRow["tag_slug"], canonical: TagRow["tag_name"], canonicalSlug: TagRow["tag_slug"] }} AliasMapping */
+/** @typedef {Omit<AliasMapping, "canonical"> & {canonical: TagRow["tag_name"] | undefined}} NormalizedAliasMapping */
+/** @typedef {(query: TemplateStringsArray) => PromiseLike<unknown>} AliasQuery */
+/** @import { ParameterOrFragment, PendingQuery, Sql, TransactionSql } from "postgres" */
+/** @typedef {TransactionSql & (<Rows extends readonly object[]>(query: TemplateStringsArray, ...params: ParameterOrFragment<never>[]) => PendingQuery<Rows>)} CallableTransaction */
+
+// Postgres.js passes its SQL tag to begin callbacks; Omit drops the call signature from TransactionSql.
+/** @param {TransactionSql} tx @returns {tx is CallableTransaction} */
+export function isCallableTransaction(tx) {
+  return typeof tx === "function";
+}
 const cycleRepairSchema = z.array(
   z.object({
     source_tag_slug: z.string(),
@@ -40,12 +53,18 @@ const cycleRepairSchema = z.array(
 );
 
 // A shared namespace is not equivalence: repositories and projects are distinct GitHub tags.
+/** @param {string} left @param {string} right */
 function areSiblingLabels(left, right) {
   const separator = left.indexOf("-");
   return left !== right && separator > 0 && right.startsWith(left.slice(0, separator + 1));
 }
 
-/** Called after acquiring the taxonomy writer lock, or in a read-only preview transaction. */
+/**
+ * Called after acquiring the taxonomy writer lock, or in a read-only preview transaction.
+ * @param {AliasQuery} tx
+ * @param {readonly AliasMapping[]} mappings
+ * @param {ReadonlyMap<TagRow["tag_slug"], ReadonlySet<TagRow["tag_name"]>>} allowedTags
+ */
 export async function normalizeAliasMappings(tx, mappings, allowedTags) {
   if (mappings.length === 0) return [];
   const edges = aliasEdgesSchema.parse(
@@ -57,14 +76,16 @@ export async function normalizeAliasMappings(tx, mappings, allowedTags) {
   const targets = new Map(edges.map((edge) => [edge.source_tag_slug, edge.target_tag_slug]));
   const reservedTargets = new Set(targets.values());
   const names = new Map(tags.map((tag) => [tag.tag_slug, tag.tag_name]));
+  /** @param {TagRow["tag_slug"]} source */
   const resolve = (source) => {
+    /** @type {Set<TagRow["tag_slug"]>} */
     const visited = new Set();
     let terminal = source;
-    while (targets.has(terminal)) {
+    for (let target = targets.get(terminal); target !== undefined; target = targets.get(terminal)) {
       if (visited.has(terminal))
         throw new Error(`Alias plan rejected: cycle reachable from ${source} at ${terminal}.`);
       visited.add(terminal);
-      terminal = targets.get(terminal);
+      terminal = target;
     }
     if (!names.has(terminal)) throw new Error(`Alias target has no tag identity: ${terminal}`);
     return terminal;
@@ -90,10 +111,12 @@ export async function normalizeAliasMappings(tx, mappings, allowedTags) {
     if (targets.has(mapping.canonicalSlug)) resolve(mapping.canonicalSlug);
     accepted.push({ ...mapping, alias, canonical });
   }
+  /** @type {Map<TagRow["tag_slug"], [AliasMapping, ...AliasMapping[]]>} */
   const proposalsBySource = new Map();
   for (const mapping of accepted) {
-    if (!proposalsBySource.has(mapping.aliasSlug)) proposalsBySource.set(mapping.aliasSlug, []);
-    proposalsBySource.get(mapping.aliasSlug).push(mapping);
+    const proposals = proposalsBySource.get(mapping.aliasSlug);
+    if (proposals) proposals.push(mapping);
+    else proposalsBySource.set(mapping.aliasSlug, [mapping]);
   }
   const uniqueMappings = [];
   for (const proposals of proposalsBySource.values()) {
@@ -123,7 +146,7 @@ export async function normalizeAliasMappings(tx, mappings, allowedTags) {
           : ([...observed].find((name) => name === canonical) ?? [...observed][0]);
       return { ...mapping, canonicalSlug: terminal, canonical: observedCanonical };
     })
-    .filter(Boolean);
+    .filter((mapping) => mapping !== null);
   if (rejected)
     console.warn(
       `[WARN] [BookmarkTagIngestion] Omitted ${rejected} unsafe or established alias mappings.`,
@@ -131,6 +154,7 @@ export async function normalizeAliasMappings(tx, mappings, allowedTags) {
   return normalized;
 }
 
+/** @param {AliasQuery} tx */
 export async function lockAliasWriters(tx) {
   // Same first lock as the refresh producer, avoiding inverted lock order.
   await tx`LOCK TABLE bookmarks IN SHARE ROW EXCLUSIVE MODE`;
@@ -140,6 +164,9 @@ export async function lockAliasWriters(tx) {
 /**
  * Persist tag identities and alias edges inside an already-locked transaction
  * using 3 set-based UNNEST upserts instead of per-row loops.
+ * @template TagArray
+ * @param {((query: TemplateStringsArray, ...params: (number | TagArray)[]) => PromiseLike<unknown>) & {array: (items: string[]) => TagArray}} tx
+ * @param {{now: number, tagUniverse: TagNames, normalizedMappings: readonly NormalizedAliasMapping[]}} plan
  */
 export async function persistAliasPlan(tx, { now, tagUniverse, normalizedMappings }) {
   const uniqueTags = new Map(tagUniverse);
@@ -183,6 +210,7 @@ export async function persistAliasPlan(tx, { now, tagUniverse, normalizedMapping
   `;
 }
 
+/** @param {unknown} error */
 export function extractErrorStatus(error) {
   if (!error || typeof error !== "object") return undefined;
   if ("status" in error && typeof error.status === "number" && Number.isInteger(error.status)) {
@@ -191,26 +219,34 @@ export function extractErrorStatus(error) {
   return undefined;
 }
 
-function readHeaderValue(headers, name) {
-  if (!headers || typeof headers !== "object") return null;
+/** @param {unknown} rawHeaders @param {string} name */
+function readHeaderValue(rawHeaders, name) {
+  if (!rawHeaders || typeof rawHeaders !== "object") return null;
+  /** @type {{ get?: (name: string) => unknown }} */
+  const headers = rawHeaders;
   if (typeof headers.get === "function") return headers.get(name);
   const lower = name.toLowerCase();
-  for (const [key, value] of Object.entries(headers)) {
+  /** @type {[string, unknown][]} */
+  const entries = Object.entries(headers);
+  for (const [key, value] of entries) {
     if (key.toLowerCase() === lower && typeof value === "string") return value;
   }
   return null;
 }
 
+/** @param {unknown} error */
 function hasNoRetryHeader(error) {
   if (!error || typeof error !== "object" || !("headers" in error)) return false;
   const raw = readHeaderValue(error.headers, "x-should-retry");
   return typeof raw === "string" && raw.trim().toLowerCase() === "false";
 }
 
+/** @param {unknown} error */
 function parseRetryAfterMilliseconds(error) {
   if (!error || typeof error !== "object" || !("headers" in error)) return undefined;
   const raw = readHeaderValue(error.headers, "retry-after");
   if (!raw) return undefined;
+  if (typeof raw !== "string") throw new TypeError("Expected a string Retry-After header.");
   const trimmed = raw.trim();
   if (/^\d+$/.test(trimmed)) {
     const seconds = Number(trimmed);
@@ -220,11 +256,13 @@ function parseRetryAfterMilliseconds(error) {
   return Number.isNaN(retryAt) ? undefined : Math.max(retryAt - Date.now(), 0);
 }
 
+/** @param {unknown} error */
 export function isTransientAliasAiError(error) {
   const status = extractErrorStatus(error);
   if (status !== undefined) {
     return status === HTTP_RATE_LIMITED || status >= HTTP_SERVER_ERROR_MIN;
   }
+  /** @type {Set<object>} */
   const visited = new Set();
   let current = error;
   while (typeof current === "object" && current !== null && !visited.has(current)) {
@@ -244,12 +282,18 @@ export function isTransientAliasAiError(error) {
   return false;
 }
 
+/** @param {number} attempt @param {number} baseDelayMs @param {number} maxDelayMs @param {number} jitterFactor @param {() => number} random */
 function computeJitteredBackoffMs(attempt, baseDelayMs, maxDelayMs, jitterFactor, random) {
   const exponential = Math.min(baseDelayMs * 2 ** (attempt - 1), maxDelayMs);
   const offset = (random() * 2 - 1) * jitterFactor;
   return Math.max(0, Math.min(maxDelayMs, Math.round(exponential * (1 + offset))));
 }
 
+/**
+ * @template Result
+ * @param {() => PromiseLike<Result>} operation
+ * @param {{maxRetries?: number, baseDelayMs?: number, maxDelayMs?: number, jitterFactor?: number, label?: string, sleep?: (ms: number) => PromiseLike<unknown>, random?: () => number}} [options]
+ */
 export async function withTransientAiRetry(operation, options = {}) {
   const {
     maxRetries = ALIAS_AI_RETRY_DEFAULTS.maxRetries,
@@ -257,7 +301,7 @@ export async function withTransientAiRetry(operation, options = {}) {
     maxDelayMs = ALIAS_AI_RETRY_DEFAULTS.maxDelayMs,
     jitterFactor = ALIAS_AI_RETRY_DEFAULTS.jitterFactor,
     label = "request",
-    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     random = Math.random,
   } = options;
 
@@ -291,6 +335,7 @@ export async function withTransientAiRetry(operation, options = {}) {
   }
 }
 
+/** @param {{dryRun: boolean, seedBookmarkId: string, requestPlan: () => Promise<AliasMapping[]>}} options */
 export async function runAliasPlanWithDeferral({ dryRun, seedBookmarkId, requestPlan }) {
   try {
     return { deferred: false, aliasMappings: await requestPlan() };
@@ -307,11 +352,16 @@ export async function runAliasPlanWithDeferral({ dryRun, seedBookmarkId, request
   }
 }
 
-/** Choose one explicit canonical member per cycle; default is a read-only preview. */
+/**
+ * Choose one explicit canonical member per cycle; default is a read-only preview.
+ * @param {Sql} sqlClient @param {{dryRun: boolean, repairCycleSlugs: string[]}} options
+ */
 export async function repairAliasCycles(sqlClient, options) {
   await sqlClient.begin(
     options.dryRun ? "isolation level repeatable read read only" : "",
     async (tx) => {
+      if (!isCallableTransaction(tx))
+        throw new TypeError("Expected a callable PostgreSQL transaction.");
       if (!options.dryRun) await lockAliasWriters(tx);
       const plan = cycleRepairSchema.parse(
         await tx`

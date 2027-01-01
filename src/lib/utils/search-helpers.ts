@@ -21,7 +21,12 @@ import type { SelectionEntry } from "@/types/terminal";
  * const searchResults = await fetch('/api/search/all?q=react').then(r => r.json());
  * const terminalResults = searchResults.map(transformSearchResultToTerminalResult);
  */
-export function transformSearchResultToTerminalResult(result: SearchResult): SelectionEntry {
+export function transformSearchResultToTerminalResult(
+  result: Omit<SearchResult, "title" | "url"> & {
+    title?: SearchResult["title"] | undefined;
+    url?: SearchResult["url"] | undefined;
+  },
+): SelectionEntry {
   const fallbackPath = result.url || "#";
   const fallbackLabel = result.title || "Untitled";
 

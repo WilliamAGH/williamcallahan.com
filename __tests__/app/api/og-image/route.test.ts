@@ -241,14 +241,10 @@ describe("OG-Image bookmark fallback validation", () => {
     const response = await GET(request);
     const locationHeader = response.headers.get("Location");
 
-    expect(fetchSpy).toHaveBeenCalledWith(
-      attackerUrl,
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          "User-Agent": "Mozilla/5.0 (compatible; OpenGraph-Image-Bot/1.0)",
-        }),
-      }),
-    );
+    const headers: unknown = expect.objectContaining({
+      "User-Agent": "Mozilla/5.0 (compatible; OpenGraph-Image-Bot/1.0)",
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(attackerUrl, expect.objectContaining({ headers }));
     expect(locationHeader).not.toBe(attackerUrl);
     expect(locationHeader).toContain("opengraph-placeholder.png");
   });

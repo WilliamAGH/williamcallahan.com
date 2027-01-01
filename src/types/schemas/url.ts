@@ -169,7 +169,7 @@ export const safeUrlSchema = z.url().refine(
     }
   },
   {
-    message: "URL is not safe (contains private IP, credentials, or suspicious port)",
+    error: "URL is not safe (contains private IP, credentials, or suspicious port)",
   },
 );
 
@@ -232,7 +232,7 @@ export const logoUrlSchema = safeUrlSchema.refine(
     }
   },
   {
-    message: "Domain not allowed for logo fetching",
+    error: "Domain not allowed for logo fetching",
   },
 );
 
@@ -263,7 +263,7 @@ export const s3KeySchema = z.string().refine(
     return validPatterns.some((pattern) => pattern.test(key));
   },
   {
-    message: "Invalid S3 key format",
+    error: "Invalid S3 key format",
   },
 );
 

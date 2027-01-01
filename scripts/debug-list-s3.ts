@@ -17,7 +17,7 @@ import { listS3Objects } from "../src/lib/s3/objects";
  */
 const prefix: string = process.argv[2] ?? "";
 
-(async (): Promise<void> => {
+void (async (): Promise<void> => {
   try {
     const keys = await listS3Objects(prefix);
     console.log(`Prefix: "${prefix}"`);

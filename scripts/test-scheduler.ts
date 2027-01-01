@@ -11,6 +11,7 @@
  * 5. Verifying the complete execution path
  */
 
+import { z } from "zod/v4";
 import { loadEnvironmentWithMultilineSupport } from "@/lib/utils/env-loader";
 loadEnvironmentWithMultilineSupport();
 
@@ -79,10 +80,16 @@ try {
   });
 
   if (response.ok) {
-    const data = await response.json();
-    console.log(
-      `  ✅ API connection successful. Response has ${data.bookmarks?.length || 0} bookmarks.`,
-    );
+    const payload: unknown = await response.json();
+    if (payload === null) throw new Error("Bookmark API returned a null response.");
+    const { bookmarks } = z.object({ bookmarks: z.unknown() }).safeParse(payload).data ?? {};
+    const length =
+      typeof bookmarks === "string"
+        ? bookmarks.length
+        : bookmarks && typeof bookmarks === "object" && "length" in bookmarks
+          ? bookmarks.length
+          : 0;
+    console.log(`  ✅ API connection successful. Response has ${String(length || 0)} bookmarks.`);
   } else {
     console.log(`  ❌ API returned error: ${response.status} ${response.statusText}`);
     process.exit(1);

@@ -4,7 +4,8 @@
 
 import type { RetryConfig } from "./lib";
 
-export interface FetchOptions extends RequestInit {
+export interface FetchOptions extends Omit<RequestInit, "signal"> {
+  signal?: AbortSignal | null | undefined;
   /** Timeout in milliseconds */
   timeout?: number;
   /** User agent string */
@@ -14,7 +15,7 @@ export interface FetchOptions extends RequestInit {
   /** Maximum redirects to follow */
   maxRedirects?: number;
   /** Proxy URL to use (e.g., for Twitter -> fxtwitter.com) */
-  proxyUrl?: string;
+  proxyUrl?: string | undefined;
   /** Handle 202 Accepted responses with retry (GitHub API pattern) */
   handle202Retry?: boolean;
   /** Custom retry configuration */
@@ -27,12 +28,12 @@ export interface CloudflareHeaderValidation {
   isValid: boolean;
   reasons: string[];
   details: {
-    host?: string;
-    cfRay?: string;
-    cfConnectingIp?: string;
-    trueClientIp?: string;
-    forwardedProto?: string;
-    peerIp?: string;
-    forwardedHops?: string;
+    host?: string | undefined;
+    cfRay?: string | undefined;
+    cfConnectingIp?: string | undefined;
+    trueClientIp?: string | undefined;
+    forwardedProto?: string | undefined;
+    peerIp?: string | undefined;
+    forwardedHops?: string | undefined;
   };
 }

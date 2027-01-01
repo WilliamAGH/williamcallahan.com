@@ -16,24 +16,39 @@
  */
 
 import postgres from "postgres";
+import { z } from "zod/v4";
+
+/** @import { ArtifactJson } from "./migrate-s3-data-to-pg.node.mjs" */
+/** @typedef {{ [key: string]: ArtifactJson | undefined }} SnapshotBook */
+
+const snapshotSchema = z.object({ books: z.array(z.unknown()) });
+// Postgres.js has decoded JSONB already. Read its fields without reconstructing the row.
+/** @type {z.ZodType<SnapshotBook>} */
+const snapshotBookSchema = z.custom(
+  (book) => book !== null && typeof book === "object" && !Array.isArray(book),
+);
 
 const P = "[seed-books]";
 const PRODUCTION = "production";
 
+/** @param {string} n */
 function readEnv(n) {
   const v = process.env[n]?.trim();
   if (!v) throw new Error(`${n} is required.`);
   return v;
 }
+/** @param {string} f */
 function hasFlag(f) {
   return process.argv.slice(2).includes(f);
 }
+/** @param {string} op */
 function assertProdWrite(op) {
   const raw = (process.env.DEPLOYMENT_ENV || process.env.NODE_ENV || "").trim().toLowerCase();
   if ((raw === "prod" ? PRODUCTION : raw) !== PRODUCTION)
     throw new Error(`[write-guard] Blocked "${op}": env="${raw}".`);
 }
 
+/** @param {string} title */
 function toSlug(title) {
   return title
     .toLowerCase()
@@ -45,9 +60,17 @@ async function run() {
   const dry = hasFlag("--dry-run");
   if (!dry) assertProdWrite("seed-books");
   const dbUrl = readEnv("DATABASE_URL");
-  const sql = postgres(dbUrl, { ssl: "require", max: 1, connect_timeout: 10 });
+  const client = postgres(dbUrl, { ssl: "require", max: 1, connect_timeout: 10 });
+  // Postgres.js serializes decoded JSON values but rejects undefined parameters.
+  if (typeof client !== "function") throw new TypeError("Expected a callable PostgreSQL client.");
+  /** @typedef {ArtifactJson | ReturnType<typeof client.json>} SnapshotParameter */
+  const sql =
+    /** @type {typeof client & ((query: TemplateStringsArray, ...values: SnapshotParameter[]) => PromiseLike<unknown>)} */ (
+      client
+    );
 
   try {
+    /** @type {[{ snapshot_checksum: string }] | []} */
     const latestRows =
       await sql`SELECT snapshot_checksum FROM books_latest WHERE id = 'current' LIMIT 1`;
     if (latestRows.length === 0) {
@@ -57,6 +80,7 @@ async function run() {
     const checksum = latestRows[0].snapshot_checksum;
     console.log(`${P} Using snapshot checksum: ${checksum}`);
 
+    /** @type {[{ payload: unknown }] | []} */
     const snapshotRows =
       await sql`SELECT payload FROM books_snapshots WHERE checksum = ${checksum} LIMIT 1`;
     if (snapshotRows.length === 0) {
@@ -65,24 +89,31 @@ async function run() {
     }
 
     const dataset = snapshotRows[0].payload;
-    const books = dataset.books;
-    if (!Array.isArray(books) || books.length === 0) {
+    if (dataset === null) throw new Error(`${P} Snapshot payload is null.`);
+    const books = snapshotSchema.safeParse(dataset).data?.books;
+    if (!books?.length) {
       console.log(`${P} No books in snapshot payload.`);
       return;
     }
 
     console.log(`${P} Found ${books.length} books in snapshot`);
     if (dry) {
-      for (const book of books) {
-        const authors = Array.isArray(book.authors) ? book.authors.join(", ") : "";
-        console.log(`  ${book.id}: ${book.title} (${authors})`);
+      for (const rawBook of books) {
+        if (rawBook === null) throw new Error(`${P} Snapshot contains a null book.`);
+        const book = snapshotBookSchema.safeParse(rawBook).data;
+        const authors = Array.isArray(book?.authors) ? book.authors.join(", ") : "";
+        console.log(`  ${book?.id}: ${book?.title} (${authors})`);
       }
       console.log(`${P} Dry run complete.`);
       return;
     }
 
     let upserted = 0;
-    for (const book of books) {
+    for (const rawBook of books) {
+      const book = snapshotBookSchema.safeParse(rawBook).data;
+      if (typeof book?.title !== "string")
+        throw new TypeError(`${P} Snapshot book has no string title.`);
+      if (book.id === undefined) throw new Error(`${P} Snapshot book is missing an ID.`);
       await sql`
         INSERT INTO books (
           id, title, slug, subtitle, authors, publisher, published_year,
@@ -125,9 +156,11 @@ async function run() {
     }
     console.log(`${P} Upserted ${upserted} books`);
 
+    /** @type {[{ cnt: number }]} */
     const verify = await sql`SELECT count(*)::int as cnt FROM books`;
     console.log(`${P} Total in table: ${verify[0].cnt}`);
 
+    /** @type {[{ count: number }]} */
     const invalidJsonArrays = await sql`
       SELECT count(*)::int AS count
       FROM books

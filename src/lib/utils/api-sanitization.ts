@@ -14,9 +14,6 @@ import type { BlogPost } from "@/types/blog";
  */
 export function sanitizeBlogPost(post: BlogPost): Omit<BlogPost, "filePath" | "rawContent"> {
   const { filePath: removedFilePath, rawContent: removedRawContent, ...sanitizedPost } = post;
-  // Explicitly acknowledge removed sensitive fields
-  void removedFilePath;
-  void removedRawContent;
   return sanitizedPost;
 }
 
@@ -31,17 +28,10 @@ export function sanitizeBlogPosts(posts: BlogPost[]): Omit<BlogPost, "filePath" 
  * Removes sensitive information from error objects
  * Prevents stack traces and system info from leaking in production
  */
-export function sanitizeError(
-  error: unknown,
-  includeStack = false,
-): {
-  message: string;
-  timestamp: string;
-  stack?: string;
-} {
+export function sanitizeError(error: unknown, includeStack = false) {
   const isDev = process.env.NODE_ENV === "development";
 
-  const sanitized: { message: string; timestamp: string; stack?: string } = {
+  const sanitized: { message: string; timestamp: string; stack?: string | undefined } = {
     message: error instanceof Error ? error.message : "An unknown error occurred",
     timestamp: new Date().toISOString(),
   };

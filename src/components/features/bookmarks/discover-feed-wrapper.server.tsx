@@ -28,7 +28,7 @@ export function DiscoverFeedSkeleton() {
       <div className="space-y-4">
         <div className="h-8 w-48 bg-gray-200 dark:bg-gray-800 rounded" />
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {[...Array(4)].map((_, i) => (
+          {[...Array<undefined>(4)].map((_, i) => (
             <div key={i} className="aspect-video bg-gray-100 dark:bg-gray-900 rounded-xl" />
           ))}
         </div>
@@ -36,7 +36,7 @@ export function DiscoverFeedSkeleton() {
       <div className="space-y-4">
         <div className="h-8 w-64 bg-gray-200 dark:bg-gray-800 rounded" />
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {[...Array(4)].map((_, i) => (
+          {[...Array<undefined>(4)].map((_, i) => (
             <div key={i} className="aspect-video bg-gray-100 dark:bg-gray-900 rounded-xl" />
           ))}
         </div>

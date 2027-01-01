@@ -189,7 +189,7 @@ syncCoverImages()
     logger.info("Blog cover image sync complete.");
     return undefined;
   })
-  .catch((error) => {
+  .catch((error: unknown) => {
     logger.error("Blog cover image sync failed:", error);
     process.exit(1);
   });

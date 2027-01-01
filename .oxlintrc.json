@@ -4,8 +4,17 @@
     {
       "specifier": "./config/oxlint/js-plugins/s3-no-hardcoded-images.mjs",
       "name": "s3"
+    },
+    {
+      "specifier": "./config/oxlint/js-plugins/naming-convention.mjs",
+      "name": "naming"
     }
   ],
+  "options": {
+    "typeAware": true,
+    "typeCheck": true,
+    "reportUnusedDisableDirectives": "error"
+  },
   "plugins": [
     "unicorn",
     "oxc",
@@ -165,6 +174,22 @@
     "react/require-render-return": "error",
     "react/rules-of-hooks": "error",
     "s3/no-hardcoded-images": "warn",
+    "typescript/ban-ts-comment": "error",
+    "naming/naming-convention": "warn",
+    "no-underscore-dangle": [
+      "error",
+      {
+        "allow": ["__filename", "__dirname", "__TEST__", "_transform", "_flush"],
+        "allowAfterThis": false,
+        "allowAfterSuper": false,
+        "allowAfterThisConstructor": false,
+        "enforceInMethodNames": true,
+        "enforceInClassFields": true,
+        "allowInArrayDestructuring": false,
+        "allowInObjectDestructuring": false,
+        "allowFunctionParams": true
+      }
+    ],
     "typescript/no-deprecated": "error",
     "typescript/no-base-to-string": "off",
     "typescript/no-confusing-non-null-assertion": "warn",
@@ -180,27 +205,34 @@
         "allowWithDecorator": true
       }
     ],
-    "typescript/no-floating-promises": "off",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "package": "node:test", "name": ["test", "describe", "it", "suite"] }
+        ]
+      }
+    ],
     "typescript/no-misused-new": "error",
-    "typescript/no-misused-promises": "warn",
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": { "attributes": false } }],
     "typescript/no-redundant-type-constituents": "warn",
     "typescript/no-unnecessary-boolean-literal-compare": "warn",
     "typescript/no-unnecessary-parameter-property-assignment": "error",
     "typescript/no-unnecessary-type-arguments": "warn",
     "typescript/no-unnecessary-type-assertion": "warn",
     "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
     "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
     "typescript/no-unsafe-type-assertion": "off",
-    "typescript/no-unused-vars": [
-      "warn",
-      {
-        "argsIgnorePattern": "^_",
-        "varsIgnorePattern": "^_",
-        "caughtErrorsIgnorePattern": "^_",
-        "ignoreRestSiblings": true
-      }
-    ],
     "typescript/restrict-template-expressions": "off",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": true }
+    ],
     "unicorn/consistent-function-scoping": "off",
     "unicorn/no-array-reverse": "off",
     "unicorn/no-array-sort": "off",
@@ -224,7 +256,22 @@
     {
       "files": ["config/**/*", "scripts/**/*"],
       "rules": {
-        "s3/no-hardcoded-images": "off"
+        "s3/no-hardcoded-images": "off",
+        "no-underscore-dangle": "off",
+        "naming/naming-convention": "off"
+      }
+    },
+    {
+      "files": [
+        "**/investment-card.client.tsx",
+        "**/lib/hooks/use-isomorphic-layout-effect.ts",
+        "**/lib/logo.ts",
+        "**/lib/utils/ensure-server-only.ts",
+        "**/lib/utils/runtime-guards.ts",
+        "**/lib/context/GlobalWindowRegistryContext.client.tsx"
+      ],
+      "rules": {
+        "naming/naming-convention": "off"
       }
     },
     {
@@ -259,11 +306,12 @@
       },
       "rules": {
         "s3/no-hardcoded-images": "off",
+        "no-underscore-dangle": "off",
+        "naming/naming-convention": "off",
         "nextjs/no-img-element": "off",
         "max-params": "off",
         "no-await-in-loop": "off",
         "no-new": "off",
-        "typescript/no-explicit-any": "off",
         "unicorn/consistent-function-scoping": "off",
         "unicorn/prefer-set-has": "off",
         "unicorn/prefer-type-error": "off",
@@ -290,7 +338,8 @@
       "rules": {
         "no-await-in-loop": "off",
         "s3/no-hardcoded-images": "off",
-        "typescript/no-explicit-any": "off"
+        "no-underscore-dangle": "off",
+        "naming/naming-convention": "off"
       }
     },
     {
@@ -310,7 +359,8 @@
       "rules": {
         "no-use-before-define": "off",
         "s3/no-hardcoded-images": "off",
-        "typescript/no-explicit-any": "off"
+        "no-underscore-dangle": "off",
+        "naming/naming-convention": "off"
       }
     },
     {

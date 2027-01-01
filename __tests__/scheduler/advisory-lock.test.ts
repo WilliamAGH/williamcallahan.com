@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Sql } from "postgres";
+import type { AdvisoryLockClient } from "@/types/scripts";
 import {
   computeSchedulerJobLockId,
   withSchedulerAdvisoryLock,
 } from "../../scheduler/lib/advisory-lock";
 
 interface MockSqlHarness {
-  client: Sql;
+  client: AdvisoryLockClient;
   queries: string[];
-  endSpy: ReturnType<typeof vi.fn<(options?: { timeout?: number }) => Promise<void>>>;
+  endSpy: ReturnType<typeof vi.fn<AdvisoryLockClient["end"]>>;
 }
 
 function createMockSql(acquired: boolean, failLock = false): MockSqlHarness {
   const queries: string[] = [];
-  const endSpy = vi.fn<(options?: { timeout?: number }) => Promise<void>>(async () => {});
-  const sqlFn = vi.fn<(strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>>(
+  const endSpy = vi.fn<AdvisoryLockClient["end"]>(async () => {});
+  const sqlFn = vi.fn<(...args: Parameters<AdvisoryLockClient>) => ReturnType<AdvisoryLockClient>>(
     async (strings, ...values) => {
       const rendered = strings.reduce(
         (acc, part, idx) => acc + part + (idx < values.length ? String(values[idx]) : ""),
@@ -30,7 +30,7 @@ function createMockSql(acquired: boolean, failLock = false): MockSqlHarness {
       return [{ pg_advisory_unlock: true }];
     },
   );
-  const client = Object.assign(sqlFn, { end: endSpy }) as unknown as Sql;
+  const client = Object.assign(sqlFn, { end: endSpy });
   return { client, queries, endSpy };
 }
 

@@ -40,7 +40,10 @@ it("publishes chunks, images and fonts at their original immutable keys without 
     { file: "media/mono.a1b2.woff", type: "font/woff" },
   ];
   // The controlled S3 boundary records actual writes from the publisher, not its predicate.
-  const objects = new Map<string, { bytes: Buffer; type?: string; cache?: string; acl?: string }>();
+  const objects = new Map<
+    string,
+    { bytes: Buffer; type: string | undefined; cache: string | undefined; acl: string | undefined }
+  >();
   vi.mocked(putObject).mockImplementation(async (key, data, options) => {
     if (!Buffer.isBuffer(data)) throw new Error("Expected build-file bytes");
     objects.set(key, {

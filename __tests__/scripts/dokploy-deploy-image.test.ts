@@ -88,7 +88,8 @@ it.each([
       child.stderr.on("data", (chunk: Buffer) => {
         stderr += chunk.toString();
       });
-      const [code] = await once(child, "close");
+      const closed: unknown[] = await once(child, "close");
+      const [code] = closed;
       expect(code).toBe(1);
       expect(stdout).toBe("");
       expect(stderr).toContain(`application.one read failed: ${diagnostic}`);
@@ -164,7 +165,8 @@ esac
           output += chunk.toString();
         });
       }
-      const [code] = await once(child, "close");
+      const closed: unknown[] = await once(child, "close");
+      const [code] = closed;
       expect(output).not.toMatch(
         /access-(id|secret)-canary|dokploy-key-canary|private-body-canary/,
       );
@@ -288,7 +290,8 @@ it("reuses unchanged desired deployments but submits a new identity after runtim
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
     });
-    const [code] = await once(child, "close");
+    const closed: unknown[] = await once(child, "close");
+    const [code] = closed;
     assert.equal(code, 0, stderr);
   };
   try {
@@ -374,7 +377,8 @@ esac
           output += chunk.toString();
         });
       }
-      const [code] = await once(child, "close");
+      const closed: unknown[] = await once(child, "close");
+      const [code] = closed;
       expect(output).not.toMatch(/access-(id|secret)-canary|dokploy-key-canary/);
       const rawCallLog = await readFile(callLog, "utf8");
       const calls = rawCallLog.split("CALL\n").filter(Boolean);

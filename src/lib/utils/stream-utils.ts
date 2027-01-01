@@ -19,7 +19,7 @@ export async function readWithTimeout<T>(
   {
     signal,
     timeoutMs = ASSET_STREAM_TIMEOUT_MS,
-  }: { signal?: AbortSignal; timeoutMs?: number } = {},
+  }: { signal?: AbortSignal | undefined; timeoutMs?: number } = {},
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer: { id?: ReturnType<typeof setTimeout> } = {};
@@ -46,7 +46,7 @@ export async function readWithTimeout<T>(
         resolve(result);
         return null;
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         cleanup();
         reject(error instanceof Error ? error : new Error(String(error)));
       });
@@ -95,8 +95,8 @@ export function createMonitoredStream(
         });
       }
     },
-    cancel(reason) {
-      reader.cancel(reason).catch((err) => {
+    cancel(reason: unknown) {
+      reader.cancel(reason).catch((err: unknown) => {
         logger.debug("[stream-utils] Cancel in cleanup failed:", err);
       });
     },
@@ -217,8 +217,8 @@ export async function streamBodyAfterFirstByte(
         controller.enqueue(value);
       }
     },
-    cancel(reason) {
-      reader.cancel(reason).catch((err) => {
+    cancel(reason: unknown) {
+      reader.cancel(reason).catch((err: unknown) => {
         logger.debug(`[stream-utils] Cancel in cleanup failed for ${assetId}:`, err);
       });
     },

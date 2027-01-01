@@ -209,6 +209,9 @@ describe("hydrateBookmarks image resolution", () => {
     ]);
 
     expect(mockDbSelect).not.toHaveBeenCalled();
+    const metadata: unknown = expect.objectContaining({
+      imageUrl: `https://s3-storage.callahan.cloud/${researchlyProject?.imageKey}`,
+    });
     expect(hydrated).toEqual([
       expect.objectContaining({
         type: "project",
@@ -216,9 +219,7 @@ describe("hydrateBookmarks image resolution", () => {
         title: "Researchly",
         url: "/projects/researchly",
         score: 0.91,
-        metadata: expect.objectContaining({
-          imageUrl: `https://s3-storage.callahan.cloud/${researchlyProject?.imageKey}`,
-        }),
+        metadata,
       }),
     ]);
   });

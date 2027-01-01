@@ -124,7 +124,7 @@ export interface RelatedContentSectionProps {
   /** Related content items to display */
   items: RelatedContentSuggestion[];
   /** Optional CSS classes */
-  className?: string;
+  className?: string | undefined;
   /** Show similarity scores on cards */
   showScores?: boolean;
   /**

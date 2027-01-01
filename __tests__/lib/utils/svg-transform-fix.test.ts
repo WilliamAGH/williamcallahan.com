@@ -15,7 +15,7 @@ describe("SVG Transform Fix Utilities", () => {
   describe("fixSvgTransform", () => {
     it("should return empty string if transform is empty", () => {
       expect(fixSvgTransform("")).toBe("");
-      expect(fixSvgTransform(undefined as unknown as string)).toBeUndefined();
+      expect(fixSvgTransform(undefined)).toBeUndefined();
     });
 
     it("should not modify transform strings that already have parentheses", () => {

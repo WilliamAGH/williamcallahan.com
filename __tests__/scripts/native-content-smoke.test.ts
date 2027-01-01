@@ -2,7 +2,12 @@
 import { createRequire } from "node:module";
 import { vi } from "vitest";
 
-vi.mock("cheerio", () => createRequire(import.meta.url)("cheerio"));
+vi.mock("cheerio", () => {
+  const cheerio: unknown = createRequire(import.meta.url)("cheerio");
+  if (!cheerio || typeof cheerio !== "object")
+    throw new Error("Expected Cheerio's CommonJS exports");
+  return cheerio;
+});
 
 import { validateNativeContentHtml } from "../../scripts/native-content-smoke";
 

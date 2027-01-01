@@ -3,14 +3,13 @@ import "server-only";
 import type OpenAIClient from "openai";
 import type {
   ChatCompletionAssistantMessageParam,
-  ChatCompletionCreateParamsNonStreaming,
   ChatCompletionMessageParam,
   ChatCompletionSystemMessageParam,
-  ChatCompletionTool,
   ChatCompletionToolMessageParam,
   ChatCompletionUserMessageParam,
 } from "openai/resources/chat/completions";
 import type { EasyInputMessage, ResponseInput } from "openai/resources/responses/responses";
+import type { GatewayChatRequest } from "@/types/ai-openai-compatible-client";
 import type {
   OpenAiCompatibleChatCompletionsRequest,
   OpenAiCompatibleResponsesRequest,
@@ -61,15 +60,8 @@ export function toChatMessage(
   return assistantMessage;
 }
 
-export function toChatRequest(request: OpenAiCompatibleChatCompletionsRequest): Omit<
-  ChatCompletionCreateParamsNonStreaming,
-  "reasoning_effort"
-> & {
-  reasoning_effort?: OpenAiCompatibleChatCompletionsRequest["reasoning_effort"];
-} {
-  const baseRequest: Omit<ChatCompletionCreateParamsNonStreaming, "reasoning_effort"> & {
-    reasoning_effort?: OpenAiCompatibleChatCompletionsRequest["reasoning_effort"];
-  } = {
+export function toChatRequest(request: OpenAiCompatibleChatCompletionsRequest): GatewayChatRequest {
+  const baseRequest: GatewayChatRequest = {
     model: request.model,
     messages: request.messages.map(toChatMessage),
   };
@@ -81,7 +73,7 @@ export function toChatRequest(request: OpenAiCompatibleChatCompletionsRequest): 
     baseRequest.reasoning_effort = request.reasoning_effort;
 
   if (request.tools) {
-    const chatTools: ChatCompletionTool[] = request.tools.map((tool) => {
+    const chatTools: NonNullable<GatewayChatRequest["tools"]> = request.tools.map((tool) => {
       let parameters = tool.function.parameters;
       if (parameters === undefined) {
         console.warn("[openai-compatible] Tool parameters missing; defaulting to empty schema", {
@@ -113,7 +105,7 @@ export function toChatRequest(request: OpenAiCompatibleChatCompletionsRequest): 
 
 export function toRequestOptions(args: {
   timeoutMs?: number;
-  firstByteBudgetSeconds?: number;
+  firstByteBudgetSeconds?: number | undefined;
   affinityKey?: string;
   signal?: AbortSignal;
   tier: OpenAiCompatibleTier;
@@ -150,7 +142,7 @@ export function toResponsesInput(
     message: OpenAiCompatibleResponsesRequest["input"][number],
   ): string | undefined => {
     if (message.role !== "assistant") return undefined;
-    const refusalValue: unknown = Reflect.get(message, "refusal");
+    const refusalValue = message.refusal;
     return typeof refusalValue === "string" && refusalValue.length > 0 ? refusalValue : undefined;
   };
 

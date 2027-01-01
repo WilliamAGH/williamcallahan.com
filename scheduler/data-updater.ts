@@ -66,7 +66,7 @@ async function runTagIngestionTask(
   mode: "incremental" | "retrofit",
   sourceArgs: readonly string[],
   testLimit?: number,
-): Promise<DataFetchOperationSummary> {
+) {
   const operation = mode === "retrofit" ? "bookmark-tags-retrofit" : "bookmark-tags";
   const scriptArgs = buildTagScriptArgs(sourceArgs, mode, testLimit);
 
@@ -271,7 +271,7 @@ if (testLimit !== undefined) {
   logger.info(`[DataUpdaterCLI] Applying test limit of ${testLimit}`);
 }
 
-(async () => {
+void (async () => {
   const shouldSkip = await checkRecentRun();
   if (shouldSkip) {
     process.exit(0);
@@ -280,7 +280,7 @@ if (testLimit !== undefined) {
   try {
     const { DataFetchManager } = await import("@/lib/server/data-fetch-manager");
     const manager = new DataFetchManager();
-    const tagResults: DataFetchOperationSummary[] = [];
+    const tagResults: Awaited<ReturnType<typeof runTagIngestionTask>>[] = [];
     if (hasFlag(args, DATA_UPDATER_FLAGS.BOOKMARK_TAGS)) {
       tagResults.push(await runTagIngestionTask("incremental", args, testLimit));
     }

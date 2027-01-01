@@ -81,7 +81,7 @@ export const buildSectionLines = (args: {
   fields: string[];
   rows: string[];
   status: InventoryStatus;
-  note?: string;
+  note?: string | undefined;
   maxChars?: number;
 }): InventorySectionBuildResult => {
   const { name, fields, rows, status, note, maxChars } = args;
@@ -224,7 +224,7 @@ export const resolveInventoryStatus = (
  */
 const truncateSectionLines = (
   sectionLines: string[],
-  name: InventorySectionName,
+  _name: InventorySectionName,
   totalItems: number,
   maxChars: number,
 ): { lines: string[]; includedItems: number } => {

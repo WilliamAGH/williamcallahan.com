@@ -209,9 +209,9 @@ async function embedInBatches(texts: string[]): Promise<number[][]> {
 export async function ingestEpubBuffer(options: {
   buffer: Buffer;
   s3Key?: string;
-  bookId?: string;
+  bookId?: string | undefined;
   sha256?: string;
-  force?: boolean;
+  force?: boolean | undefined;
 }): Promise<EpubIngestionResult> {
   assertDatabaseWriteAllowed("ingestEpubBuffer");
 
@@ -383,7 +383,7 @@ export async function ingestEpubBuffer(options: {
  */
 export async function ingestEpubFromS3(options: {
   s3Key: string;
-  bookId?: string;
+  bookId?: string | undefined;
   force?: boolean;
 }): Promise<EpubIngestionResult> {
   const streamed = await streamEpubFromS3(options.s3Key);

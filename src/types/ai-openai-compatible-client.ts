@@ -1,9 +1,17 @@
+import type { ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
 import type { AiChatModelStreamUpdate } from "@/types/schemas/ai-openai-compatible-client";
 import type {
   AiUpstreamApiMode,
+  OpenAiCompatibleChatCompletionsRequest,
   OpenAiCompatibleResponseFormat,
   ReasoningEffort,
 } from "@/types/schemas/ai-openai-compatible";
+
+export type GatewayChatRequest = Omit<
+  OpenAiCompatibleChatCompletionsRequest,
+  "messages" | "max_tokens"
+> &
+  Pick<ChatCompletionCreateParamsNonStreaming, "messages" | "max_completion_tokens">;
 
 export interface AiChatRequest {
   userText?: string;
@@ -20,7 +28,7 @@ export interface AiChatRequest {
 }
 
 export interface AiChatClientOptions {
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   forceNewToken?: boolean;
   onStreamEvent?: (update: AiChatModelStreamUpdate) => void;
 }

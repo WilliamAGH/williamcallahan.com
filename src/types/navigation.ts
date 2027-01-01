@@ -11,10 +11,12 @@ export interface NavigationLink {
   /** Route path - can be empty string for parent-only items */
   path: string;
   /** Responsive visibility settings */
-  responsive?: {
-    hideBelow?: "sm" | "md" | "lg" | "xl" | "2xl";
-    hideAbove?: "sm" | "md" | "lg" | "xl" | "2xl";
-  };
+  responsive?:
+    | {
+        hideBelow?: "sm" | "md" | "lg" | "xl" | "2xl";
+        hideAbove?: "sm" | "md" | "lg" | "xl" | "2xl";
+      }
+    | undefined;
   /** Child navigation items - creates a dropdown/expandable section */
   children?: NavigationLink[];
 }

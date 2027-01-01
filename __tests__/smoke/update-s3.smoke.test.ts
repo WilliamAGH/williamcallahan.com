@@ -74,21 +74,14 @@ describe("Update S3 Script Smoke Tests", () => {
     const cleanEnv = { ...process.env };
     delete cleanEnv.S3_BUCKET;
 
-    let stdout = "";
+    const result = spawnSync("node", ["--run", "update-data"], {
+      encoding: "utf8",
+      env: { ...cleanEnv, DRY_RUN: "true", S3_TEST_LIMIT: "1" },
+      timeout: 5000,
+    });
 
-    try {
-      // Use test limit and dry run to ensure quick execution
-      stdout = execSync(updateDataCommand, {
-        encoding: "utf8",
-        env: { ...cleanEnv, DRY_RUN: "true", S3_TEST_LIMIT: "1" },
-        timeout: 5000, // 5 second timeout
-      });
-    } catch (error: any) {
-      stdout = error.stdout || "";
-    }
-
-    // In dry-run mode without S3_BUCKET, script may exit non-zero; assert graceful message instead
-    expect(stdout).toContain("DRY RUN mode");
+    // Check the dry-run message even if the script exits nonzero without S3_BUCKET.
+    expect(result.stdout).toContain("DRY RUN mode");
   });
 
   /**
@@ -127,19 +120,12 @@ describe("Update S3 Script Smoke Tests", () => {
    * Confirms module resolution works correctly in test environment
    */
   it("should load script without module resolution errors", () => {
-    /** Execute script with immediate exit to test module loading */
-    let exitCode = 0;
-    try {
-      execSync(`${updateDataCommand} -- --help`, {
-        encoding: "utf8",
-        env: { ...process.env, S3_BUCKET: "test-bucket" },
-      });
-    } catch (error: any) {
-      exitCode = error.status || 1;
-    }
+    const result = spawnSync("node", ["--run", "update-data", "--", "--help"], {
+      encoding: "utf8",
+      env: { ...process.env, S3_BUCKET: "test-bucket" },
+    });
 
-    /** Script should exit with code 0 after displaying help */
-    expect(exitCode).toBe(0);
+    expect(result.status).toBe(0);
   });
 });
 

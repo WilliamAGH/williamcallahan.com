@@ -52,11 +52,11 @@ export interface FetchAnalysisOptions {
  */
 export interface PersistAnalysisOptions {
   /** Model version identifier (defaults to "v1") */
-  modelVersion?: string;
+  modelVersion?: string | undefined;
   /** Optional content hash for change detection */
-  contentHash?: string;
+  contentHash?: string | undefined;
   /** Skip writing an append-only version row; only update latest. */
-  skipVersioning?: boolean;
+  skipVersioning?: boolean | undefined;
 }
 
 /**
@@ -129,7 +129,7 @@ export interface UseAiAnalysisArgs<TEntity, TAnalysis> {
   responseFormat: OpenAiCompatibleResponseFormat;
   responseSchema: z.ZodType<TAnalysis>;
   autoTrigger: boolean;
-  initialAnalysis?: { analysis: TAnalysis } | null;
+  initialAnalysis?: { analysis: TAnalysis } | null | undefined;
 }
 
 export interface UseAiAnalysisResult<TAnalysis> {
@@ -166,11 +166,11 @@ export interface AiAnalysisTerminalProps<TEntity, TAnalysis> {
   /** Auto-trigger analysis on mount */
   autoTrigger?: boolean;
   /** Pre-loaded analysis from cache */
-  initialAnalysis?: { analysis: TAnalysis } | null;
+  initialAnalysis?: { analysis: TAnalysis } | null | undefined;
   /** Additional CSS classes */
   className?: string;
   /** Start with analysis content collapsed (default: false) */
   defaultCollapsed?: boolean;
   /** Callback when analysis is successfully completed or loaded */
-  onAnalysisComplete?: (analysis: TAnalysis) => void;
+  onAnalysisComplete?: ((analysis: TAnalysis) => void) | undefined;
 }

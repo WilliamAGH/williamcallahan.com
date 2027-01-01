@@ -6,10 +6,11 @@
 
 import { render, screen } from "@testing-library/react";
 import { InvestmentCardClient } from "../../../../src/components/features/investments/investment-card.client";
+import type { LucideProps } from "lucide-react";
 import type { MockExternalLinkProps } from "@/types/test";
 // Mock lucide-react icons
 vi.mock("lucide-react", () => ({
-  ExternalLink: (props: any) => <svg {...props} data-testid="external-link-icon" />,
+  ExternalLink: (props: LucideProps) => <svg {...props} data-testid="external-link-icon" />,
 }));
 
 // Mock the external link component using vi.mock

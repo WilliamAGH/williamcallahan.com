@@ -21,14 +21,12 @@ const inFlightOgPromises: Map<string, Promise<OgResult | null>> = new Map();
  */
 export async function refreshOpenGraphData(
   url: string,
-  idempotencyKey?: string,
+  _idempotencyKey?: string,
   fallbackImageData?: unknown,
 ): Promise<OgResult | null> {
   const normalizedUrl = normalizeUrl(url);
   const urlHash = hashUrl(normalizedUrl);
   let promise = inFlightOgPromises.get(urlHash);
-
-  void idempotencyKey;
 
   if (promise) {
     debug(`[DataAccess/OpenGraph] Joining in-flight request for: ${normalizedUrl}`);

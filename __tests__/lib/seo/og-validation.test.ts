@@ -18,6 +18,8 @@
  * @see {@link "https://developer.twitter.com/en/docs/twitter-for-websites/cards/guides/troubleshooting-cards"} - Twitter Cards troubleshooting
  */
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { validateOpenGraphMetadata, prepareOGImageUrl } from "@/lib/seo/og-validation";
 import { SEO_IMAGES, OG_IMAGE_DIMENSIONS } from "@/data/metadata";
 import { getStaticPageMetadata } from "@/lib/seo/metadata";
@@ -149,7 +151,8 @@ describe("OpenGraph Validation", () => {
         expect(hasFallback).toBe(true);
 
         // Assert fallback exists (test will fail above if not)
-        const dimensions = OG_IMAGE_DIMENSIONS[url as keyof typeof OG_IMAGE_DIMENSIONS];
+        const dimensions = OG_IMAGE_DIMENSIONS[url];
+        if (!dimensions) throw new Error(`Missing OpenGraph fallback dimensions for ${url}`);
         expect(dimensions.width).toBeGreaterThan(0);
         expect(dimensions.height).toBeGreaterThan(0);
       });
@@ -162,17 +165,13 @@ describe("OpenGraph Validation", () => {
      * This test warns about missing files but doesn't fail to allow for conditional assets.
      */
     test("check if actual image files exist", () => {
-      const fs = require("node:fs");
-      const path = require("node:path");
-
       const ogImageKeys = Object.entries(SEO_IMAGES)
         .filter(([key]) => key.startsWith("og"))
         .map(([key, url]) => ({ key, url }));
 
-      ogImageKeys.forEach(({ key, url }) => {
-        void key; // Explicitly mark as unused
-        const imagePath = path.join(process.cwd(), "public", url);
-        const exists = fs.existsSync(imagePath);
+      ogImageKeys.forEach(({ url }) => {
+        const imagePath = join(process.cwd(), "public", url);
+        const exists = existsSync(imagePath);
 
         if (!exists) {
           console.warn(`Missing image file: ${imagePath}`);

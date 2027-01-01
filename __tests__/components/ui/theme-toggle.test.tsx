@@ -1,5 +1,4 @@
 // Vitest provides describe, beforeEach, it, expect globally
-import type { Mock } from "vitest";
 import { render, fireEvent, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThemeToggle } from "@/components/ui/theme/theme-toggle";
@@ -17,7 +16,7 @@ vi.mock("next-themes", () => ({
 }));
 
 import { useTheme } from "next-themes";
-const useThemeMock = useTheme as Mock;
+const useThemeMock = vi.mocked(useTheme, { partial: true });
 
 const getSizeClasses = (element: Element) =>
   (element.getAttribute("class") ?? "")

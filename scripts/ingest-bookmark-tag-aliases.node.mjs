@@ -4,6 +4,7 @@ import OpenAiClient from "openai";
 import postgres from "postgres";
 import { z } from "zod/v4";
 import {
+  isCallableTransaction,
   lockAliasWriters,
   normalizeAliasMappings,
   persistAliasPlan,
@@ -13,6 +14,12 @@ import {
 } from "./lib/bookmark-tag-alias-plan.mjs";
 import { BOOKMARK_TAG_ALIAS_CTE } from "../src/lib/db/bookmark-tag-aliases.mjs";
 import { gatewayClientHostHeaders } from "../src/lib/ai/openai-compatible/gateway-client-host.mjs";
+
+/** @import { ArrayParameter, Sql } from "postgres" */
+/** @import { AliasMapping, NormalizedAliasMapping, TagRow } from "./lib/bookmark-tag-alias-plan.mjs" */
+/** @typedef {Pick<typeof import("../src/lib/db/schema/bookmarks.ts").bookmarks.$inferSelect, "id" | "slug" | "title" | "url" | "description" | "summary" | "note" | "domain"> & {tags: unknown}} BookmarkRow */
+/** @typedef {{source_tag_slug: TagRow["tag_slug"], target_tag_slug: TagRow["tag_slug"], canonical_name: TagRow["tag_name"]}} AliasRow */
+/** @typedef {Map<AliasRow["source_tag_slug"], {canonicalSlug: AliasRow["target_tag_slug"], canonicalName: AliasRow["canonical_name"]}>} AliasMap */
 
 const DEFAULT_LIMIT = 1;
 const DEFAULT_RELATED_LIMIT = 8;
@@ -24,7 +31,7 @@ const AI_OUTPUT_SCHEMA = z.object({
     .array(z.object({ alias: z.string().min(1), canonical: z.string().min(1) }))
     .max(80),
 });
-
+/** @param {readonly string[]} args */
 function parseArgs(args) {
   let bookmarkId = null;
   let limit = DEFAULT_LIMIT;
@@ -32,6 +39,7 @@ function parseArgs(args) {
   let repairCycleSlugs = null;
   for (let i = 0; i < args.length; i += 1) {
     const value = args[i];
+    const next = args[i + 1];
     if (!value) continue;
     if (value.startsWith("--repair-cycles=")) {
       repairCycleSlugs = value
@@ -47,8 +55,8 @@ function parseArgs(args) {
       throw new Error(
         "Use --repair-cycles=canonical-slug[,canonical-slug...] to bound the repair.",
       );
-    if (value === "--bookmark-id" && args[i + 1]) {
-      bookmarkId = args[i + 1];
+    if (value === "--bookmark-id" && next) {
+      bookmarkId = next;
       i += 1;
       continue;
     }
@@ -56,8 +64,8 @@ function parseArgs(args) {
       bookmarkId = value.slice(14);
       continue;
     }
-    if (value === "--limit" && args[i + 1]) {
-      limit = Number.parseInt(args[i + 1], 10) || DEFAULT_LIMIT;
+    if (value === "--limit" && next) {
+      limit = Number.parseInt(next, 10) || DEFAULT_LIMIT;
       i += 1;
       continue;
     }
@@ -65,8 +73,8 @@ function parseArgs(args) {
       limit = Number.parseInt(value.slice(8), 10) || DEFAULT_LIMIT;
       continue;
     }
-    if (value === "--related-limit" && args[i + 1]) {
-      relatedLimit = Number.parseInt(args[i + 1], 10) || DEFAULT_RELATED_LIMIT;
+    if (value === "--related-limit" && next) {
+      relatedLimit = Number.parseInt(next, 10) || DEFAULT_RELATED_LIMIT;
       i += 1;
       continue;
     }
@@ -82,7 +90,7 @@ function parseArgs(args) {
     dryRun: args.includes("--dry-run") || (repairCycleSlugs !== null && !args.includes("--apply")),
   };
 }
-
+/** @param {boolean} dryRun */
 function assertWriteAllowed(dryRun) {
   if (dryRun) return;
   const env = (process.env.DEPLOYMENT_ENV ?? process.env.NODE_ENV ?? "unknown")
@@ -91,7 +99,7 @@ function assertWriteAllowed(dryRun) {
   if (env !== "production")
     throw new Error(`Writes blocked: DEPLOYMENT_ENV/NODE_ENV resolved to "${env}".`);
 }
-
+/** @param {string} raw */
 function buildOpenAiBaseUrl(raw) {
   const parsed = new URL(raw);
   parsed.hash = "";
@@ -119,6 +127,7 @@ function resolveModelConfig() {
   return { apiKey, baseUrl: buildOpenAiBaseUrl(baseUrl), model: DEFAULT_MODEL };
 }
 
+/** @param {string} value */
 function slugifyTag(value) {
   if (!value) return "";
 
@@ -150,17 +159,19 @@ function slugifyTag(value) {
     .replace(/^-|-$/g, "");
 }
 
+/** @param {BookmarkRow["tags"]} rawTags */
 function extractTagNames(rawTags) {
   if (!Array.isArray(rawTags)) return [];
+  /** @type {readonly unknown[]} */ const tagEntries = rawTags;
   const tags = [];
-  for (const rawTag of rawTags) {
+  for (const rawTag of tagEntries) {
     if (typeof rawTag === "string") {
       const trimmed = rawTag.trim();
       if (trimmed) tags.push(trimmed);
       continue;
     }
-    if (typeof rawTag !== "object" || rawTag === null) continue;
-    const maybeName = Reflect.get(rawTag, "name");
+    if (typeof rawTag !== "object" || rawTag === null || !("name" in rawTag)) continue;
+    const maybeName = rawTag.name;
     if (typeof maybeName !== "string") continue;
     const trimmed = maybeName.trim();
     if (trimmed) tags.push(trimmed);
@@ -168,7 +179,9 @@ function extractTagNames(rawTags) {
   return [...new Set(tags)];
 }
 
+/** @param {string} text */
 function parseStructuredJson(text) {
+  /** @param {string} value @returns {unknown} */
   const tryParse = (value) => {
     try {
       return JSON.parse(value);
@@ -183,6 +196,7 @@ function parseStructuredJson(text) {
   return first < 0 || last <= first ? null : tryParse(text.slice(first, last + 1));
 }
 
+/** @param {BookmarkRow} bookmark */
 function formatBookmarkMetadataBlock(bookmark) {
   const name = bookmark.title?.trim() || "(untitled bookmark)";
   const sourceUrl = bookmark.url?.trim() || "(missing source URL)";
@@ -190,8 +204,10 @@ function formatBookmarkMetadataBlock(bookmark) {
   return `    name: ${name}\n    url: ${sourceUrl}\n    slug: ${BOOKMARK_SITE_ORIGIN}/bookmarks/${slugPart}`;
 }
 
+/** @param {Sql} sqlClient @param {string[]} tagSlugs @returns {Promise<AliasMap>} */
 async function readAliasMap(sqlClient, tagSlugs) {
   if (tagSlugs.length === 0) return new Map();
+  /** @type {AliasRow[]} */
   const rows = await sqlClient`
     ${sqlClient.unsafe(BOOKMARK_TAG_ALIAS_CTE)}
     SELECT alias_link.source_tag_slug, alias_link.target_tag_slug, canonical.tag_name AS canonical_name
@@ -199,6 +215,7 @@ async function readAliasMap(sqlClient, tagSlugs) {
     INNER JOIN bookmarks_tags AS canonical ON canonical.tag_slug = alias_link.target_tag_slug
     WHERE alias_link.source_tag_slug = ANY(${sqlClient.array(tagSlugs)})
   `;
+  /** @type {AliasMap} */
   const aliasBySlug = new Map();
   for (const row of rows)
     aliasBySlug.set(row.source_tag_slug, {
@@ -208,9 +225,11 @@ async function readAliasMap(sqlClient, tagSlugs) {
   return aliasBySlug;
 }
 
+/** @param {Sql} sqlClient @param {{bookmarkId: string | null, retrofit: boolean, limit: number}} options */
 async function selectCandidateIds(sqlClient, options) {
   if (options.bookmarkId) return [options.bookmarkId];
   if (options.retrofit) {
+    /** @type {Pick<BookmarkRow, "id">[]} */
     const rows = await sqlClient`
       SELECT b.id
       FROM bookmarks AS b
@@ -223,6 +242,7 @@ async function selectCandidateIds(sqlClient, options) {
     `;
     return rows.map((row) => row.id);
   }
+  /** @type {Pick<BookmarkRow, "id">[]} */
   const rows = await sqlClient`
     SELECT id FROM bookmarks
     ORDER BY source_updated_at DESC NULLS LAST, date_bookmarked DESC
@@ -231,7 +251,9 @@ async function selectCandidateIds(sqlClient, options) {
   return rows.map((row) => row.id);
 }
 
+/** @param {Sql} sqlClient @param {BookmarkRow["id"]} bookmarkId @param {number} limit */
 async function selectRelatedIds(sqlClient, bookmarkId, limit) {
+  /** @type {{entity_id: BookmarkRow["id"]}[]} */
   const rows = await sqlClient`
     SELECT e2.entity_id
     FROM embeddings e1, embeddings e2
@@ -245,6 +267,7 @@ async function selectRelatedIds(sqlClient, bookmarkId, limit) {
   return rows.map((row) => row.entity_id);
 }
 
+/** @param {Pick<Sql, "array"> & ((query: TemplateStringsArray, ids: ArrayParameter<BookmarkRow["id"][]>) => PromiseLike<BookmarkRow[]>)} sqlClient @param {BookmarkRow["id"][]} bookmarkIds */
 async function selectBookmarksByIds(sqlClient, bookmarkIds) {
   if (bookmarkIds.length === 0) return [];
   const rows = await sqlClient`
@@ -253,9 +276,14 @@ async function selectBookmarksByIds(sqlClient, bookmarkIds) {
     WHERE id = ANY(${sqlClient.array(bookmarkIds)})
   `;
   const byId = new Map(rows.map((row) => [row.id, row]));
-  return bookmarkIds.map((id) => byId.get(id)).filter(Boolean);
+  return bookmarkIds.map((id) => byId.get(id)).filter((row) => row !== undefined);
 }
 
+/**
+ * @param {OpenAiClient} client @param {ReturnType<typeof resolveModelConfig>} modelConfig
+ * @param {BookmarkRow["id"]} seedBookmarkId @param {BookmarkRow[]} bookmarks @param {AliasMap} aliasBySlug
+ * @returns {Promise<AliasMapping[]>}
+ */
 async function requestAliasPlan(client, modelConfig, seedBookmarkId, bookmarks, aliasBySlug) {
   const context = bookmarks.map((bookmark) => {
     const tags = extractTagNames(bookmark.tags);
@@ -320,6 +348,7 @@ async function requestAliasPlan(client, modelConfig, seedBookmarkId, bookmarks, 
   return mappings;
 }
 
+/** @param {BookmarkRow["tags"]} tags @param {Map<string, NormalizedAliasMapping>} aliasMappingsBySlug */
 function buildCanonicalizedTags(tags, aliasMappingsBySlug) {
   return extractTagNames(tags).map((tagName) => {
     const mapping = aliasMappingsBySlug.get(slugifyTag(tagName));
@@ -327,6 +356,11 @@ function buildCanonicalizedTags(tags, aliasMappingsBySlug) {
   });
 }
 
+/**
+ * @param {Sql} sqlClient @param {BookmarkRow["id"]} seedBookmarkId @param {BookmarkRow[]} bookmarks
+ * @param {BookmarkRow["id"][]} contextIds @param {AliasMapping[]} aliasMappings @param {AliasMap} aliasBySlug
+ * @param {{dryRun: boolean}} options
+ */
 async function applyPlan(
   sqlClient,
   seedBookmarkId,
@@ -339,8 +373,11 @@ async function applyPlan(
   return sqlClient.begin(
     options.dryRun ? "isolation level repeatable read read only" : "",
     async (tx) => {
+      if (!isCallableTransaction(tx))
+        throw new TypeError("Expected a callable PostgreSQL transaction.");
       if (!options.dryRun) await lockAliasWriters(tx);
       const currentBookmarks = await selectBookmarksByIds(tx, contextIds);
+      /** @param {BookmarkRow[]} rows */
       const tagMembership = (rows) =>
         JSON.stringify(
           rows.map((bookmark) => [
@@ -354,27 +391,30 @@ async function applyPlan(
         );
         return false;
       }
+      /** @type {import("./lib/bookmark-tag-alias-plan.mjs").TagNames} */
       const tagUniverse = new Map();
+      /** @type {Map<string, Set<string>>} */
       const allowedTags = new Map();
       for (const bookmark of bookmarks) {
         for (const tagName of extractTagNames(bookmark.tags)) {
           const slug = slugifyTag(tagName);
           if (!slug) continue;
           if (!tagUniverse.has(slug)) tagUniverse.set(slug, tagName);
-          if (!allowedTags.has(slug)) allowedTags.set(slug, new Set());
-          allowedTags.get(slug).add(tagName);
+          const names = allowedTags.get(slug) ?? new Set();
+          names.add(tagName);
+          allowedTags.set(slug, names);
         }
       }
       for (const existing of aliasBySlug.values()) {
-        if (!allowedTags.has(existing.canonicalSlug))
-          allowedTags.set(existing.canonicalSlug, new Set());
-        allowedTags.get(existing.canonicalSlug).add(existing.canonicalSlug);
+        const names = allowedTags.get(existing.canonicalSlug) ?? new Set();
+        names.add(existing.canonicalSlug);
         if (slugifyTag(existing.canonicalName) === existing.canonicalSlug)
-          allowedTags.get(existing.canonicalSlug).add(existing.canonicalName);
+          names.add(existing.canonicalName);
+        allowedTags.set(existing.canonicalSlug, names);
       }
       const normalizedMappings = await normalizeAliasMappings(tx, aliasMappings, allowedTags);
       for (const mapping of normalizedMappings) {
-        if (!tagUniverse.has(mapping.canonicalSlug))
+        if (mapping.canonical !== undefined && !tagUniverse.has(mapping.canonicalSlug))
           tagUniverse.set(mapping.canonicalSlug, mapping.canonical);
         if (!tagUniverse.has(mapping.aliasSlug)) tagUniverse.set(mapping.aliasSlug, mapping.alias);
       }
@@ -418,7 +458,10 @@ async function main() {
   });
   try {
     if (options.repairCycleSlugs) {
-      await repairAliasCycles(sqlClient, options);
+      await repairAliasCycles(sqlClient, {
+        dryRun: options.dryRun,
+        repairCycleSlugs: options.repairCycleSlugs,
+      });
       return;
     }
     const modelConfig = resolveModelConfig();
@@ -448,7 +491,8 @@ async function main() {
         1 + options.relatedLimit,
       );
       const bookmarks = await selectBookmarksByIds(sqlClient, contextIds);
-      if (bookmarks.length === 0) {
+      const [firstBookmark] = bookmarks;
+      if (!firstBookmark) {
         console.log(`[BookmarkTagIngestion] Skipping ${seedBookmarkId}; no bookmark rows found.`);
         continue;
       }
@@ -456,7 +500,7 @@ async function main() {
       console.log(
         `[BookmarkTagIngestion] Processing ${seedBookmarkId} with ${contextIds.length - 1} related bookmarks.`,
       );
-      console.log(`  - ${seedBookmarkId}\n${formatBookmarkMetadataBlock(bookmarks[0])}`);
+      console.log(`  - ${seedBookmarkId}\n${formatBookmarkMetadataBlock(firstBookmark)}`);
 
       const tagSlugs = [
         ...new Set(bookmarks.flatMap((bookmark) => extractTagNames(bookmark.tags).map(slugifyTag))),
@@ -490,9 +534,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(`[BookmarkTagIngestion] Failed: ${message}`);
-  if (error instanceof Error && error.stack) console.error(error.stack);
-  process.exit(1);
-});
+main().catch(
+  /** @param {unknown} error */ (error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[BookmarkTagIngestion] Failed: ${message}`);
+    if (error instanceof Error && error.stack) console.error(error.stack);
+    process.exit(1);
+  },
+);

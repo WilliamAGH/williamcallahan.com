@@ -1,4 +1,4 @@
-import { vi, type Mock } from "vitest";
+import { vi } from "vitest";
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { navigationLinks } from "@/components/ui/navigation/navigation-links";
@@ -36,9 +36,14 @@ interface LinkProps {
 }
 vi.mock("next/link", () => ({
   __esModule: true,
-  default: ({ children, href, onClick, prefetch, scroll, ...props }: LinkProps) => {
-    void prefetch;
-    void scroll;
+  default: ({
+    children,
+    href,
+    onClick,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: LinkProps) => {
     return (
       <a
         href={href}
@@ -54,13 +59,15 @@ vi.mock("next/link", () => ({
   },
 }));
 
+const mockUsePathname = vi.mocked(usePathname);
+
 describe("Navigation", () => {
   // Store original window values
   const originalInnerWidth = window.innerWidth;
   const originalInnerHeight = window.innerHeight;
 
   beforeEach(() => {
-    (usePathname as Mock).mockReturnValue("/");
+    mockUsePathname.mockReturnValue("/");
     // Reset any other necessary mocks
     mockUseWindowSize.mockClear(); // Clear window size mock
     mockUseWindowSize.mockReturnValue({ width: 1280, height: 800 }); // Set default desktop size
@@ -129,7 +136,7 @@ describe("Navigation", () => {
     });
 
     it("highlights current path", () => {
-      (usePathname as Mock).mockReturnValue("/blog");
+      mockUsePathname.mockReturnValue("/blog");
       render(
         <TerminalProvider>
           <Navigation />
@@ -314,7 +321,7 @@ describe("Navigation", () => {
     });
 
     it("marks current page link with aria-current attribute", () => {
-      (usePathname as Mock).mockReturnValue("/blog");
+      mockUsePathname.mockReturnValue("/blog");
       render(
         <TerminalProvider>
           <Navigation />

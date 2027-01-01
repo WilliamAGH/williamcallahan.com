@@ -158,7 +158,7 @@ function normalizeStringFields(root: Record<string, unknown>, fields: readonly s
     if (!Array.isArray(fieldValue)) continue;
 
     const candidate = fieldValue
-      .map((item) => (typeof item === "string" ? stripLlmControlTokens(item) : ""))
+      .map((item: unknown) => (typeof item === "string" ? stripLlmControlTokens(item) : ""))
       .find((item) => item.length > 0 && containsLettersOrNumbers(item));
     if (candidate) root[field] = candidate;
   }
@@ -188,7 +188,7 @@ function normalizeAudienceField(
 function normalizeListFields(root: Record<string, unknown>, fields: readonly string[]): void {
   for (const field of fields) {
     const fieldValue = root[field];
-    const rawItems = Array.isArray(fieldValue)
+    const rawItems: unknown[] = Array.isArray(fieldValue)
       ? fieldValue
       : typeof fieldValue === "string"
         ? [fieldValue]
@@ -278,7 +278,8 @@ function findSuspiciousAnalysisContent(feature: AnalysisFeatureId, value: unknow
   for (const field of config.requiredListFields) {
     const listValue = root[field];
     if (!Array.isArray(listValue)) continue;
-    for (const [index, item] of listValue.entries()) {
+    const listItems: readonly unknown[] = listValue;
+    for (const [index, item] of listItems.entries()) {
       if (typeof item !== "string") continue;
       if (item.length > ANALYSIS_LENGTH_LIMITS.listItem) {
         return `${field}[${index}] exceeds maximum length ${ANALYSIS_LENGTH_LIMITS.listItem}.`;

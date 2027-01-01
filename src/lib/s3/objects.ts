@@ -94,12 +94,12 @@ export async function putObject(
   key: string,
   data: Buffer | string | Readable,
   options?: {
-    contentType?: string;
+    contentType?: string | undefined;
     cacheControl?: string;
     acl?: "private" | "public-read" | "public-read-write" | "authenticated-read";
     ifNoneMatch?: "*";
   },
-): Promise<{ eTag?: string }> {
+): Promise<{ eTag?: string | undefined }> {
   assertNotDryRun("putObject", key);
   const config = getS3Config();
   const client = getS3Client();

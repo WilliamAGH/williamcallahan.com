@@ -25,7 +25,7 @@ import type { InvestmentSearchResult, ProjectSearchResult } from "@/types/db/hyb
 
 export async function hybridSearchInvestments(options: {
   query: string;
-  embedding?: number[];
+  embedding?: number[] | undefined;
   limit?: number;
 }): Promise<InvestmentSearchResult[]> {
   const { query, embedding, limit = DEFAULT_LIMIT } = options;
@@ -135,7 +135,7 @@ export async function hybridSearchInvestments(options: {
 
 export async function hybridSearchProjects(options: {
   query: string;
-  embedding?: number[];
+  embedding?: number[] | undefined;
   limit?: number;
 }): Promise<ProjectSearchResult[]> {
   const { query, embedding, limit = DEFAULT_LIMIT } = options;

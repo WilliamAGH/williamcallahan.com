@@ -40,7 +40,7 @@ const isFallbackDescription = (value: string | null | undefined): boolean => {
 
 const applyOgTextMetadata = (
   bookmark: UnifiedBookmark,
-  metadata: { title?: string | null; description?: string | null },
+  metadata: { title: string | null | undefined; description: string | null | undefined },
 ): void => {
   if (isAccessChallenge(metadata.title, metadata.description)) return;
   const ogTitle = metadata.title?.trim();

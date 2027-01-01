@@ -1,4 +1,3 @@
-import type { Mock } from "vitest";
 import React from "react"; // Ensure React is imported first
 import { render, screen, fireEvent, waitFor, renderHook, act } from "@testing-library/react";
 import { Terminal } from "../../../../src/components/ui/terminal/terminal-implementation.client";
@@ -49,10 +48,10 @@ import {
 
 type AppRouter = ReturnType<typeof useRouterImported>;
 
-const mockUseRegisteredWindowState = useRegisteredWindowStateImported as Mock;
-const mockUseRouter = useRouterImported as Mock;
-const mockHandleCommand = handleCommandImported as Mock;
-const mockAiChat = aiChatImported as Mock;
+const mockUseRegisteredWindowState = vi.mocked(useRegisteredWindowStateImported, { partial: true });
+const mockUseRouter = vi.mocked(useRouterImported, { partial: true });
+const mockHandleCommand = vi.mocked(handleCommandImported);
+const mockAiChat = vi.mocked(aiChatImported);
 
 class Deferred<T> {
   promise: Promise<T>;
@@ -96,7 +95,7 @@ const createAbortableCommand = () => {
 
 const createAbortableAiChat = () => {
   const deferred = createDeferred<string>();
-  const handler = (_feature: string, _payload: unknown, options?: { signal?: AbortSignal }) => {
+  const handler: typeof aiChatImported = (_feature, _payload, options) => {
     const signal = options?.signal;
     if (signal) {
       if (signal.aborted) {
@@ -225,16 +224,14 @@ describe("Results that arrive in two parts", () => {
    */
   const showWordMatches = async () => {
     const pending = createDeferred<CommandResult>();
-    let showPartial: (partial: CommandResult) => void = () => {};
-    mockHandleCommand.mockImplementationOnce((_input, _signal, _auth, onPartialResult) => {
-      showPartial = onPartialResult;
-      return pending.promise;
-    });
+    mockHandleCommand.mockReturnValueOnce(pending.promise);
     const view = renderTerminal();
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "react" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(mockHandleCommand).toHaveBeenCalledTimes(1));
+    const showPartial = mockHandleCommand.mock.calls[0]?.[3];
+    if (!showPartial) throw new Error("Expected the search to register a partial result callback");
     act(() => showPartial(found(["word"])));
     return { ...view, resolve: pending.resolve, showPartial };
   };
@@ -497,15 +494,7 @@ describe("AbortController Cleanup", () => {
 
   it("surfaces streamed assistant deltas while a chat request is in flight", async () => {
     const deferred = createDeferred<string>();
-    let streamOptions:
-      | {
-          onStreamEvent?: (event: {
-            event: "message_start" | "message_delta" | "message_done";
-            data: unknown;
-          }) => void;
-        }
-      | undefined;
-
+    let streamOptions: Parameters<typeof aiChatImported>[2];
     mockAiChat.mockImplementationOnce((_feature, _payload, options) => {
       streamOptions = options;
       return deferred.promise;

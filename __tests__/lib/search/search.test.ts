@@ -261,13 +261,15 @@ describe("search", () => {
     it("returns a correctly shaped result for a valid query", async () => {
       const [result] = await search(query);
 
+      const stringMatcher: unknown = expect.any(String);
+      const numberMatcher: unknown = expect.any(Number);
       expect(result).toMatchObject({
-        id: expect.any(String),
-        type: expect.any(String),
-        title: expect.any(String),
-        description: expect.any(String),
-        url: expect.any(String),
-        score: expect.any(Number),
+        id: stringMatcher,
+        type: stringMatcher,
+        title: stringMatcher,
+        description: stringMatcher,
+        url: stringMatcher,
+        score: numberMatcher,
       });
       expect(result?.url).toMatch(url);
     });

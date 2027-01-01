@@ -50,7 +50,7 @@ export function createIndex<T extends { id?: string | number }>(
     storeFields: config.storeFields,
     idField: config.idField,
     searchOptions: {
-      boost: config.boost as { [fieldName: string]: number } | undefined,
+      boost: config.boost,
       fuzzy: config.fuzzy ?? 0.2,
       prefix: true,
     },
@@ -85,7 +85,7 @@ export function createIndexWithoutDedup<T>(
     storeFields: config.storeFields,
     idField: config.idField,
     searchOptions: {
-      boost: config.boost as { [fieldName: string]: number } | undefined,
+      boost: config.boost,
       fuzzy: config.fuzzy ?? 0.2,
       prefix: true,
     },

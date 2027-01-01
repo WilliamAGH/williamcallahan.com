@@ -23,7 +23,7 @@ export interface CvExperienceEntry {
   id: string;
   company: string;
   period: string;
-  location?: string;
+  location?: string | undefined;
   website?: string | null;
   displayWebsite?: string | null;
   role: string;

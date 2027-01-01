@@ -250,11 +250,14 @@ describe("GitHub activity refresh routes", () => {
     const response = await refreshGitHubActivityProduction();
 
     expect(response.status).toBe(200);
+    const headers: unknown = expect.objectContaining({
+      "x-refresh-secret": "github-refresh-secret",
+    });
     expect(relayFetch).toHaveBeenCalledWith(
       "https://williamcallahan.com/api/github-activity/refresh",
       expect.objectContaining({
         method: "POST",
-        headers: expect.objectContaining({ "x-refresh-secret": "github-refresh-secret" }),
+        headers,
       }),
     );
   });

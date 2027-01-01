@@ -7,6 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server.js";
 
 /** The slice of the sharp pipeline that `fetchImageAsDataUrl` drives. */
 type FakeSharpPipeline = { png: () => FakeSharpPipeline; toBuffer: () => Promise<Buffer> };
@@ -31,7 +32,7 @@ vi.mock("@/lib/og-image/fetch-image", async (importOriginal) => {
 // Mock @vercel/og to avoid actual image rendering
 vi.mock("next/og", () => ({
   ImageResponse: class MockImageResponse extends Response {
-    constructor(element: React.ReactElement, options?: { width?: number; height?: number }) {
+    constructor(_element: React.ReactElement, options?: { width?: number; height?: number }) {
       super(JSON.stringify({ element: "rendered", ...options }), {
         headers: { "content-type": "image/png" },
       });
@@ -45,13 +46,7 @@ import { fetchImageAsDataUrl, ImagePixelLimitError } from "@/lib/og-image/fetch-
 
 function createMockRequest(url: string) {
   const fullUrl = new URL(url, "https://williamcallahan.com");
-  return {
-    nextUrl: {
-      searchParams: fullUrl.searchParams,
-      origin: fullUrl.origin,
-    },
-    headers: new Headers({ host: fullUrl.host }),
-  } as unknown as import("next/server").NextRequest;
+  return new NextRequest(fullUrl, { headers: { host: fullUrl.host } });
 }
 
 describe("GET /api/og/[entity]", () => {

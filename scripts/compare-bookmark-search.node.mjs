@@ -41,7 +41,20 @@
  *   --verbose   print the query rationale list and every missing id/title
  */
 
+import { z } from "zod/v4";
 import { withDatabase } from "./lib/with-database.node.mjs";
+
+const karakeepSearchSchema = z.object({ bookmarks: z.array(z.unknown()) });
+const siteSearchSchema = z.object({ results: z.array(z.unknown()) });
+const hitIdentitySchema = z.object({ id: z.unknown().optional() });
+const bookmarkSchema = hitIdentitySchema.extend({
+  title: z.unknown().optional(),
+  content: z.unknown().optional(),
+});
+const bookmarkContentSchema = z.object({
+  title: z.unknown().optional(),
+  url: z.unknown().optional(),
+});
 
 /** Karakeep page size per query. */
 const KARAKEEP_LIMIT = 50;
@@ -101,6 +114,7 @@ const QUERIES = [
   { q: "annthropic", why: "near-misspelling of anthropic; tests fuzzy recall" },
 ];
 
+/** @param {string} url @param {RequestInit} [init] @returns {Promise<unknown>} */
 async function fetchJson(url, init) {
   const response = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!response.ok) {
@@ -109,31 +123,47 @@ async function fetchJson(url, init) {
   return response.json();
 }
 
-/** Upstream hits in upstream rank order: [{ id, title }]. */
+/** Upstream hits in upstream rank order. @param {string} baseUrl @param {string} token @param {string} query */
 async function searchKarakeep(baseUrl, token, query) {
   const url = `${baseUrl}/bookmarks/search?q=${encodeURIComponent(query)}&limit=${KARAKEEP_LIMIT}`;
-  const payload = await fetchJson(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (!Array.isArray(payload?.bookmarks)) {
+  const payload = karakeepSearchSchema.safeParse(
+    await fetchJson(url, { headers: { Authorization: `Bearer ${token}` } }),
+  );
+  if (!payload.success) {
     throw new TypeError(`Karakeep search returned no bookmarks array for "${query}"`);
   }
-  return payload.bookmarks.map((bookmark) => ({
-    id: bookmark.id,
-    title: bookmark.title ?? bookmark.content?.title ?? bookmark.content?.url ?? "(untitled)",
-  }));
+  return payload.data.bookmarks.map((hit) => {
+    if (hit === null) throw new TypeError("Search returned a null hit.");
+    const bookmark = bookmarkSchema.safeParse(hit).data;
+    const content = bookmarkContentSchema.safeParse(bookmark?.content).data;
+    return {
+      id: bookmark?.id,
+      title: bookmark?.title ?? content?.title ?? content?.url ?? "(untitled)",
+    };
+  });
 }
 
-/** Site hits in site rank order: [id]. */
+/** Site hits in site rank order. @param {string} siteBase @param {string} query */
 async function searchSite(siteBase, query) {
   const url = `${siteBase}/api/search/all?q=${encodeURIComponent(query)}&scope=bookmarks`;
-  const payload = await fetchJson(url);
-  if (!Array.isArray(payload?.results)) {
+  const payload = siteSearchSchema.safeParse(await fetchJson(url));
+  if (!payload.success) {
     throw new TypeError(`Site search returned no results array for "${query}"`);
   }
-  return payload.results.map((result) => result.id);
+  return payload.data.results.map((hit) => {
+    if (hit === null) throw new TypeError("Search returned a null hit.");
+    return hitIdentitySchema.safeParse(hit).data?.id;
+  });
 }
 
+/** @param {unknown} title @returns {title is string | readonly unknown[]} */
+function isSliceableTitle(title) {
+  return typeof title === "string" || Array.isArray(title);
+}
+
+/** @param {(string | number)[]} cells @param {number[]} widths */
 function formatRow(cells, widths) {
-  return cells.map((cell, index) => String(cell).padEnd(widths[index])).join("  ");
+  return cells.map((cell, index) => String(cell).padEnd(widths[index] ?? 0)).join("  ");
 }
 
 async function main() {
@@ -169,6 +199,7 @@ async function main() {
   }
 
   const rows = [];
+  /** @type {Set<unknown>} */
   const upstreamOnlyIds = new Set();
 
   for (const [index, { q }] of QUERIES.entries()) {
@@ -249,7 +280,10 @@ async function main() {
       const shown = verbose ? row.missing : row.missing.slice(0, 3);
       console.log(`  ${row.query} (${row.missing.length} missing)`);
       for (const hit of shown) {
-        console.log(`    ${hit.id}  ${hit.title.slice(0, 80)}`);
+        if (!isSliceableTitle(hit.title)) {
+          throw new TypeError("Expected a sliceable Karakeep bookmark title.");
+        }
+        console.log(`    ${String(hit.id)}  ${String(hit.title.slice(0, 80))}`);
       }
       if (shown.length < row.missing.length) {
         console.log(`    ... ${row.missing.length - shown.length} more (--verbose to list)`);
@@ -259,9 +293,11 @@ async function main() {
   }
 
   const meanInclusion = rows.reduce((sum, row) => sum + row.inclusion, 0) / rows.length;
+  const firstRow = rows[0];
+  if (!firstRow) throw new TypeError("The search comparison produced no rows.");
   const worst = rows.reduce(
     (min, row) => (row.lexicalInclusion < min.lexicalInclusion ? row : min),
-    rows[0],
+    firstRow,
   );
   const shortfalls = rows.filter((row) => row.siteCount < row.referenceCount);
 
@@ -286,7 +322,9 @@ async function main() {
   if (!passed) process.exitCode = 1;
 }
 
-withDatabase(main).catch((error) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-});
+withDatabase(main).catch(
+  /** @param {unknown} error */ (error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  },
+);

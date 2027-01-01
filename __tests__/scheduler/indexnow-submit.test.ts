@@ -155,14 +155,11 @@ describe("submitToIndexNow", () => {
       },
     ]);
 
-    expect(submissions()).toEqual([
-      expect.objectContaining({
-        urlList: expect.arrayContaining([
-          `${SITE}blog/new-post`,
-          "https://williamcallahan.com/bookmarks/agents-md",
-          "https://williamcallahan.com/bookmarks/tags/claude-code",
-        ]),
-      }),
+    const urlList: unknown = expect.arrayContaining([
+      `${SITE}blog/new-post`,
+      "https://williamcallahan.com/bookmarks/agents-md",
+      "https://williamcallahan.com/bookmarks/tags/claude-code",
     ]);
+    expect(submissions()).toEqual([expect.objectContaining({ urlList })]);
   });
 });

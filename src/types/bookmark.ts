@@ -32,19 +32,21 @@ export type LightweightBookmark = Omit<
   import("./schemas/bookmark").UnifiedBookmark,
   "ogImage" | "logoData" | "scrapedContentText"
 > & {
-  content?: Pick<
-    import("./schemas/bookmark").BookmarkContent,
-    | "type"
-    | "url"
-    | "title"
-    | "description"
-    | "screenshotAssetId"
-    | "favicon"
-    | "author"
-    | "publisher"
-    | "datePublished"
-    | "dateModified"
-  >;
+  content?:
+    | Pick<
+        import("./schemas/bookmark").BookmarkContent,
+        | "type"
+        | "url"
+        | "title"
+        | "description"
+        | "screenshotAssetId"
+        | "favicon"
+        | "author"
+        | "publisher"
+        | "datePublished"
+        | "dateModified"
+      >
+    | undefined;
 };
 
 /** Union returned by bookmark loaders depending on includeImageData mode. */

@@ -1,14 +1,3 @@
-// Dynamically obtain TextEncoder/TextDecoder from the util package – works across Node versions.
-const { TextEncoder: UtilTextEncoder, TextDecoder: UtilTextDecoder } = require("node:util");
-
-if (typeof global.TextEncoder === "undefined" && UtilTextEncoder) {
-  global.TextEncoder = UtilTextEncoder;
-}
-
-if (typeof global.TextDecoder === "undefined" && UtilTextDecoder) {
-  global.TextDecoder = UtilTextDecoder;
-}
-
 import { Image } from "image-js";
 import { invertLogoBuffer } from "@/lib/image-handling/invert-logo";
 

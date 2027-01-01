@@ -11,17 +11,12 @@ import Image, { type ImageProps } from "next/image";
 import type { JSX } from "react";
 import { useMount } from "@/components/ui/theme/use-mount";
 
-export function Base64Image({
-  className = "",
-  alt,
-  width,
-  height,
-  ...props
-}: ImageProps): JSX.Element {
+export function Base64Image({ className = "", alt, ...props }: ImageProps): JSX.Element {
   const isMounted = useMount();
 
   if (!isMounted) {
     // Server-side or initial render placeholder
+    const { width, height } = props;
     const aspectRatio = width && height ? `${width}/${height}` : undefined;
 
     return (
@@ -38,8 +33,6 @@ export function Base64Image({
     <Image
       className={className}
       alt={alt || ""}
-      width={width}
-      height={height}
       style={{ width: "100%", height: "auto" }} // Key fix: always maintain aspect ratio
       unoptimized // Skip optimization for base64 images
       {...props}

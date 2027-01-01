@@ -102,7 +102,8 @@ async function consumeStreamWithHash(
   };
 
   if (body instanceof Readable) {
-    for await (const rawChunk of body) {
+    const nodeStream: AsyncIterable<unknown> = body;
+    for await (const rawChunk of nodeStream) {
       pushChunk(rawChunk, () => {
         if (!body.destroyed) body.destroy();
       });
@@ -111,7 +112,7 @@ async function consumeStreamWithHash(
   }
 
   if (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) {
-    const reader = body.getReader();
+    const reader: ReadableStreamDefaultReader<unknown> = body.getReader();
     try {
       while (true) {
         const { done, value } = await reader.read();

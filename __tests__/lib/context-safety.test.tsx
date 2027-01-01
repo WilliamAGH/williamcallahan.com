@@ -4,6 +4,7 @@
  */
 
 import { renderHook } from "@testing-library/react";
+import { Terminal } from "lucide-react";
 import { useTerminalContext } from "@/components/ui/terminal/terminal-context.client";
 import { useSafeWindowRegistry } from "@/lib/context/global-window-registry-context.client";
 
@@ -43,10 +44,7 @@ describe("Context Safety", () => {
       expect(result.current.minimizeWindow).toBeDefined();
 
       // Functions should be no-ops but not throw
-      // Test-only justification: window ref is unused in no-op registry; minimal placeholder keeps test focused.
-      expect(() =>
-        result.current.registerWindow("test", {} as any, "Test", "normal"),
-      ).not.toThrow();
+      expect(() => result.current.registerWindow("test", Terminal, "Test", "normal")).not.toThrow();
       expect(() => result.current.minimizeWindow("test")).not.toThrow();
       expect(() => result.current.closeWindow("test")).not.toThrow();
 

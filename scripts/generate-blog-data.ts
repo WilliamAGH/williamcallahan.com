@@ -128,7 +128,7 @@ async function main(): Promise<void> {
   ].join("\n");
   await Promise.all([
     fs.writeFile(path.join(MDX_MODULES_DIRECTORY, "index.mjs"), indexModuleSource, "utf8"),
-    fs.writeFile(path.join(MDX_MODULES_DIRECTORY, "index.d.ts"), MDX_INDEX_TYPES, "utf8"),
+    fs.writeFile(path.join(MDX_MODULES_DIRECTORY, "index.d.mts"), MDX_INDEX_TYPES, "utf8"),
   ]);
 
   await fs.mkdir(path.dirname(OUTPUT_FILE), { recursive: true });

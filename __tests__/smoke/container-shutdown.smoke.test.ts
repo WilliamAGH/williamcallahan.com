@@ -224,7 +224,8 @@ module.exports = new Promise(() => {});
       shell.stderr.on("data", (chunk: Buffer) => {
         stderr += chunk.toString();
       });
-      const [code] = await once(shell, "close");
+      const closed: unknown[] = await once(shell, "close");
+      const [code] = closed;
       assert.equal(connections, tcp ? 1 : 0, stdout + stderr);
       assert.equal(code, exit, stdout + stderr);
       if (stop) {

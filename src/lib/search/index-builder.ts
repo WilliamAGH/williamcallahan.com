@@ -55,11 +55,11 @@ function createEmptyIndex<T, VF extends string = never>(
   config: IndexFieldConfig<T, VF>,
 ): MiniSearch<T> {
   const baseOptions = {
-    fields: config.fields as string[],
+    fields: config.fields,
     storeFields: config.storeFields,
     idField: config.idField,
     searchOptions: {
-      boost: config.boost as { [fieldName: string]: number } | undefined,
+      boost: config.boost,
       fuzzy: config.fuzzy ?? 0.2,
       prefix: true,
     },
@@ -280,7 +280,7 @@ export function loadIndexFromJSON<T>(
     ...(config
       ? {
           searchOptions: {
-            boost: config.boost as { [fieldName: string]: number } | undefined,
+            boost: config.boost,
             fuzzy: config.fuzzy ?? 0.2,
             prefix: true,
           },
