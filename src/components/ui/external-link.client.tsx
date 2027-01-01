@@ -37,8 +37,8 @@ export function ExternalLink({
   className = "",
   title,
   icon,
-  target,
-  rel,
+  target: _target,
+  rel: _rel,
   ...attributes
 }: Readonly<
   ExternalLinkProps & Pick<AnchorHTMLAttributes<HTMLAnchorElement>, "target">

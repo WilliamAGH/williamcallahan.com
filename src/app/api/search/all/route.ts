@@ -31,8 +31,8 @@ import { getFailureMessage } from "@/lib/utils/error-utils";
 import { validateSearchQuery } from "@/lib/validators/search";
 import { SSE_RESPONSE_HEADERS, formatSseEvent } from "@/lib/utils/sse";
 import { searchSite } from "@/lib/search/site-wide-search";
-import { VALID_SCOPES, type SearchHit, type SearchScope } from "@/types/schemas/search";
-import type { SiteSearchRequest } from "@/types/search";
+import { VALID_SCOPES, type SearchScope } from "@/types/schemas/search";
+import type { SearchHit, SiteSearchRequest } from "@/types/search";
 import { NextResponse, connection, type NextRequest } from "next/server";
 
 // CRITICAL: Check build phase AT RUNTIME using dynamic property access.

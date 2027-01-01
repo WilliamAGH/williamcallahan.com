@@ -11,8 +11,6 @@
 import logger from "@/lib/utils/logger";
 import type { AdvisoryLockClient, AdvisoryLockOptions, AdvisoryLockResult } from "@/types/scripts";
 
-export type { AdvisoryLockClient, AdvisoryLockOptions, AdvisoryLockResult } from "@/types/scripts";
-
 export const SCHEDULER_ADVISORY_LOCK_CLASS_ID = 0x5743_5343;
 const ADVISORY_LOCK_CONNECT_TIMEOUT_SECONDS = 3;
 const ADVISORY_LOCK_END_TIMEOUT_SECONDS = 5;

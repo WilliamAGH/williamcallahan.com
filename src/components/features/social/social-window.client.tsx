@@ -26,7 +26,7 @@ const SOCIAL_WINDOW_ID = "social-contact-window";
  * @param {SocialWindowProps} props - Component props
  * @returns {JSX.Element | null} The rendered window or null if minimized/closed
  */
-export function SocialWindow({ title = "Contact", onClose }: SocialWindowClientProps) {
+export function SocialWindow({ data: _data, title = "Contact", onClose }: SocialWindowClientProps) {
   const {
     windowState,
     close: closeWindow,

@@ -339,8 +339,8 @@ async function migrateOpenGraph(sql, cdn, s3, bucket, dry) {
   }
   console.log(`${P} opengraph: metadata=${metadataCount}, overrides=${overridesCount}`);
 }
-/** @param {MigrationSql} sql @param {string} cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {boolean} dry @returns {Promise<void>} */
-async function migrateAiAnalysis(sql, cdn, s3, bucket, dry) {
+/** @param {MigrationSql} sql @param {string} _cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {boolean} dry @returns {Promise<void>} */
+async function migrateAiAnalysis(sql, _cdn, s3, bucket, dry) {
   if (!s3 || !bucket) {
     console.log(`${P} ai-analysis: skipped (no S3 credentials)`);
     return;

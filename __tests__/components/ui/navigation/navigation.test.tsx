@@ -36,7 +36,14 @@ interface LinkProps {
 }
 vi.mock("next/link", () => ({
   __esModule: true,
-  default: ({ children, href, onClick, prefetch, scroll, ...props }: LinkProps) => {
+  default: ({
+    children,
+    href,
+    onClick,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: LinkProps) => {
     return (
       <a
         href={href}

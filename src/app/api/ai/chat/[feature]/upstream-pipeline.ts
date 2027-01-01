@@ -37,8 +37,7 @@ function resolveLatestUserMessage(
   if (directMessage && directMessage.length > 0) return directMessage;
 
   return parsedBody.messages
-    ?.filter((message) => message.role === "user")
-    .map((message) => message.content.trim())
+    ?.map((message) => (message.role === "user" ? message.content.trim() : ""))
     .findLast((content) => content.length > 0);
 }
 

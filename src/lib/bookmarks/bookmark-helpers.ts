@@ -44,6 +44,7 @@ export function getAssetUrl(
   },
 ): string | undefined {
   if (!assetId) return undefined;
+
   return `/api/assets/${assetId}`;
 }
 

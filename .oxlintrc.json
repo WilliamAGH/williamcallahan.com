@@ -4,8 +4,17 @@
     {
       "specifier": "./config/oxlint/js-plugins/s3-no-hardcoded-images.mjs",
       "name": "s3"
+    },
+    {
+      "specifier": "./config/oxlint/js-plugins/naming-convention.mjs",
+      "name": "naming"
     }
   ],
+  "options": {
+    "typeAware": true,
+    "typeCheck": true,
+    "reportUnusedDisableDirectives": "error"
+  },
   "plugins": [
     "unicorn",
     "oxc",
@@ -28,9 +37,6 @@
     "perf": "warn",
     "style": "off",
     "pedantic": "off"
-  },
-  "options": {
-    "typeAware": true
   },
   "rules": {
     "jsx-a11y/no-noninteractive-tabindex": ["error", { "roles": ["tabpanel", "region"] }],
@@ -169,6 +175,21 @@
     "react/rules-of-hooks": "error",
     "s3/no-hardcoded-images": "warn",
     "typescript/ban-ts-comment": "error",
+    "naming/naming-convention": "warn",
+    "no-underscore-dangle": [
+      "error",
+      {
+        "allow": ["__filename", "__dirname", "__TEST__", "_transform", "_flush"],
+        "allowAfterThis": false,
+        "allowAfterSuper": false,
+        "allowAfterThisConstructor": false,
+        "enforceInMethodNames": true,
+        "enforceInClassFields": true,
+        "allowInArrayDestructuring": false,
+        "allowInObjectDestructuring": false,
+        "allowFunctionParams": true
+      }
+    ],
     "typescript/no-deprecated": "error",
     "typescript/no-base-to-string": "off",
     "typescript/no-confusing-non-null-assertion": "warn",
@@ -207,15 +228,6 @@
     "typescript/no-unsafe-member-access": "error",
     "typescript/no-unsafe-return": "error",
     "typescript/no-unsafe-type-assertion": "off",
-    "typescript/no-unused-vars": [
-      "warn",
-      {
-        "argsIgnorePattern": "^_",
-        "varsIgnorePattern": "^_",
-        "caughtErrorsIgnorePattern": "^_",
-        "ignoreRestSiblings": true
-      }
-    ],
     "typescript/restrict-template-expressions": "off",
     "typescript/switch-exhaustiveness-check": [
       "error",
@@ -244,7 +256,22 @@
     {
       "files": ["config/**/*", "scripts/**/*"],
       "rules": {
-        "s3/no-hardcoded-images": "off"
+        "s3/no-hardcoded-images": "off",
+        "no-underscore-dangle": "off",
+        "naming/naming-convention": "off"
+      }
+    },
+    {
+      "files": [
+        "**/investment-card.client.tsx",
+        "**/lib/hooks/use-isomorphic-layout-effect.ts",
+        "**/lib/logo.ts",
+        "**/lib/utils/ensure-server-only.ts",
+        "**/lib/utils/runtime-guards.ts",
+        "**/lib/context/GlobalWindowRegistryContext.client.tsx"
+      ],
+      "rules": {
+        "naming/naming-convention": "off"
       }
     },
     {
@@ -279,6 +306,8 @@
       },
       "rules": {
         "s3/no-hardcoded-images": "off",
+        "no-underscore-dangle": "off",
+        "naming/naming-convention": "off",
         "nextjs/no-img-element": "off",
         "max-params": "off",
         "no-await-in-loop": "off",
@@ -308,7 +337,9 @@
       "files": ["scripts/**/*.ts"],
       "rules": {
         "no-await-in-loop": "off",
-        "s3/no-hardcoded-images": "off"
+        "s3/no-hardcoded-images": "off",
+        "no-underscore-dangle": "off",
+        "naming/naming-convention": "off"
       }
     },
     {
@@ -327,7 +358,9 @@
       "files": ["*.config.ts", "config/**/*.ts", "src/instrumentation*.ts"],
       "rules": {
         "no-use-before-define": "off",
-        "s3/no-hardcoded-images": "off"
+        "s3/no-hardcoded-images": "off",
+        "no-underscore-dangle": "off",
+        "naming/naming-convention": "off"
       }
     },
     {

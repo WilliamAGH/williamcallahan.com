@@ -8,9 +8,10 @@
 
 import type MiniSearch from "minisearch";
 import type { SearchOptions } from "minisearch";
+import type { z } from "zod/v4";
 import type {
   AggregatedTag as AggregatedTagShape,
-  SearchHit,
+  indexedBookFieldsSchema,
   SearchResult as SearchResultShape,
   SearchScope,
 } from "./schemas/search";
@@ -18,6 +19,15 @@ import type {
 // ─────────────────────────────────────────────────────────────────────────────
 // Generic Interfaces (can't be Zod schemas due to TypeScript generics)
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** A book found in the search index, which can hold an entry without a stored title. */
+export type BookSearchHit = Omit<SearchResultShape, "type" | "title"> & {
+  type: "book";
+  title: z.infer<typeof indexedBookFieldsSchema>["title"];
+};
+
+/** A search result as the searchers return it, before the public response. */
+export type SearchHit = SearchResultShape | BookSearchHit;
 
 /** Search result with relevance score wrapper. Generic — cannot be a Zod schema. */
 export type ScoredResult<T> = { item: T; score: number };

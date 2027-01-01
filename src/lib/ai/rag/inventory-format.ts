@@ -224,7 +224,7 @@ export const resolveInventoryStatus = (
  */
 const truncateSectionLines = (
   sectionLines: string[],
-  name: InventorySectionName,
+  _name: InventorySectionName,
   totalItems: number,
   maxChars: number,
 ): { lines: string[]; includedItems: number } => {

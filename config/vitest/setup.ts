@@ -22,7 +22,14 @@ type MockNextLinkProps = React.ComponentPropsWithoutRef<"a"> & {
 
 vi.mock("next/link", () => ({
   __esModule: true,
-  default: ({ children, href, onClick, prefetch, scroll, ...props }: MockNextLinkProps) => {
+  default: ({
+    children,
+    href,
+    onClick,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: MockNextLinkProps) => {
     return React.createElement(
       "a",
       {

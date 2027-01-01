@@ -24,7 +24,7 @@ import {
 import { coalesceSearchRequest } from "@/lib/search/coalesce-search-request.server";
 import { SearchScopeValidator, validateSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
-import { type SearchHit } from "@/types/schemas/search";
+import type { SearchHit } from "@/types/search";
 import { preventCaching } from "@/lib/utils/api-utils";
 import { getFailureMessage } from "@/lib/utils/error-utils";
 import { NextResponse, connection, type NextRequest } from "next/server";

@@ -272,13 +272,6 @@ export const searchResultSchema = z.object({
 
 export type SearchResult = z.infer<typeof searchResultSchema>;
 
-export type BookSearchHit = Omit<SearchResult, "type" | "title"> & {
-  type: "book";
-  title: z.infer<typeof indexedBookFieldsSchema>["title"];
-};
-
-export type SearchHit = SearchResult | BookSearchHit;
-
 export const searchResultsSchema = z.array(searchResultSchema);
 export const searchResponseSchema = z.object({ results: searchResultsSchema });
 

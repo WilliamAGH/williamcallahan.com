@@ -6,12 +6,8 @@
  * @module lib/search/searchers/dynamic-searchers
  */
 
-import {
-  indexedBookFieldsSchema,
-  type BookSearchHit,
-  type SearchResult,
-} from "@/types/schemas/search";
-import type { QueryEmbeddingContext } from "@/types/search";
+import { indexedBookFieldsSchema, type SearchResult } from "@/types/schemas/search";
+import type { BookSearchHit, QueryEmbeddingContext } from "@/types/search";
 import { sanitizeSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
 import { hybridSearchBookmarks } from "@/lib/db/queries/hybrid-search";

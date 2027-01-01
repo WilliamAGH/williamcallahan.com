@@ -23,14 +23,10 @@ import {
 import { searchTags } from "@/lib/search/searchers/tag-search";
 import { searchThoughts } from "@/lib/search/searchers/thoughts-search";
 import { getFailureMessage } from "@/lib/utils/error-utils";
-import {
-  KEYWORD_ONLY_SCOPES,
-  VALID_SCOPES,
-  type SearchHit,
-  type SearchScope,
-} from "@/types/schemas/search";
+import { KEYWORD_ONLY_SCOPES, VALID_SCOPES, type SearchScope } from "@/types/schemas/search";
 import type {
   QueryEmbeddingContext,
+  SearchHit,
   SearchPass,
   SiteSearchRequest,
   SourceRows,

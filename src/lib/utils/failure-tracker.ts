@@ -38,7 +38,7 @@ export class FailureTracker<T> {
    * it resets on process restart, which is acceptable for transient skip-lists.
    */
   async load(): Promise<void> {
-    // In-memory only; nothing to read.
+    // In-memory only; nothing to load.
   }
 
   /**

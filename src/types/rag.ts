@@ -32,7 +32,7 @@ export interface StaticContext {
  */
 export interface DynamicResult {
   scope: string;
-  title: import("./schemas/search").SearchHit["title"];
+  title: import("./search").SearchHit["title"];
   description: string;
   url: string;
   score: number;
@@ -204,9 +204,7 @@ export type RagScopeName =
 export type ScopeSearcher = (
   query: string,
   context?: import("./search").QueryEmbeddingContext,
-) => Promise<
-  Array<Pick<import("./schemas/search").SearchHit, "title" | "description" | "url" | "score">>
->;
+) => Promise<Array<Pick<import("./search").SearchHit, "title" | "description" | "url" | "score">>>;
 
 /**
  * Options for dynamic content retrieval.

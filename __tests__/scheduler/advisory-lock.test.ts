@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import type { AdvisoryLockClient } from "@/types/scripts";
 import {
-  type AdvisoryLockClient,
   computeSchedulerJobLockId,
   withSchedulerAdvisoryLock,
 } from "../../scheduler/lib/advisory-lock";
