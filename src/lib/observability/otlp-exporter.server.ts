@@ -51,7 +51,7 @@ const otlpEndpointSchema = z.url().refine(
     );
   },
   {
-    message: "OTLP endpoint must use http or https protocol without embedded credentials",
+    error: "OTLP endpoint must use http or https protocol without embedded credentials",
   },
 );
 

@@ -580,8 +580,7 @@ Renders:
   <span class="text-xs font-medium uppercase tracking-wider text-gray-400 dark:text-gray-500">
     More about {category}
   </span>
-  <div class="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
-</div>
+  <div class="flex-1 h-px bg-gray-200 dark:bg-gray-700" /></div>
 ```
 
 **Step 2: Insert into feed grid**

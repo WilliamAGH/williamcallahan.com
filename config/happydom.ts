@@ -28,7 +28,6 @@ if (typeof navigator !== "undefined") {
     // Add writeText method if it doesn't exist
     if (!navigator.clipboard.writeText) {
       Object.defineProperty(navigator.clipboard, "writeText", {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         value: async (_text: string) => Promise.resolve(),
         writable: true,
         configurable: true,

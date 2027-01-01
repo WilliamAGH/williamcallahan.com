@@ -38,7 +38,7 @@ export const registryLinkSchema = z
     label: z.string().optional(),
   })
   .refine((value) => value.type !== "other" || Boolean(value.label?.trim()), {
-    message: "label is required when type is 'other'",
+    error: "label is required when type is 'other'",
     path: ["label"],
   });
 

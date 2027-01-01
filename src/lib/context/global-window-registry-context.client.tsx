@@ -72,7 +72,6 @@ export const GlobalWindowRegistryProvider = ({ children }: GlobalWindowRegistryP
     setWindows((prev) => {
       // Destructure to get all windows except the one we're removing
       const { [id]: removedWindow, ...rest } = prev; // Extract removed window for cleanup
-      void removedWindow; // Explicitly acknowledge unused variable
       return rest;
     });
     // TODO: Consider removing from sessionStorage on unregister?

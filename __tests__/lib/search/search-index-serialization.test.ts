@@ -92,7 +92,7 @@ describe("Search Index Serialization", () => {
         storeFields: config.storeFields,
         idField: config.idField,
         searchOptions: {
-          boost: config.boost as { [fieldName: string]: number } | undefined,
+          boost: config.boost,
           fuzzy: config.fuzzy,
           prefix: true,
         },

@@ -16,13 +16,12 @@ import type { FailedEntry, FailureTrackerConfig } from "@/types/s3-cdn";
  */
 export class FailureTracker<T> {
   private failures = new Map<string, FailedEntry<T>>();
-  private loaded = false;
 
   private readonly config: Required<FailureTrackerConfig>;
 
   constructor(
     private getKey: (item: T) => string,
-    private itemSchema: ZodType<T>,
+    _itemSchema: ZodType<T>,
     config: FailureTrackerConfig,
   ) {
     this.config = {
@@ -39,7 +38,7 @@ export class FailureTracker<T> {
    * it resets on process restart, which is acceptable for transient skip-lists.
    */
   async load(): Promise<void> {
-    this.loaded = true;
+    // In-memory only; nothing to load.
   }
 
   /**

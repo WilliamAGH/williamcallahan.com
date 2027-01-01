@@ -33,14 +33,14 @@ function extractStdout(error: unknown): string {
 
 function runLintCheck(): string {
   try {
-    // Run ESLint and capture output
-    const output = execSync("pnpm run lint:es 2>&1", {
+    // Run Oxlint and capture output
+    const output = execSync("pnpm run lint:ox 2>&1", {
       encoding: "utf-8",
       stdio: "pipe",
     });
     return output;
   } catch (error: unknown) {
-    // ESLint exits with non-zero when there are issues, but we still get the output
+    // Oxlint exits with non-zero when there are issues, but we still get the output
     return extractStdout(error);
   }
 }
@@ -178,8 +178,7 @@ function formatOutput(current: LintStats, previous?: LintStats): void {
     console.log("\n🎉 Congratulations! All linting issues have been resolved!");
   } else {
     console.log(`\n💡 Tips for fixing issues:`);
-    console.log(`   • Run 'pnpm run lint:es' to see all issues`);
-    console.log(`   • Run 'pnpm run lint:errors' to see only errors`);
+    console.log(`   • Run 'pnpm run lint:ox' to see all issues`);
     console.log(`   • Most warnings are safe to fix gradually`);
     console.log(`   • Focus on errors first, then warnings`);
   }

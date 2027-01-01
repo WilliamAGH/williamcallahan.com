@@ -28,10 +28,10 @@ export const requestBodySchema = z
       .optional(),
   })
   .refine((value) => Boolean(value.messages) || Boolean(value.userText), {
-    message: "Provide either messages or userText",
+    error: "Provide either messages or userText",
   })
   .refine((value) => value.apiMode !== "responses" || value.response_format === undefined, {
-    message: "response_format is only supported in chat_completions mode",
+    error: "response_format is only supported in chat_completions mode",
     path: ["response_format"],
   });
 

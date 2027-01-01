@@ -14,9 +14,7 @@ vi.mock("next/navigation", () => ({
 // Mock Link component to avoid router context issues
 vi.mock("next/link", () => ({
   __esModule: true,
-  default: ({ children, href, onClick, prefetch, scroll, ...props }: any) => {
-    void prefetch;
-    void scroll;
+  default: ({ children, href, onClick, prefetch: _prefetch, scroll: _scroll, ...props }: any) => {
     return (
       <a
         href={href}

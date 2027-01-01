@@ -56,11 +56,9 @@ export function useFixSvgTransforms<T extends HTMLElement = HTMLDivElement>(
             // Check for SVGs inside the added node
             if (node.nodeType === Node.ELEMENT_NODE) {
               const svgsInNode = (node as Element).querySelectorAll(selector);
-              if (svgsInNode.length > 0) {
-                for (const svg of svgsInNode) {
-                  if (svg instanceof SVGElement) {
-                    processSvgTransforms(svg);
-                  }
+              for (const svg of svgsInNode) {
+                if (svg instanceof SVGElement) {
+                  processSvgTransforms(svg);
                 }
               }
             }

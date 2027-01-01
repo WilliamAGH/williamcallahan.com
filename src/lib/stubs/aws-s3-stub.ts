@@ -94,8 +94,6 @@ export const ChecksumAlgorithm = {
 
 export class S3Client {
   private readonly endpoint: string | undefined;
-  private readonly region: string | undefined;
-  private readonly forcePathStyle: boolean;
 
   constructor(
     cfg: {
@@ -106,8 +104,6 @@ export class S3Client {
     } = {},
   ) {
     this.endpoint = cfg.endpoint || process.env.S3_SERVER_URL;
-    this.region = cfg.region || process.env.S3_REGION || process.env.AWS_REGION || "us-east-1";
-    this.forcePathStyle = cfg.forcePathStyle !== false; // default true
   }
 
   async send(cmd: unknown): Promise<unknown> {

@@ -15,6 +15,7 @@
  * @module db/connection
  */
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { PgDatabase } from "drizzle-orm/pg-core";
 import postgres, { type Sql } from "postgres";
 import { PRODUCTION_HOSTNAME, SUBDOMAIN_PATTERN } from "@/lib/config/site-identity";
 import { registerShutdownCleanup } from "@/lib/server/shutdown-cleanup";
@@ -354,7 +355,7 @@ if (!isDeferredConnectionContext()) {
   getOrCreateNodeDb();
 }
 
-const proxyTarget = {} as PostgresJsDatabase;
+const proxyTarget: PostgresJsDatabase = Object.create(PgDatabase.prototype);
 
 export const db: PostgresJsDatabase = new Proxy(proxyTarget, {
   get(_target, property) {

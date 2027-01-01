@@ -89,7 +89,6 @@ export function calculateContributionSummary(
   let totalContributions = 0;
   let maxStreak = 0;
   let currentStreak = 0;
-  let daysWithContributions = 0;
 
   const filteredContributions =
     startDate && endDate
@@ -103,7 +102,6 @@ export function calculateContributionSummary(
     totalContributions += day.count;
 
     if (day.count > 0) {
-      daysWithContributions++;
       currentStreak++;
       maxStreak = Math.max(maxStreak, currentStreak);
     } else {
@@ -113,9 +111,6 @@ export function calculateContributionSummary(
 
   const totalDays = filteredContributions.length || 1;
   const averagePerDay = totalContributions / totalDays;
-
-  // Mark as intentionally unused - variable exists for potential future use
-  void daysWithContributions;
 
   return {
     totalContributions,

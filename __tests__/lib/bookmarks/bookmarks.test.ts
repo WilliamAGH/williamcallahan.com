@@ -13,10 +13,6 @@ vi.mock("@/lib/utils/get-base-url", () => ({
   getBaseUrl: () => "http://localhost:3000",
 }));
 
-// Mock the API endpoint
-const API_ENDPOINT = "/api/bookmarks";
-void API_ENDPOINT; // Explicitly mark as intentionally unused
-
 // Define properly typed API response
 const mockApiResponse: UnifiedBookmark[] = [
   {

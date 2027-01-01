@@ -68,7 +68,7 @@ const openAiCompatibleRequestAssistantMessageSchema = z
     tool_calls: z.array(openAiCompatibleToolCallSchema).optional(),
   })
   .refine((value) => typeof value.content === "string" || (value.tool_calls?.length ?? 0) > 0, {
-    message: "Assistant message must include content or tool_calls",
+    error: "Assistant message must include content or tool_calls",
   });
 
 const openAiCompatibleResponsesInputAssistantMessageSchema = z
@@ -84,7 +84,7 @@ const openAiCompatibleResponsesInputAssistantMessageSchema = z
       typeof value.refusal === "string" ||
       (value.tool_calls?.length ?? 0) > 0,
     {
-      message: "Assistant message must include content, refusal, or tool_calls",
+      error: "Assistant message must include content, refusal, or tool_calls",
     },
   );
 
@@ -101,7 +101,7 @@ const openAiCompatibleResponseAssistantMessageSchema = z
       typeof value.refusal === "string" ||
       (value.tool_calls?.length ?? 0) > 0,
     {
-      message: "Assistant message must include content, refusal, or tool_calls",
+      error: "Assistant message must include content, refusal, or tool_calls",
     },
   );
 

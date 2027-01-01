@@ -50,12 +50,14 @@ var _self =
                   (i = a.util.objId(n)),
                   t[i]
                     ? t[i]
-                    : ((r = []),
-                      (t[i] = r),
-                      n.forEach(function (n, a) {
-                        r[a] = e(n, t);
-                      }),
-                      r)
+                    : (
+                        (r = []),
+                        (t[i] = r),
+                        n.forEach(function (n, a) {
+                          r[a] = e(n, t);
+                        }),
+                        r
+                      )
                 );
               default:
                 return n;
@@ -171,12 +173,14 @@ var _self =
               r && r.call(s.element));
           }
           if (
-            (a.hooks.run("before-sanity-check", s),
-            (o = s.element.parentElement) &&
-              "pre" === o.nodeName.toLowerCase() &&
-              !o.hasAttribute("tabindex") &&
-              o.setAttribute("tabindex", "0"),
-            !s.code)
+            (
+              a.hooks.run("before-sanity-check", s),
+              (o = s.element.parentElement) &&
+                "pre" === o.nodeName.toLowerCase() &&
+                !o.hasAttribute("tabindex") &&
+                o.setAttribute("tabindex", "0"),
+              !s.code
+            )
           )
             return (a.hooks.run("complete", s), void (r && r.call(s.element)));
           if ((a.hooks.run("before-highlight", s), s.grammar))
@@ -287,11 +291,13 @@ var _self =
                 g && W > g.reach && (g.reach = W);
                 var I = w.prev;
                 if (
-                  (_ && ((I = u(n, I, _)), (A += _.length)),
-                  c(n, I, S),
-                  (w = u(n, I, new i(f, p ? a.tokenize(N, p) : N, k, N))),
-                  M && u(n, w, M),
-                  S > 1)
+                  (
+                    _ && ((I = u(n, I, _)), (A += _.length)),
+                    c(n, I, S),
+                    (w = u(n, I, new i(f, p ? a.tokenize(N, p) : N, k, N))),
+                    M && u(n, w, M),
+                    S > 1
+                  )
                 ) {
                   var T = { cause: f + "," + d, reach: W };
                   (o(e, n, t, w.prev, A, T), g && T.reach > g.reach && (g.reach = T.reach));
@@ -316,62 +322,66 @@ var _self =
       ((n.next = r), (r.prev = n), (e.length -= a));
     }
     if (
-      ((e.Prism = a),
-      (i.stringify = function e(n, t) {
-        if ("string" == typeof n) return n;
-        if (Array.isArray(n)) {
-          var r = "";
+      (
+        (e.Prism = a),
+        (i.stringify = function e(n, t) {
+          if ("string" == typeof n) return n;
+          if (Array.isArray(n)) {
+            var r = "";
+            return (
+              n.forEach(function (n) {
+                r += e(n, t);
+              }),
+              r
+            );
+          }
+          var i = {
+              type: n.type,
+              content: e(n.content, t),
+              tag: "span",
+              classes: ["token", n.type],
+              attributes: {},
+              language: t,
+            },
+            l = n.alias;
+          (l && (Array.isArray(l) ? Array.prototype.push.apply(i.classes, l) : i.classes.push(l)),
+            a.hooks.run("wrap", i));
+          var o = "";
+          for (var s in i.attributes)
+            o += " " + s + '="' + (i.attributes[s] || "").replace(/"/g, "&quot;") + '"';
           return (
-            n.forEach(function (n) {
-              r += e(n, t);
-            }),
-            r
+            "<" +
+            i.tag +
+            ' class="' +
+            i.classes.join(" ") +
+            '"' +
+            o +
+            ">" +
+            i.content +
+            "</" +
+            i.tag +
+            ">"
           );
-        }
-        var i = {
-            type: n.type,
-            content: e(n.content, t),
-            tag: "span",
-            classes: ["token", n.type],
-            attributes: {},
-            language: t,
-          },
-          l = n.alias;
-        (l && (Array.isArray(l) ? Array.prototype.push.apply(i.classes, l) : i.classes.push(l)),
-          a.hooks.run("wrap", i));
-        var o = "";
-        for (var s in i.attributes)
-          o += " " + s + '="' + (i.attributes[s] || "").replace(/"/g, "&quot;") + '"';
-        return (
-          "<" +
-          i.tag +
-          ' class="' +
-          i.classes.join(" ") +
-          '"' +
-          o +
-          ">" +
-          i.content +
-          "</" +
-          i.tag +
-          ">"
-        );
-      }),
-      !e.document)
+        }),
+        !e.document
+      )
     )
       return e.addEventListener
-        ? (a.disableWorkerMessageHandler ||
-            e.addEventListener(
-              "message",
-              function (n) {
-                var t = JSON.parse(n.data),
-                  r = t.language,
-                  i = t.code,
-                  l = t.immediateClose;
-                (e.postMessage(a.highlight(i, a.languages[r], r)), l && e.close());
-              },
-              !1,
-            ),
-          a)
+        ? (
+            a.disableWorkerMessageHandler ||
+              e.addEventListener(
+                "message",
+                function (n) {
+                  var t = JSON.parse(n.data),
+                    r = t.language,
+                    i = t.code,
+                    l = t.immediateClose;
+                  (e.postMessage(a.highlight(i, a.languages[r], r)), l && e.close());
+                },
+                !1,
+              ),
+            a
+          )
         : a;
     var g = a.util.currentScript();
     function f() {
@@ -682,11 +692,13 @@ Prism.languages.clike = {
     },
   }),
   Prism.languages.markup &&
-    (Prism.languages.markup.tag.addInlined("script", "javascript"),
-    Prism.languages.markup.tag.addAttribute(
-      "on(?:abort|blur|change|click|composition(?:end|start|update)|dblclick|error|focus(?:in|out)?|key(?:down|up)|load|mouse(?:down|enter|leave|move|out|over|up)|reset|resize|scroll|select|slotchange|submit|unload|wheel)",
-      "javascript",
-    )),
+    (
+      Prism.languages.markup.tag.addInlined("script", "javascript"),
+      Prism.languages.markup.tag.addAttribute(
+        "on(?:abort|blur|change|click|composition(?:end|start|update)|dblclick|error|focus(?:in|out)?|key(?:down|up)|load|mouse(?:down|enter|leave|move|out|over|up)|reset|resize|scroll|select|slotchange|submit|unload|wheel)",
+        "javascript",
+      )
+    ),
   (Prism.languages.js = Prism.languages.javascript));
 !(function (e) {
   var t =
@@ -959,16 +971,18 @@ Prism.languages.clike = {
             if (r) {
               var o = r[t];
               if (
-                (o ||
-                  (o = (r = a.languages.insertBefore(e, "comment", {
-                    "doc-comment": {
-                      pattern: /(^|[^\\])\/\*\*[^/][\s\S]*?(?:\*\/|$)/,
-                      lookbehind: !0,
-                      alias: "comment",
-                    },
-                  }))[t]),
-                o instanceof RegExp && (o = r[t] = { pattern: o }),
-                Array.isArray(o))
+                (
+                  o ||
+                    (o = (r = a.languages.insertBefore(e, "comment", {
+                      "doc-comment": {
+                        pattern: /(^|[^\\])\/\*\*[^/][\s\S]*?(?:\*\/|$)/,
+                        lookbehind: !0,
+                        alias: "comment",
+                      },
+                    }))[t]),
+                  o instanceof RegExp && (o = r[t] = { pattern: o }),
+                  Array.isArray(o)
+                )
               )
                 for (var i = 0, s = o.length; i < s; i++)
                   (o[i] instanceof RegExp && (o[i] = { pattern: o[i] }), n(o[i]));

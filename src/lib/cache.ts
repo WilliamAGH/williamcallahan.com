@@ -105,7 +105,7 @@ const withGuard = <Args extends unknown[]>(
 // static output). Only true CLI scripts — where no cache runtime exists and
 // the Next APIs throw — are excluded; withGuard logs those throws.
 export const cacheContextGuards = {
-  cacheLife: withGuard("cacheLife", (category: string, profile: CacheDurationProfile) => {
+  cacheLife: withGuard("cacheLife", (_category: string, profile: CacheDurationProfile) => {
     if (typeof nextCacheLife === "function" && !isCliProcessContext()) {
       // Next.js uses function overloads, not a union type, so we need to handle each case
       if (typeof profile === "string") {
