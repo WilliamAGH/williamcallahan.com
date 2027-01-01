@@ -37,14 +37,12 @@ export function ExternalLink({
   className = "",
   title,
   icon,
-  target,
-  rel,
+  target: _target,
+  rel: _rel,
   ...attributes
 }: Readonly<
   ExternalLinkProps & Pick<AnchorHTMLAttributes<HTMLAnchorElement>, "target">
 >): JSX.Element {
-  void target;
-  void rel;
   // Plain inline flow: `inline-flex` fragments across line breaks and detaches the
   // trailing icon (mobile overflow); an inline icon wraps as a glyph instead.
   if (!href) {

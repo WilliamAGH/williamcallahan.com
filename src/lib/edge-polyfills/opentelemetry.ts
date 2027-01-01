@@ -35,8 +35,7 @@ const createSpan = () => {
 export const trace = {
   getTracer: () => ({
     startSpan: () => createSpan(),
-    startActiveSpan: (name: string, ...rest: unknown[]): unknown => {
-      void name; // Explicitly mark as unused per project convention
+    startActiveSpan: (_name: string, ...rest: unknown[]): unknown => {
       const maybeCallback = rest[rest.length - 1];
       if (typeof maybeCallback === "function") {
         const span = createSpan();
@@ -78,12 +77,10 @@ export const ROOT_CONTEXT = Symbol("OpenTelemetry Context Key ACTIVE_SPAN");
 // Minimal context API implementation
 export const context = {
   active: () => ({}),
-  with: <T>(ctx: unknown, fn: () => T): T => {
-    void ctx; // Explicitly mark as unused per project convention
+  with: <T>(_ctx: unknown, fn: () => T): T => {
     return fn();
   },
-  bind: <T extends (...args: unknown[]) => unknown>(ctx: unknown, fn: T): T => {
-    void ctx; // Explicitly mark as unused per project convention
+  bind: <T extends (...args: unknown[]) => unknown>(_ctx: unknown, fn: T): T => {
     return fn;
   },
   disable: () => {},

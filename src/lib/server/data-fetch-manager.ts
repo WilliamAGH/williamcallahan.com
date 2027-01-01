@@ -343,9 +343,8 @@ export class DataFetchManager {
    * @param _config - Configuration (acknowledged but unused)
    * @returns Promise resolving to operation summary
    */
-  private async buildSearchIndexes(config: DataFetchConfig): Promise<DataFetchOperationSummary> {
+  private async buildSearchIndexes(_config: DataFetchConfig): Promise<DataFetchOperationSummary> {
     const startTime = getMonotonicTime();
-    void config; // Explicitly mark as unused per project convention
     logger.info("[DataFetchManager] Starting search index build...");
 
     try {

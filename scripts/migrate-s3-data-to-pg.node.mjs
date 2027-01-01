@@ -204,10 +204,16 @@ async function migrateGitHub(sql, cdn, s3, bucket, dry) {
 }
 async function migrateBooks(sql, cdn, s3, bucket, dry) {
   const latest = await readJsonOptional(cdn, s3, bucket, "json/books/latest.json");
-  if (!latest) return console.log(`${P} books: latest.json not found`);
+  if (!latest) {
+    console.log(`${P} books: latest.json not found`);
+    return;
+  }
   const checksum =
     latest.json?.checksum ?? latest.json?.snapshotChecksum ?? latest.json?.snapshot_checksum;
-  if (!checksum) return console.log(`${P} books: no checksum`);
+  if (!checksum) {
+    console.log(`${P} books: no checksum`);
+    return;
+  }
   const key = (
     latest.json?.key ??
     latest.json?.snapshotKey ??
@@ -215,7 +221,10 @@ async function migrateBooks(sql, cdn, s3, bucket, dry) {
     `json/books/${checksum}.json`
   ).replace(/^\/+/, "");
   const snapshot = await readJsonOptional(cdn, s3, bucket, key);
-  if (!snapshot) return console.log(`${P} books: snapshot not found at ${key}`);
+  if (!snapshot) {
+    console.log(`${P} books: snapshot not found at ${key}`);
+    return;
+  }
   const bookCount = Array.isArray(snapshot.json?.books)
     ? snapshot.json.books.length
     : (snapshot.json?.bookCount ?? 0);
@@ -237,7 +246,10 @@ async function migrateBooks(sql, cdn, s3, bucket, dry) {
 }
 const restoreTimestamp = (x) => x.replace(/T(\d{2})-(\d{2})-(\d{2})(\.\d+)?Z$/, "T$1:$2:$3$4Z");
 async function migrateOpenGraph(sql, cdn, s3, bucket, dry) {
-  if (!s3 || !bucket) return console.log(`${P} opengraph: skipped (no S3 credentials)`);
+  if (!s3 || !bucket) {
+    console.log(`${P} opengraph: skipped (no S3 credentials)`);
+    return;
+  }
   const ts = nowMs();
   let metadataCount = 0;
   let overridesCount = 0;
@@ -269,8 +281,11 @@ async function migrateOpenGraph(sql, cdn, s3, bucket, dry) {
   }
   console.log(`${P} opengraph: metadata=${metadataCount}, overrides=${overridesCount}`);
 }
-async function migrateAiAnalysis(sql, cdn, s3, bucket, dry) {
-  if (!s3 || !bucket) return console.log(`${P} ai-analysis: skipped (no S3 credentials)`);
+async function migrateAiAnalysis(sql, _cdn, s3, bucket, dry) {
+  if (!s3 || !bucket) {
+    console.log(`${P} ai-analysis: skipped (no S3 credentials)`);
+    return;
+  }
   const latestRe = /^json\/ai-analysis\/([^/]+)\/([^/]+)\/latest\.json$/;
   const versionRe = /^json\/ai-analysis\/([^/]+)\/([^/]+)\/versions\/([^/]+)\.json$/;
   let latest = 0;

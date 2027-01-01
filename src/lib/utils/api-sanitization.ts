@@ -14,9 +14,6 @@ import type { BlogPost } from "@/types/blog";
  */
 export function sanitizeBlogPost(post: BlogPost): Omit<BlogPost, "filePath" | "rawContent"> {
   const { filePath: removedFilePath, rawContent: removedRawContent, ...sanitizedPost } = post;
-  // Explicitly acknowledge removed sensitive fields
-  void removedFilePath;
-  void removedRawContent;
   return sanitizedPost;
 }
 

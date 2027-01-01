@@ -42,7 +42,7 @@ export const SEO_LIMITS = {
  * Ensures dates are properly formatted for SEO
  */
 const isoDateString = z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
-  message: "Must be a valid ISO 8601 date string",
+  error: "Must be a valid ISO 8601 date string",
 });
 
 /**
@@ -51,7 +51,7 @@ const isoDateString = z.string().refine((val) => !Number.isNaN(Date.parse(val)),
  */
 const httpsUrl = z
   .url()
-  .refine((url) => url.startsWith("https://"), { message: "URLs must use HTTPS protocol" });
+  .refine((url) => url.startsWith("https://"), { error: "URLs must use HTTPS protocol" });
 
 /**
  * Social media handle validator

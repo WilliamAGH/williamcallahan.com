@@ -29,7 +29,7 @@ const BUILD_PHASE_VALUE = "phase-production-build" as const;
 const isProductionBuildPhase = (): boolean => process.env[PHASE_ENV_KEY] === BUILD_PHASE_VALUE;
 
 function resolveRequestUrl(request: NextRequest): URL {
-  return request.nextUrl;
+  return new URL(request.nextUrl.href);
 }
 
 /**

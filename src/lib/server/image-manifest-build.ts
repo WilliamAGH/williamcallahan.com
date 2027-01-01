@@ -19,10 +19,9 @@ import type { LogoManifest } from "@/types/schemas/image-manifest";
  * @returns Promise resolving to operation summary
  */
 export async function buildImageManifests(
-  config: DataFetchConfig,
+  _config: DataFetchConfig,
 ): Promise<DataFetchOperationSummary> {
   const startTime = getMonotonicTime();
-  void config; // Explicitly mark as unused per project convention
   logger.info("[DataFetchManager] Starting image manifest build...");
 
   try {

@@ -1,3 +1,7 @@
 {
-  "ignorePatterns": ["*.mdx", "**/*.mdx"]
+  "ignorePatterns": [
+    "*.mdx",
+    "**/*.mdx",
+    "src/components/ui/code-block/prism-syntax-highlighting/prism.js"
+  ]
 }

@@ -3,7 +3,7 @@ import { z } from "zod/v4";
 export const blogSlugSchema = z
   .string()
   .regex(/^[a-z0-9](?:[a-z0-9-]{0,198}[a-z0-9])?$/)
-  .refine((slug) => !slug.includes("--"), { message: "Slug cannot contain consecutive hyphens" });
+  .refine((slug) => !slug.includes("--"), { error: "Slug cannot contain consecutive hyphens" });
 
 const blogDateSchema = z.union([z.iso.date(), z.date()]);
 const trimmedTextSchema = z.string().trim().min(1);

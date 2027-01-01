@@ -170,8 +170,7 @@ export class S3Operations {
             maxRetries: CONFIG.MAX_UPLOAD_RETRIES - retry.attempts,
             baseDelay: CONFIG.RETRY_BASE_DELAY,
             isRetryable: (error) => isRetryableError(error),
-            onRetry: (error, attempt) => {
-              void error; // Explicitly mark as unused per project convention
+            onRetry: (_error, attempt) => {
               logger.info(
                 `[S3Operations] Retry ${attempt + retry.attempts}/${CONFIG.MAX_UPLOAD_RETRIES} for ${key}`,
               );

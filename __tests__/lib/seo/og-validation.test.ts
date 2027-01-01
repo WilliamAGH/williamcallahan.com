@@ -169,8 +169,7 @@ describe("OpenGraph Validation", () => {
         .filter(([key]) => key.startsWith("og"))
         .map(([key, url]) => ({ key, url }));
 
-      ogImageKeys.forEach(({ key, url }) => {
-        void key; // Explicitly mark as unused
+      ogImageKeys.forEach(({ url }) => {
         const imagePath = path.join(process.cwd(), "public", url);
         const exists = fs.existsSync(imagePath);
 

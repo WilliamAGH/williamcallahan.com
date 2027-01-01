@@ -199,10 +199,6 @@ export const stripImageData = (b: UnifiedBookmark): LightweightBookmark => {
     ...bookmarkWithoutImages
   } = b;
 
-  void omittedOgImage;
-  void omittedLogoData;
-  void omittedScrapedContentText;
-
   const baseResult: LightweightBookmark = {
     ...bookmarkWithoutImages,
     content: b.content

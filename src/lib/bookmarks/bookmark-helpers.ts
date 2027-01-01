@@ -37,7 +37,7 @@ export function buildBookmarkPath(slug: string): string {
  */
 export function getAssetUrl(
   assetId: string | undefined | null,
-  context?: {
+  _context?: {
     bookmarkId?: string;
     url?: string;
     domain?: string;
@@ -45,7 +45,6 @@ export function getAssetUrl(
 ): string | undefined {
   if (!assetId) return undefined;
 
-  void context;
   return `/api/assets/${assetId}`;
 }
 

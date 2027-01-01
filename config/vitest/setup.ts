@@ -24,9 +24,14 @@ type MockNextLinkProps = React.PropsWithChildren<{
 
 vi.mock("next/link", () => ({
   __esModule: true,
-  default: ({ children, href, onClick, prefetch, scroll, ...props }: MockNextLinkProps) => {
-    void prefetch;
-    void scroll;
+  default: ({
+    children,
+    href,
+    onClick,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: MockNextLinkProps) => {
     return React.createElement(
       "a",
       {
@@ -107,7 +112,7 @@ if (typeof window !== "undefined") {
     }
 
     observe(_target: Element): void {
-      void _target;
+      return undefined;
     }
 
     takeRecords(): IntersectionObserverEntry[] {
@@ -115,7 +120,7 @@ if (typeof window !== "undefined") {
     }
 
     unobserve(_target: Element): void {
-      void _target;
+      return undefined;
     }
   }
   Object.defineProperty(window, "IntersectionObserver", {
@@ -130,11 +135,11 @@ if (typeof window !== "undefined") {
     }
 
     observe(_target: Element): void {
-      void _target;
+      return undefined;
     }
 
     unobserve(_target: Element): void {
-      void _target;
+      return undefined;
     }
   }
   Object.defineProperty(window, "ResizeObserver", {
@@ -155,8 +160,7 @@ if (typeof window !== "undefined") {
       _message: unknown,
       _transferOrOptions?: StructuredSerializeOptions | Transferable[],
     ): void {
-      void _message;
-      void _transferOrOptions;
+      return undefined;
     }
 
     start(): void {

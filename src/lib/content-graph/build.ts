@@ -122,10 +122,9 @@ async function persistContentGraphArtifacts(
  * HNSW traversal and applies blended scoring (cosine + recency + diversity).
  */
 export async function buildContentGraph(
-  config: DataFetchConfig,
+  _config: DataFetchConfig,
 ): Promise<DataFetchOperationSummary> {
   const startTime = getMonotonicTime();
-  void config;
   logger.info("[ContentGraph] Starting content graph build...");
 
   try {

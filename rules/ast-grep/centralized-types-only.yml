@@ -1,0 +1,40 @@
+# Migrated from the retired config/eslint.config.ts no-restricted-syntax rules.
+# Types and Zod schemas belong in src/types/ or *.d.ts.
+id: centralized-types-only
+language: tsx
+severity: warning
+message: Type aliases, interfaces, enums, and Zod schemas/imports must reside in src/types/ or declaration files (*.d.ts).
+files:
+  - "**/*.ts"
+  - "**/*.tsx"
+ignores:
+  - "src/types/**"
+  - "**/*.d.ts"
+  - "**/__tests__/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "node_modules/**"
+  - ".next/**"
+  - ".open-next/**"
+  - ".wrangler/**"
+rule:
+  any:
+    - kind: type_alias_declaration
+    - kind: interface_declaration
+    - kind: enum_declaration
+    - kind: variable_declarator
+      has:
+        field: value
+        kind: call_expression
+        has:
+          field: function
+          kind: member_expression
+          has:
+            field: object
+            regex: "^z$"
+    - kind: import_statement
+      has:
+        field: source
+        regex: '^[''"]zod[''"]$'

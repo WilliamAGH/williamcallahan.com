@@ -10,9 +10,7 @@ import type { NavigationLinkProps } from "@/types/navigation";
 // Mock next/link using vi.mock
 vi.mock("next/link", () => ({
   __esModule: true,
-  default: ({ children, href, onClick, prefetch, scroll, ...props }: any) => {
-    void prefetch;
-    void scroll;
+  default: ({ children, href, onClick, prefetch: _prefetch, scroll: _scroll, ...props }: any) => {
     return (
       <a
         href={href}

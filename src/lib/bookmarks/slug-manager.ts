@@ -197,9 +197,8 @@ export function applySlugMapping(
  */
 export async function saveSlugMapping(
   bookmarks: readonly BookmarkSlugSource[],
-  overwrite = true,
+  _overwrite = true,
 ): Promise<void> {
-  void overwrite;
   logSlugEnvironmentOnce("save");
   if (isSlugManagerLoggingEnabled) {
     logger.info("[SlugManager] Validating slug mapping in PostgreSQL mode");

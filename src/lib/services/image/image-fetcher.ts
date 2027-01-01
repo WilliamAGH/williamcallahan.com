@@ -36,7 +36,7 @@ export class ImageFetchHttpError extends Error {
 async function attemptS3Streaming(
   response: Response,
   url: string,
-  contentType: string,
+  _contentType: string,
   s3Ops: ImageFetchConfig["s3Ops"],
   options: ImageServiceOptions,
 ): Promise<boolean> {
