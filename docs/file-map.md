@@ -939,6 +939,7 @@ Standalone scheduler container source (`scheduler/Dockerfile` builds without `ne
     - [x] `cloudflare-headers.test.ts` `rate-limit-and-sanitize` - Cloudflare header guard tests
     - [x] **middleware/**
       - [x] `proxy-analytics.test.ts` `analytics` - Same-origin proxy delivery, header sanitization, timeout, and failure tests
+      - [x] `proxy-clerk-auth.test.ts` `auth` - Clerk middleware route scoping and protected-route admin enforcement tests
     - [x] `data-access.s3.test.ts` `s3-object-storage` - S3 data access tests
     - [x] `env-logger.test.ts` `log-error-debug-handling` - EnvLogger safe stringify tests
     - [x] `imageAnalysis.test.ts` `image-handling` - Image analysis tests
