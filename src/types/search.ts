@@ -33,6 +33,12 @@ export interface QueryEmbeddingContext {
   precomputed?: number[];
 }
 
+/** `early` rows are a preview; `full` rows are the list the reader ends up with. */
+export type SearchPass = "early" | "full";
+
+/** One scope's ranked rows; empty when its searcher failed or timed out. */
+export type SourceRows = readonly [scope: SearchScope, rows: SearchResultShape[]];
+
 /** One validated site-wide search. */
 export interface SiteSearchRequest {
   /** Sanitized, non-empty query */

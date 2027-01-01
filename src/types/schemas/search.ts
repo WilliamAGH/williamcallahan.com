@@ -267,6 +267,8 @@ export type SearchResult = z.infer<typeof searchResultSchema>;
 
 export const searchResultsSchema = z.array(searchResultSchema);
 
+export const searchAllResponseSchema = z.object({ results: searchResultsSchema });
+
 export type SearchResults = z.infer<typeof searchResultsSchema>;
 
 /** The failure event of a streamed site-wide search */

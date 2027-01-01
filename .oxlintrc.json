@@ -8,6 +8,10 @@
     {
       "specifier": "./config/oxlint/js-plugins/naming-convention.mjs",
       "name": "naming"
+    },
+    {
+      "specifier": "./config/oxlint/js-plugins/centralized-types.mjs",
+      "name": "types"
     }
   ],
   "options": {
@@ -39,6 +43,16 @@
     "pedantic": "off"
   },
   "rules": {
+    // Enforced by the previous ESLint config and outside every category enabled above.
+    "no-array-constructor": "error",
+    "no-case-declarations": "error",
+    "no-fallthrough": "error",
+    "no-prototype-builtins": "error",
+    "no-regex-spaces": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-unsafe-function-type": "error",
     "jsx-a11y/no-noninteractive-tabindex": ["error", { "roles": ["tabpanel", "region"] }],
     "jsx-a11y/no-redundant-roles": ["error", { "section": ["region"] }],
     "default-param-last": "error",
@@ -236,6 +250,23 @@
     "yoda": ["error", "never"]
   },
   "overrides": [
+    {
+      "files": ["**/*.{js,mjs,cjs,jsx}"],
+      "rules": { "no-redeclare": "error" }
+    },
+    {
+      "files": ["**/*.{ts,tsx,mts,cts}"],
+      "rules": { "prefer-spread": "error" }
+    },
+    {
+      "files": ["**/*.{cjs,mts,cts}", "scripts/**/*.{js,mjs,jsx,ts,tsx}"],
+      "rules": { "typescript/no-require-imports": "error" }
+    },
+    {
+      "files": ["**/*.{ts,tsx}"],
+      "excludeFiles": ["config/**", "src/types/**", "**/__tests__/**", "**/*.{test,spec}.{ts,tsx}"],
+      "rules": { "types/centralized-types": "error" }
+    },
     {
       "files": ["config/**/*", "scripts/**/*"],
       "rules": {

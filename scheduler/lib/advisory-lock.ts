@@ -10,25 +10,15 @@
 
 import type { Sql } from "postgres";
 import logger from "@/lib/utils/logger";
+import type {
+  AdvisoryLockOptions,
+  AdvisoryLockResult,
+  AdvisoryLockRow,
+} from "@/types/scheduler-lock";
 
 export const SCHEDULER_ADVISORY_LOCK_CLASS_ID = 0x5743_5343;
 const ADVISORY_LOCK_CONNECT_TIMEOUT_SECONDS = 3;
 const ADVISORY_LOCK_END_TIMEOUT_SECONDS = 5;
-
-export interface AdvisoryLockResult<T> {
-  ran: boolean;
-  locked: boolean;
-  value?: T;
-}
-
-export interface AdvisoryLockOptions {
-  databaseUrl?: string;
-  createClient?: (databaseUrl: string) => Sql;
-}
-
-interface AdvisoryLockRow {
-  acquired?: boolean;
-}
 
 /**
  * Deterministic signed 32-bit FNV-1a hash used as the second key for `pg_try_advisory_lock`.

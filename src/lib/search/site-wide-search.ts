@@ -29,7 +29,12 @@ import {
   type SearchResult,
   type SearchScope,
 } from "@/types/schemas/search";
-import type { QueryEmbeddingContext, SiteSearchRequest } from "@/types/search";
+import type {
+  QueryEmbeddingContext,
+  SearchPass,
+  SiteSearchRequest,
+  SourceRows,
+} from "@/types/search";
 
 // Per-source timeout in milliseconds (prevents slow sources from blocking entire search)
 // Note: Cold starts require S3 index loading which can take 2-8+ seconds depending on:
@@ -64,12 +69,6 @@ const TITLE_PREFIXES: Partial<Record<SearchScope, string>> = {
 };
 
 const SCOPE_ORDER: readonly SearchScope[] = VALID_SCOPES;
-
-/** `early` rows are a preview; `full` rows are the list the reader ends up with. */
-type SearchPass = "early" | "full";
-
-/** One scope's ranked rows; empty when its searcher failed or timed out. */
-type SourceRows = readonly [scope: SearchScope, rows: SearchResult[]];
 
 /**
  * Bounds one source: a timeout yields no results, so a slow source cannot block the entire

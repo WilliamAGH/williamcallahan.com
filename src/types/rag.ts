@@ -204,7 +204,14 @@ export type RagScopeName =
 export type ScopeSearcher = (
   query: string,
   context?: import("./search").QueryEmbeddingContext,
-) => Promise<Array<{ title: string; description?: string; url: string; score: number }>>;
+) => Promise<ScopeMatch[]>;
+
+export interface ScopeMatch {
+  title: string;
+  description?: string;
+  url: string;
+  score: number;
+}
 
 /**
  * Options for dynamic content retrieval.
