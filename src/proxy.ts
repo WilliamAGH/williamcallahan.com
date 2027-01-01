@@ -2,7 +2,7 @@
  * Proxy for handling request logging, security headers, and authentication (Next.js 16)
  * @module proxy
  * @description
- * Handles Clerk authentication, request logging, and security headers for all non-static routes.
+ * Handles Clerk authentication on auth and protected routes, request logging, and security headers for all non-static routes.
  * Applies security headers and route-specific cache policy for proxy-matched requests.
  * Protected routes (/admin/*, /api/admin/*) require authentication when Clerk is configured.
  * Uses the Next.js 16 proxy file convention.
@@ -327,11 +327,22 @@ async function createProxy(): Promise<ProxyFunction> {
   // Clerk is configured - dynamically import and wrap with auth
   const { clerkMiddleware, createRouteMatcher } = await import("@clerk/nextjs/server");
 
-  const isProtectedRoute = createRouteMatcher([
+  const PROTECTED_ROUTE_PATTERNS = [
     "/admin(.*)",
     "/api/admin(.*)",
     "/upload-file(.*)",
     "/api/upload(.*)",
+  ];
+  const isProtectedRoute = createRouteMatcher(PROTECTED_ROUTE_PATTERNS);
+  // Only routes that enforce Clerk auth, call server-side auth(), or host sign-in need
+  // clerkMiddleware; running it on public routes triggers dev-browser handshake redirects
+  // for stateless clients sending Accept: text/html.
+  const isClerkRoute = createRouteMatcher([
+    ...PROTECTED_ROUTE_PATTERNS,
+    "/sign-in(.*)",
+    "/api/bookmarks/refresh-production",
+    "/api/books/ingest",
+    "/api/github-activity/refresh-production",
   ]);
 
   const clerkHandler = clerkMiddleware(
@@ -350,6 +361,11 @@ async function createProxy(): Promise<ProxyFunction> {
     { signInUrl: "/sign-in" },
   );
   return (async (...args: Parameters<typeof clerkHandler>): Promise<NextResponse> => {
+    const [request] = args;
+    if (!isClerkRoute(request)) {
+      return proxyHandler(request);
+    }
+
     const result = await clerkHandler(...args);
     if (result instanceof NextResponse) return result;
     if (result instanceof Response) return new NextResponse(result.body, result);
