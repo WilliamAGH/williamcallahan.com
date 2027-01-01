@@ -31,7 +31,7 @@ import { getFailureMessage } from "@/lib/utils/error-utils";
 import { validateSearchQuery } from "@/lib/validators/search";
 import { SSE_RESPONSE_HEADERS, formatSseEvent } from "@/lib/utils/sse";
 import { searchSite } from "@/lib/search/site-wide-search";
-import { VALID_SCOPES, type SearchResult, type SearchScope } from "@/types/schemas/search";
+import { VALID_SCOPES, type SearchHit, type SearchScope } from "@/types/schemas/search";
 import type { SiteSearchRequest } from "@/types/search";
 import { NextResponse, connection, type NextRequest } from "next/server";
 
@@ -75,8 +75,8 @@ function parseScopes(scopeParam: string | null): Set<SearchScope> | null {
  * response headers, can still take over from a slow home server.
  */
 async function streamSiteSearch(searchRequest: SiteSearchRequest): Promise<Response> {
-  let reportWordMatches: (rows: SearchResult[]) => void = () => {};
-  const wordMatches = new Promise<SearchResult[]>((resolve) => {
+  let reportWordMatches: (rows: SearchHit[]) => void = () => {};
+  const wordMatches = new Promise<SearchHit[]>((resolve) => {
     reportWordMatches = resolve;
   });
   const fullSearch = searchSite(searchRequest, reportWordMatches);

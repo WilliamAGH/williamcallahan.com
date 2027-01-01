@@ -17,7 +17,7 @@ import * as React from "react";
 
 const isDevelopment = process.env.NODE_ENV === "development";
 
-function ThemeExpiryHandler({ storageKey }: { storageKey?: string }) {
+function ThemeExpiryHandler({ storageKey }: { storageKey: string | undefined }) {
   const { setTheme, resolvedTheme } = useTheme();
   const actualStorageKey = storageKey || "theme";
 

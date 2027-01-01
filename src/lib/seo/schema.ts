@@ -477,6 +477,9 @@ export function generateSchemaGraph(params: SchemaParams): SchemaGraph {
       graph["@graph"].push(createCollectionPageEntity(params));
       break;
     }
+    case "bookmark-item":
+    case undefined:
+      break;
   }
 
   return graph;

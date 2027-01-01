@@ -20,9 +20,9 @@ import type { Book } from "@/types/schemas/book";
  * // With ISBN fallback: "the-pragmatic-programmer-andy-hunt-dave-thomas-9780135957059"
  */
 export function generateBookSlug(
-  title: string,
+  title: string | undefined,
   id: string,
-  authors?: string[],
+  authors?: readonly unknown[] | null,
   isbn13?: string,
   isbn10?: string,
 ): string {

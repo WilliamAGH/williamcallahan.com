@@ -105,9 +105,9 @@ describe("POST /api/books/ingest", () => {
 
     const res = await POST(req);
     expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.success).toBe(true);
-    expect(data.chunksIndexed).toBe(8);
+    const data: unknown = await res.json();
+    expect(data).toHaveProperty("success", true);
+    expect(data).toHaveProperty("chunksIndexed", 8);
     expect(mocks.ingestEpubFromS3).toHaveBeenCalledWith({
       s3Key: "books/epubs/test.epub",
       bookId: undefined,

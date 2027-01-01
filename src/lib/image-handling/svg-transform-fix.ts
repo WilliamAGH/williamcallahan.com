@@ -22,7 +22,9 @@
  * // Fixes "translate10,20" to "translate(10,20)"
  * const fixed = fixSvgTransform("translate10,20");
  */
-export function fixSvgTransform(transform: string): string {
+export function fixSvgTransform(transform: string): string;
+export function fixSvgTransform(transform: undefined): undefined;
+export function fixSvgTransform(transform: string | undefined): string | undefined {
   if (!transform) return transform;
 
   // If already has parentheses, it's likely correct
@@ -100,8 +102,7 @@ export function processSvgTransforms(svg: string | SVGElement): string | undefin
   }
 
   // For string input, use regex to replace transform attributes
-  return svg.replace(/transform="([^"]+)"/g, (match: string, transform: string) => {
-    void match; // Explicitly mark as unused per project convention
+  return svg.replace(/transform="([^"]+)"/g, (_match: string, transform: string) => {
     return `transform="${fixSvgTransform(transform)}"`;
   });
 }

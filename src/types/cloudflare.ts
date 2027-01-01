@@ -14,6 +14,22 @@ declare global {
   }
 }
 
+export type CloudflareRequestProperties = { colo?: unknown };
+
 export type CloudflareContextLookup =
-  | { available: true; context: CloudflareContext }
+  | {
+      available: true;
+      context: Omit<CloudflareContext<CloudflareRequestProperties, unknown>, "env"> & {
+        env: Pick<
+          CloudflareEnv,
+          | "HYPERDRIVE"
+          | "AI_GATEWAY_VPC"
+          | "CLOUDFLARE_WORKER"
+          | "DEPLOYMENT_ENV"
+          | "NEXT_PUBLIC_SITE_URL"
+        > & {
+          ASSETS?: { fetch(request: Request): Promise<Response> };
+        };
+      };
+    }
   | { available: false };

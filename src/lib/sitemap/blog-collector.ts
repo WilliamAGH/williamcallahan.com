@@ -17,9 +17,9 @@ export const collectBlogSitemapData = async (
   siteUrl: string,
 ): Promise<{
   blogPostEntries: MetadataRoute.Sitemap;
-  latestPostUpdateTime?: Date;
+  latestPostUpdateTime?: Date | undefined;
 }> => {
-  const postsData: { slug: string; lastModified?: Date }[] = [];
+  const postsData: { slug: string; lastModified: Date | undefined }[] = [];
   let latestPostUpdateTime: Date | undefined;
 
   try {

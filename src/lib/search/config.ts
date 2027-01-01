@@ -92,7 +92,7 @@ export const BOOKMARKS_INDEX_CONFIG: IndexFieldConfig<BookmarkIndexEntry> = {
  * Uses BookBrief (minimal type) since index-builder fetches list items
  * @see {@link @/lib/books/audiobookshelf.server} for source data
  */
-export const BOOKS_INDEX_CONFIG: IndexFieldConfig<BookBrief> = {
+export const BOOKS_INDEX_CONFIG = {
   fields: ["title", "authors"],
   storeFields: ["id", "title", "authors", "coverUrl"],
   idField: "id",
@@ -113,7 +113,7 @@ export const BOOKS_INDEX_CONFIG: IndexFieldConfig<BookBrief> = {
     }
     return "";
   },
-};
+} satisfies IndexFieldConfig<BookBrief>;
 
 /**
  * Blog posts index configuration

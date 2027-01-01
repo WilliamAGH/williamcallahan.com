@@ -70,14 +70,11 @@ describe("Search-engine discoverability contracts", () => {
       url: "https://aventure.vc",
     });
     expect(person).not.toHaveProperty("founder");
-    expect(person).toMatchObject({
-      "@reverse": {
-        founder: expect.arrayContaining([
-          expect.objectContaining({ "@type": "Organization", name: "aVenture" }),
-          expect.objectContaining({ "@type": "Organization", name: "Callahan Financial Planning" }),
-        ]),
-      },
-    });
+    const founders: unknown = expect.arrayContaining([
+      expect.objectContaining({ "@type": "Organization", name: "aVenture" }),
+      expect.objectContaining({ "@type": "Organization", name: "Callahan Financial Planning" }),
+    ]);
+    expect(person).toMatchObject({ "@reverse": { founder: founders } });
     expect(person?.sameAs).toEqual(
       expect.arrayContaining([
         "https://x.com/williamcallahan",
@@ -93,10 +90,12 @@ describe("Search-engine discoverability contracts", () => {
         expect.objectContaining({ name: "Techstars" }),
       ]),
     );
+    const cfa: unknown = expect.stringContaining("CFA");
+    const cfp: unknown = expect.stringContaining("CFP");
     expect(person?.hasCredential).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: expect.stringContaining("CFA") }),
-        expect.objectContaining({ name: expect.stringContaining("CFP") }),
+        expect.objectContaining({ name: cfa }),
+        expect.objectContaining({ name: cfp }),
       ]),
     );
 

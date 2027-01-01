@@ -8,49 +8,101 @@
 import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import { z } from "zod/v4";
+
+/** @typedef {z.infer<ReturnType<typeof z.json>>} ArtifactJson */
+/** @typedef {{json: ArtifactJson, contentType: string, eTag: string | null, contentLength: number | null, updatedAt: number, checksum: string | null}} StoredArtifact */
+/** @import { Sql } from "postgres" */
+/** @typedef {Sql & ((query: TemplateStringsArray, ...params: (ArtifactJson | bigint | ReturnType<Sql["json"]>)[]) => PromiseLike<unknown>)} MigrationSql */
+
+// Both callers pass a native JSON decode. Keep its keys, nesting and overflowed numbers intact.
+/** @type {z.ZodType<ArtifactJson>} */
+const artifactJsonSchema = z.custom(
+  (payload) =>
+    payload === null || ["string", "number", "boolean", "object"].includes(typeof payload),
+);
+
+/** @param {ArtifactJson | undefined} artifact */
+function artifactFields(artifact) {
+  if (artifact && typeof artifact === "object" && !Array.isArray(artifact)) return artifact;
+  return undefined;
+}
+
 const P = "[s3→pg]",
   PROD = "production";
 const ANALYSIS_DOMAINS = new Set(["bookmarks", "books", "projects"]);
-const readEnv = (n) =>
-  process.env[n]?.trim()
-    ? process.env[n].trim()
-    : (() => {
-        throw new Error(`${n} is required.`);
-      })();
-const optEnv = (n) => process.env[n]?.trim() || undefined;
-const hasFlag = (f) => process.argv.slice(2).includes(f);
-const flagVal = (f) =>
-  ((i, a) => (i < 0 ? undefined : a[i + 1]))(
-    process.argv.slice(2).indexOf(f),
-    process.argv.slice(2),
-  );
+/** @param {string} name */
+const optEnv = (name) => process.env[name]?.trim() || undefined;
+/** @param {string} name */
+function readEnv(name) {
+  const setting = optEnv(name);
+  if (!setting) throw new Error(`${name} is required.`);
+  return setting;
+}
+/** @param {string} flag */
+const hasFlag = (flag) => process.argv.slice(2).includes(flag);
+/** @param {string} flag */
+function flagVal(flag) {
+  const args = process.argv.slice(2);
+  const index = args.indexOf(flag);
+  return index < 0 ? undefined : args[index + 1];
+}
 const nowMs = () => BigInt(Date.now());
+/** @param {string} x */
 const md5 = (x) => createHash("md5").update(x).digest("hex");
+/** @param {string} op */
 function assertProdWrite(op) {
   const raw = (process.env.DEPLOYMENT_ENV || process.env.NODE_ENV || "").trim().toLowerCase();
   const env = raw === "prod" ? PROD : raw;
   if (env !== PROD) throw new Error(`[write-guard] Blocked "${op}": env="${env}".`);
 }
+/** @param {unknown} err */
 function isNotFound(err) {
-  const status = err?.$metadata?.httpStatusCode;
-  const code = err?.name ?? err?.code ?? err?.Code;
+  if (err === null || (typeof err !== "object" && typeof err !== "function")) return false;
+  const metadata = "$metadata" in err ? err.$metadata : undefined;
+  const status =
+    metadata && typeof metadata === "object" && "httpStatusCode" in metadata
+      ? metadata.httpStatusCode
+      : undefined;
+  const code =
+    ("name" in err ? err.name : undefined) ??
+    ("code" in err ? err.code : undefined) ??
+    ("Code" in err ? err.Code : undefined);
   return status === 404 || code === "NotFound" || code === "NoSuchKey" || code === "NoSuchBucket";
 }
+/** @param {{transformToString: () => Promise<string>} | AsyncIterable<Uint8Array | string> | Iterable<Uint8Array | string> | Uint8Array | string | undefined} body */
 async function bodyToString(body) {
   if (!body) return "";
-  if (typeof body.transformToString === "function") return body.transformToString();
+  if (
+    typeof body !== "string" &&
+    "transformToString" in body &&
+    typeof body.transformToString === "function"
+  ) {
+    return body.transformToString();
+  }
   if (typeof body === "string") return body;
   if (body instanceof Uint8Array) return Buffer.from(body).toString("utf-8");
   const chunks = [];
-  for await (const chunk of body) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  if (!(Symbol.asyncIterator in body) && !(Symbol.iterator in body)) {
+    throw new TypeError("Expected an iterable S3 response body.");
+  }
+  for await (const chunk of body) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
   return Buffer.concat(chunks).toString("utf-8");
 }
+/** @param {number} ms @param {string} message @returns {Promise<never>} */
+function rejectAfter(ms, message) {
+  return new Promise((_resolve, reject) => setTimeout(() => reject(new Error(message)), ms));
+}
+
+/** @param {string} cdn @param {string} key @returns {Promise<StoredArtifact | null>} */
 async function fetchJson(cdn, key) {
   const res = await fetch(`${cdn}/${key}`, { signal: AbortSignal.timeout(15_000) });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${key}`);
   return {
-    json: await res.json(),
+    json: artifactJsonSchema.parse(await res.json()),
     contentType: "application/json",
     eTag: null,
     contentLength: null,
@@ -58,22 +110,16 @@ async function fetchJson(cdn, key) {
     checksum: null,
   };
 }
+/** @param {S3Client} s3 @param {string} bucket @param {string} key @returns {Promise<StoredArtifact | null>} */
 async function getS3JsonOptional(s3, bucket, key) {
   try {
     const res = await Promise.race([
       s3.send(new GetObjectCommand({ Bucket: bucket, Key: key })),
-      new Promise((_resolve, reject) =>
-        setTimeout(() => reject(new Error("S3GetTimeout")), 20_000),
-      ),
+      rejectAfter(20_000, "S3GetTimeout"),
     ]);
-    const text = await Promise.race([
-      bodyToString(res.Body),
-      new Promise((_resolve, reject) =>
-        setTimeout(() => reject(new Error("S3BodyTimeout")), 20_000),
-      ),
-    ]);
+    const text = await Promise.race([bodyToString(res.Body), rejectAfter(20_000, "S3BodyTimeout")]);
     return {
-      json: JSON.parse(text),
+      json: artifactJsonSchema.parse(JSON.parse(text)),
       contentType: res.ContentType ?? "application/json",
       eTag: typeof res.ETag === "string" ? res.ETag.replaceAll('"', "") : null,
       contentLength: Buffer.byteLength(text, "utf-8"),
@@ -85,10 +131,13 @@ async function getS3JsonOptional(s3, bucket, key) {
     throw err;
   }
 }
+/** @param {string} cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {string} key */
 const readJsonOptional = (cdn, s3, bucket, key) =>
   s3 && bucket ? getS3JsonOptional(s3, bucket, key) : fetchJson(cdn, key);
+/** @param {S3Client} s3 @param {string} bucket @param {string} prefix */
 async function listS3Objects(s3, bucket, prefix) {
   const out = [];
+  /** @type {string | undefined} */
   let token;
   do {
     const res = await s3.send(
@@ -107,7 +156,9 @@ async function listS3Objects(s3, bucket, prefix) {
   } while (token);
   return out;
 }
+/** @param {MigrationSql} sql @param {string} cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {boolean} dry @returns {Promise<void>} */
 async function migrateContentGraph(sql, cdn, s3, bucket, dry) {
+  /** @type {[string, string][]} */
   const items = [
     ["related-content", "json/content-graph/related-content.json"],
     ["books-related", "json/content-graph/books-related.json"],
@@ -118,8 +169,8 @@ async function migrateContentGraph(sql, cdn, s3, bucket, dry) {
   for (const [t, k] of items) {
     const loaded = await readJsonOptional(cdn, s3, bucket, k);
     if (!loaded) continue;
-    const generatedAt =
-      loaded.json?.generatedAt ?? loaded.json?.generated ?? new Date().toISOString();
+    const fields = artifactFields(loaded.json);
+    const generatedAt = fields?.generatedAt ?? fields?.generated ?? new Date().toISOString();
     if (!dry) {
       await sql`INSERT INTO content_graph_artifacts (artifact_type, payload, generated_at, updated_at)
         VALUES (${t}, ${sql.json(loaded.json)}, ${generatedAt}, ${nowMs()})
@@ -129,7 +180,9 @@ async function migrateContentGraph(sql, cdn, s3, bucket, dry) {
   }
   console.log(`${P} content-graph: ${n}`);
 }
+/** @param {MigrationSql} sql @param {string} cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {boolean} dry @returns {Promise<void>} */
 async function migrateImageManifests(sql, cdn, s3, bucket, dry) {
+  /** @type {[string, string][]} */
   const items = [
     ["logos", "json/image-data/logos/manifest.json"],
     ["opengraph", "json/image-data/opengraph/manifest.json"],
@@ -152,7 +205,9 @@ async function migrateImageManifests(sql, cdn, s3, bucket, dry) {
   }
   console.log(`${P} image-manifests: ${n}`);
 }
+/** @param {MigrationSql} sql @param {string} cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {boolean} dry @returns {Promise<void>} */
 async function migrateGitHub(sql, cdn, s3, bucket, dry) {
+  /** @type {[string, string, string][]} */
   const singles = [
     ["activity", "global", "json/github-activity/activity_data.json"],
     ["summary", "global", "json/github-activity/github_stats_summary.json"],
@@ -202,27 +257,35 @@ async function migrateGitHub(sql, cdn, s3, bucket, dry) {
   }
   console.log(`${P} github: ${n}`);
 }
+/** @param {MigrationSql} sql @param {string} cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {boolean} dry @returns {Promise<void>} */
 async function migrateBooks(sql, cdn, s3, bucket, dry) {
   const latest = await readJsonOptional(cdn, s3, bucket, "json/books/latest.json");
-  if (!latest) return console.log(`${P} books: latest.json not found`);
-  const checksum =
-    latest.json?.checksum ?? latest.json?.snapshotChecksum ?? latest.json?.snapshot_checksum;
-  if (!checksum) return console.log(`${P} books: no checksum`);
-  const key = (
-    latest.json?.key ??
-    latest.json?.snapshotKey ??
-    latest.json?.snapshot_key ??
-    `json/books/${checksum}.json`
-  ).replace(/^\/+/, "");
+  if (!latest) {
+    console.log(`${P} books: latest.json not found`);
+    return;
+  }
+  const pointer = artifactFields(latest.json);
+  const checksum = pointer?.checksum ?? pointer?.snapshotChecksum ?? pointer?.snapshot_checksum;
+  if (!checksum) {
+    console.log(`${P} books: no checksum`);
+    return;
+  }
+  const snapshotKey =
+    pointer?.key ?? pointer?.snapshotKey ?? pointer?.snapshot_key ?? `json/books/${checksum}.json`;
+  if (typeof snapshotKey !== "string")
+    throw new TypeError("Expected the books snapshot key to be a string.");
+  const key = snapshotKey.replace(/^\/+/, "");
   const snapshot = await readJsonOptional(cdn, s3, bucket, key);
-  if (!snapshot) return console.log(`${P} books: snapshot not found at ${key}`);
-  const bookCount = Array.isArray(snapshot.json?.books)
-    ? snapshot.json.books.length
-    : (snapshot.json?.bookCount ?? 0);
+  if (!snapshot) {
+    console.log(`${P} books: snapshot not found at ${key}`);
+    return;
+  }
+  const fields = artifactFields(snapshot.json);
+  const bookCount = Array.isArray(fields?.books) ? fields.books.length : (fields?.bookCount ?? 0);
   const generatedAt =
-    snapshot.json?.generatedAt ??
-    snapshot.json?.generated ??
-    snapshot.json?.metadata?.generatedAt ??
+    fields?.generatedAt ??
+    fields?.generated ??
+    artifactFields(fields?.metadata)?.generatedAt ??
     new Date().toISOString();
   if (!dry) {
     const ts = nowMs();
@@ -235,9 +298,14 @@ async function migrateBooks(sql, cdn, s3, bucket, dry) {
   }
   console.log(`${P} books: ${bookCount} books`);
 }
+/** @param {string} x */
 const restoreTimestamp = (x) => x.replace(/T(\d{2})-(\d{2})-(\d{2})(\.\d+)?Z$/, "T$1:$2:$3$4Z");
+/** @param {MigrationSql} sql @param {string} cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {boolean} dry @returns {Promise<void>} */
 async function migrateOpenGraph(sql, cdn, s3, bucket, dry) {
-  if (!s3 || !bucket) return console.log(`${P} opengraph: skipped (no S3 credentials)`);
+  if (!s3 || !bucket) {
+    console.log(`${P} opengraph: skipped (no S3 credentials)`);
+    return;
+  }
   const ts = nowMs();
   let metadataCount = 0;
   let overridesCount = 0;
@@ -246,7 +314,8 @@ async function migrateOpenGraph(sql, cdn, s3, bucket, dry) {
     const urlHash = o.key.replace("json/opengraph/metadata/", "").replace(/\.json$/, "");
     const loaded = await readJsonOptional(cdn, s3, bucket, o.key);
     if (!loaded || !urlHash) continue;
-    const url = loaded.json?.url || loaded.json?.finalUrl || "https://unknown.invalid";
+    const fields = artifactFields(loaded.json);
+    const url = fields?.url || fields?.finalUrl || "https://unknown.invalid";
     if (!dry) {
       await sql`INSERT INTO opengraph_metadata (url_hash, url, payload, updated_at)
         VALUES (${urlHash}, ${url}, ${sql.json(loaded.json)}, ${ts})
@@ -259,7 +328,8 @@ async function migrateOpenGraph(sql, cdn, s3, bucket, dry) {
     const urlHash = o.key.replace("json/opengraph/overrides/", "").replace(/\.json$/, "");
     const loaded = await readJsonOptional(cdn, s3, bucket, o.key);
     if (!loaded || !urlHash) continue;
-    const url = loaded.json?.url || loaded.json?.finalUrl || "https://unknown.invalid";
+    const fields = artifactFields(loaded.json);
+    const url = fields?.url || fields?.finalUrl || "https://unknown.invalid";
     if (!dry) {
       await sql`INSERT INTO opengraph_overrides (url_hash, url, payload, updated_at)
         VALUES (${urlHash}, ${url}, ${sql.json(loaded.json)}, ${ts})
@@ -269,8 +339,12 @@ async function migrateOpenGraph(sql, cdn, s3, bucket, dry) {
   }
   console.log(`${P} opengraph: metadata=${metadataCount}, overrides=${overridesCount}`);
 }
+/** @param {MigrationSql} sql @param {string} cdn @param {S3Client | null} s3 @param {string | undefined} bucket @param {boolean} dry @returns {Promise<void>} */
 async function migrateAiAnalysis(sql, cdn, s3, bucket, dry) {
-  if (!s3 || !bucket) return console.log(`${P} ai-analysis: skipped (no S3 credentials)`);
+  if (!s3 || !bucket) {
+    console.log(`${P} ai-analysis: skipped (no S3 credentials)`);
+    return;
+  }
   const latestRe = /^json\/ai-analysis\/([^/]+)\/([^/]+)\/latest\.json$/;
   const versionRe = /^json\/ai-analysis\/([^/]+)\/([^/]+)\/versions\/([^/]+)\.json$/;
   let latest = 0;
@@ -280,12 +354,13 @@ async function migrateAiAnalysis(sql, cdn, s3, bucket, dry) {
   for (const o of aiObjects.filter((x) => x.key.endsWith(".json"))) {
     const latestMatch = o.key.match(latestRe);
     const versionMatch = o.key.match(versionRe);
-    if (!latestMatch && !versionMatch) {
+    const match = latestMatch ?? versionMatch;
+    if (!match) {
       skipped++;
       continue;
     }
-    const [_, domain, entityId] = latestMatch ?? versionMatch;
-    if (!ANALYSIS_DOMAINS.has(domain)) {
+    const [, domain, entityId] = match;
+    if (!domain || !entityId || !ANALYSIS_DOMAINS.has(domain)) {
       skipped++;
       continue;
     }
@@ -294,15 +369,15 @@ async function migrateAiAnalysis(sql, cdn, s3, bucket, dry) {
       skipped++;
       continue;
     }
-    const metadata = loaded.json.metadata ?? {};
+    const metadata = artifactFields(artifactFields(loaded.json)?.metadata);
     const generatedAt =
-      typeof metadata.generatedAt === "string"
+      typeof metadata?.generatedAt === "string"
         ? metadata.generatedAt
-        : versionMatch
+        : versionMatch?.[3]
           ? restoreTimestamp(versionMatch[3])
           : new Date().toISOString();
-    const modelVersion = typeof metadata.modelVersion === "string" ? metadata.modelVersion : "v1";
-    const contentHash = typeof metadata.contentHash === "string" ? metadata.contentHash : null;
+    const modelVersion = typeof metadata?.modelVersion === "string" ? metadata.modelVersion : "v1";
+    const contentHash = typeof metadata?.contentHash === "string" ? metadata.contentHash : null;
     if (latestMatch) {
       if (!dry) {
         await sql`INSERT INTO ai_analysis_latest (domain, entity_id, payload, generated_at, model_version, content_hash, updated_at)
@@ -329,7 +404,14 @@ async function run() {
   const domain = flagVal("--domain");
   if (!dry) assertProdWrite("s3-to-pg-migration");
   const cdn = readEnv("NEXT_PUBLIC_S3_CDN_URL").replace(/\/+$/, "");
-  const sql = postgres(readEnv("DATABASE_URL"), { ssl: "require", max: 10, connect_timeout: 15 });
+  // Bind handles bigint and archived JSON metadata values omitted from the SQL tag declaration.
+  const client = postgres(readEnv("DATABASE_URL"), {
+    ssl: "require",
+    max: 10,
+    connect_timeout: 15,
+  });
+  if (typeof client !== "function") throw new TypeError("Expected a callable PostgreSQL client.");
+  const sql = /** @type {MigrationSql} */ (client);
   const bucket = optEnv("S3_BUCKET");
   const ep = optEnv("S3_SERVER_URL");
   const ak = optEnv("S3_ACCESS_KEY_ID");
@@ -344,6 +426,7 @@ async function run() {
         })
       : null;
   console.log(`${P} Starting (dry=${dry}, domain=${domain ?? "all"}, s3=${!!s3})`);
+  /** @param {string} d */
   const ok = (d) => !domain || domain === d;
   try {
     if (ok("content-graph")) await migrateContentGraph(sql, cdn, s3, bucket, dry);
@@ -352,6 +435,7 @@ async function run() {
     if (ok("books")) await migrateBooks(sql, cdn, s3, bucket, dry);
     if (ok("opengraph")) await migrateOpenGraph(sql, cdn, s3, bucket, dry);
     if (ok("ai-analysis")) await migrateAiAnalysis(sql, cdn, s3, bucket, dry);
+    /** @type {{ t: string, c: number }[]} */
     const rows = await sql`
       SELECT 'ai_analysis_latest' as t, count(*)::int as c FROM ai_analysis_latest UNION ALL
       SELECT 'ai_analysis_versions', count(*)::int FROM ai_analysis_versions UNION ALL

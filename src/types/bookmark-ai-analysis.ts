@@ -46,7 +46,7 @@ export interface BookmarkAiAnalysisProps {
   /** Auto-trigger analysis on mount (default: true) */
   autoTrigger?: boolean;
   /** Pre-cached analysis from PostgreSQL (if available) */
-  initialAnalysis?: CachedAnalysis<BookmarkAiAnalysisResponse>;
+  initialAnalysis?: CachedAnalysis<BookmarkAiAnalysisResponse> | undefined;
   /** Callback when analysis is successfully completed or loaded */
   onAnalysisComplete?: (analysis: BookmarkAiAnalysisResponse) => void;
 }

@@ -84,7 +84,7 @@ async function main() {
   );
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
   console.error("[Script] Unhandled error in main execution:", error);
   process.exitCode = 1;
 });

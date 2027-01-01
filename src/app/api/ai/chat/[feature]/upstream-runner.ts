@@ -40,7 +40,7 @@ function buildTurnParams(args: {
   turn: number;
   activeModel: string;
   analysisValidationAttempts: number;
-  onStreamEvent?: (event: AiChatModelStreamUpdate) => void;
+  onStreamEvent?: ((event: AiChatModelStreamUpdate) => void) | undefined;
   config: UpstreamRunnerConfig;
 }): UpstreamTurnParams {
   const { config } = args;
@@ -111,7 +111,7 @@ function handleAnalysisValidation(params: {
   messageId: string;
   analysisFeature: AnalysisFeatureId;
   outcomeText: string | undefined;
-  truncated?: boolean;
+  truncated?: boolean | undefined;
   bookCategory: string | undefined;
   attemptsSoFar: number;
   fallbackModel: string | undefined;
@@ -239,7 +239,7 @@ async function executeTurnWithFallback(ctx: {
   turn: number;
   activeModel: string;
   analysisValidationAttempts: number;
-  onStreamEvent?: (event: AiChatModelStreamUpdate) => void;
+  onStreamEvent?: ((event: AiChatModelStreamUpdate) => void) | undefined;
 }): Promise<{ result?: UpstreamTurnOutcome; switchedModel?: string }> {
   const turnParams = buildTurnParams({
     turn: ctx.turn,
@@ -329,7 +329,7 @@ async function resolveForcedToolFallback(
     });
     return { done: true, text: ctx.done(TOOL_FALLBACK_SEARCH_ERROR_MESSAGE) };
   }
-  return { done: true, text: ctx.done(formatBookmarkResultsAsLinks(limitedResults)) };
+  return { done: true, text: ctx.done(formatBookmarkResultsAsLinks(validated.data.results)) };
 }
 
 async function handleContentOutcome(ctx: ContentOutcomeCtx): Promise<ContentOutcomeResult> {

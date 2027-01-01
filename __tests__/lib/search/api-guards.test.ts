@@ -103,7 +103,7 @@ describe("Search API Guards", () => {
       expect(result?.headers.get("Retry-After")).toBe("60");
       expect(result?.headers.get("X-RateLimit-Limit")).toBe("30");
       expect(result?.headers.get("X-RateLimit-Window")).toBe("60s");
-      const payload = await result?.json();
+      const payload: unknown = await result?.json();
       expect(payload).toMatchObject({
         code: "RATE_LIMITED",
         message: "You've reached a rate limit. Please wait a few minutes and try again.",
@@ -135,9 +135,9 @@ describe("Search API Guards", () => {
       const response = createSearchErrorResponse("User message", "Internal details");
 
       expect(response.status).toBe(500);
-      const body = await response.json();
-      expect(body.error).toBe("User message");
-      expect(body.details).toBe("Internal details");
+      const body: unknown = await response.json();
+      expect(body).toHaveProperty("error", "User message");
+      expect(body).toHaveProperty("details", "Internal details");
     });
 
     it("excludes details in production environment", async () => {
@@ -145,9 +145,9 @@ describe("Search API Guards", () => {
       const response = createSearchErrorResponse("User message", "Internal details");
 
       expect(response.status).toBe(500);
-      const body = await response.json();
-      expect(body.error).toBe("User message");
-      expect(body.details).toBeUndefined();
+      const body: unknown = await response.json();
+      expect(body).toHaveProperty("error", "User message");
+      expect(body).not.toHaveProperty("details");
     });
 
     it("uses custom status code", () => {

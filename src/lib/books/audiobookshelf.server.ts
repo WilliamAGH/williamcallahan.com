@@ -57,8 +57,7 @@ let lastBooksSnapshot: { fetchedAt: number } | null = null;
  * During prerendering, current-time access is not allowed before data access,
  * so we use a stable timestamp of 0 which effectively disables the TTL check.
  */
-const cacheSnapshot = (books: Book[], timestamp?: number): void => {
-  void books;
+const cacheSnapshot = (_books: Book[], timestamp?: number): void => {
   lastBooksSnapshot = { fetchedAt: timestamp ?? 0 };
 };
 
@@ -66,19 +65,15 @@ const cacheSnapshot = (books: Book[], timestamp?: number): void => {
  * Update a single book in the snapshot.
  * Uses timestamp of 0 to avoid current-time access during prerendering.
  */
-const upsertBookIntoSnapshot = (book: Book, ts = 0): void => {
-  void book;
+const upsertBookIntoSnapshot = (_book: Book, ts = 0): void => {
   lastBooksSnapshot = { fetchedAt: ts };
 };
 
-const getSnapshotBooks = (ttlMs: number): Book[] | null => {
-  void ttlMs;
+const getSnapshotBooks = (_ttlMs: number): Book[] | null => {
   return null;
 };
 
-const getSnapshotBookById = (id: string, ttlMs: number): Book | null => {
-  void id;
-  void ttlMs;
+const getSnapshotBookById = (_id: string, _ttlMs: number): Book | null => {
   return null;
 };
 

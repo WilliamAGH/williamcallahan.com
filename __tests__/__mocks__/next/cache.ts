@@ -5,8 +5,8 @@ import { vi, type Mock } from "vitest";
 import type * as NextCache from "next/cache";
 
 interface CacheOptions {
-  revalidate?: number;
-  tags?: string[];
+  revalidate?: number | undefined;
+  tags?: string[] | undefined;
 }
 
 type CachedCallback = (...args: unknown[]) => Promise<unknown>;

@@ -16,7 +16,7 @@ const outputFile = resolve(process.cwd(), "generated/csp-hashes.json");
 const blogPostsFile = resolve(process.cwd(), "generated/blog-posts.json");
 const blogMdxDir = resolve(process.cwd(), "generated/blog-mdx");
 const blogMdxIndexFile = resolve(blogMdxDir, "index.mjs");
-const blogMdxTypesFile = resolve(blogMdxDir, "index.d.ts");
+const blogMdxTypesFile = resolve(blogMdxDir, "index.d.mts");
 const outputDir = resolve(outputFile, "..");
 
 if (!existsSync(outputDir)) {

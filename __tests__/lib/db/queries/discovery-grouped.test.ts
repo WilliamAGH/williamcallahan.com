@@ -51,11 +51,11 @@ describe("groupByPrimaryTag", () => {
     const result = groupByPrimaryTag(rows, { perSection: 6, minPerSection: 2 });
 
     expect(result).toHaveLength(2);
-    expect(result[0].tagSlug).toBe("ai");
-    expect(result[0].tagName).toBe("AI");
-    expect(result[0].topScore).toBe(0.95);
-    expect(result[0].totalCount).toBe(2);
-    expect(result[1].tagSlug).toBe("dev-tools");
+    expect(result[0]?.tagSlug).toBe("ai");
+    expect(result[0]?.tagName).toBe("AI");
+    expect(result[0]?.topScore).toBe(0.95);
+    expect(result[0]?.totalCount).toBe(2);
+    expect(result[1]?.tagSlug).toBe("dev-tools");
   });
 
   it("excludes rows with no primary tag", () => {
@@ -68,7 +68,7 @@ describe("groupByPrimaryTag", () => {
     const result = groupByPrimaryTag(rows, { perSection: 6, minPerSection: 2 });
 
     expect(result).toHaveLength(1);
-    expect(result[0].tagSlug).toBe("ai");
+    expect(result[0]?.tagSlug).toBe("ai");
   });
 
   it("caps section bookmarks at perSection", () => {
@@ -83,8 +83,8 @@ describe("groupByPrimaryTag", () => {
 
     const result = groupByPrimaryTag(rows, { perSection: 4, minPerSection: 2 });
 
-    expect(result[0].bookmarks).toHaveLength(4);
-    expect(result[0].totalCount).toBe(10);
+    expect(result[0]?.bookmarks).toHaveLength(4);
+    expect(result[0]?.totalCount).toBe(10);
   });
 });
 
@@ -107,8 +107,8 @@ describe("filterRecentlyAdded", () => {
     const result = filterRecentlyAdded(rows, { days: 7, limit: 6 });
 
     expect(result).toHaveLength(2);
-    expect(result[0].id).toBe("new1");
-    expect(result[1].id).toBe("new2");
+    expect(result[0]?.id).toBe("new1");
+    expect(result[1]?.id).toBe("new2");
 
     vi.useRealTimers();
   });

@@ -9,10 +9,10 @@ import type { SocialPlatform } from "./social";
 /** For OG Image API results */
 export interface OgFetchResult {
   imageUrl: string | null;
-  bannerImageUrl?: string | null;
-  profileImageUrl?: string | null;
-  ogMetadata?: Record<string, string | undefined | null>;
-  error?: string;
+  bannerImageUrl?: string | null | undefined;
+  profileImageUrl?: string | null | undefined;
+  ogMetadata?: Record<string, string | undefined | null> | undefined;
+  error?: string | undefined;
 }
 
 export type VerifiedImageRedirect =
@@ -28,33 +28,33 @@ export interface OgResult extends OgFetchResult {
   /** The original URL requested */
   url: string;
   /** The final, canonical URL after any redirects */
-  finalUrl?: string | null;
+  finalUrl?: string | null | undefined;
   /** The page title */
-  title?: string | null;
+  title?: string | null | undefined;
   /** The page description */
-  description?: string | null;
+  description?: string | null | undefined;
   /** The site name */
-  siteName?: string | null;
+  siteName?: string | null | undefined;
   /** The page's locale */
-  locale?: string | null;
+  locale?: string | null | undefined;
   /** The timestamp of when the data was fetched */
   timestamp: number;
   /** The source of the data (e.g., "cache", "s3", "external") */
   source: "cache" | "s3" | "external" | "fallback";
   /** A hash of the original URL */
-  urlHash?: string;
+  urlHash?: string | undefined;
   /** The error object, if one was thrown (may be OgError or plain object when loaded from S3) */
   errorDetails?: unknown;
   /** A unique ID for the image asset in S3 */
-  imageAssetId?: string;
+  imageAssetId?: string | undefined;
   /** A unique ID for the screenshot asset in S3 */
-  screenshotAssetId?: string;
+  screenshotAssetId?: string | undefined;
   /** Associated social profiles */
-  socialProfiles?: Partial<Record<SocialPlatform, string>>;
+  socialProfiles?: Partial<Record<SocialPlatform, string>> | undefined;
   /** Number of times a fetch has been retried */
-  retryCount?: number;
+  retryCount?: number | undefined;
   /** The actual URL resolved after redirects */
-  actualUrl?: string | null;
+  actualUrl?: string | null | undefined;
 }
 
 import type { ValidatedKarakeepImageFallback } from "./seo/opengraph";
@@ -120,8 +120,8 @@ export type RefreshOpenGraph = (
 export type CachedOpenGraphInput = {
   normalizedUrl: string;
   skipExternalFetch: boolean;
-  idempotencyKey?: string;
-  validatedFallback?: ValidatedKarakeepImageFallback | null;
+  idempotencyKey?: string | undefined;
+  validatedFallback?: ValidatedKarakeepImageFallback | null | undefined;
   getOgTimestamp: () => number;
   refreshOpenGraphData: RefreshOpenGraph;
 };

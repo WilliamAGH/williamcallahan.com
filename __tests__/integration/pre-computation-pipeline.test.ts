@@ -4,7 +4,7 @@
  * Tests the full flow from data fetching through pre-computation to serving
  */
 
-import type { Mock, MockedFunction } from "vitest";
+import type { MockedFunction } from "vitest";
 import { DataFetchManager } from "@/lib/server/data-fetch-manager";
 import { readContentGraphArtifact } from "@/lib/db/queries/content-graph";
 import { writeContentGraphArtifacts } from "@/lib/db/mutations/content-graph";
@@ -119,12 +119,12 @@ describe("Pre-computation Pipeline Integration", () => {
           sourceUpdatedAt: "2024-01-01T00:00:00.000Z",
         },
       ];
-      (getBookmarks as Mock).mockResolvedValue(mockBookmarks);
-      (refreshBookmarks as Mock).mockResolvedValue(mockBookmarks);
+      vi.mocked(getBookmarks, { partial: true, deep: true }).mockResolvedValue(mockBookmarks);
+      vi.mocked(refreshBookmarks, { partial: true, deep: true }).mockResolvedValue(mockBookmarks);
 
       // Mock blog posts
       const { getAllMDXPostsForSearch } = await import("@/lib/blog/mdx");
-      (getAllMDXPostsForSearch as Mock).mockResolvedValue([
+      vi.mocked(getAllMDXPostsForSearch, { partial: true, deep: true }).mockResolvedValue([
         {
           slug: "test-post",
           title: "Test Post",
@@ -137,7 +137,7 @@ describe("Pre-computation Pipeline Integration", () => {
 
       // Mock search index builder to return successful results
       const { buildAllSearchIndexes } = await import("@/lib/search/index-builder");
-      (buildAllSearchIndexes as Mock).mockResolvedValue({
+      vi.mocked(buildAllSearchIndexes).mockResolvedValue({
         posts: {
           index: {},
           metadata: { itemCount: 1, buildTime: new Date().toISOString(), version: "1.0" },
@@ -162,6 +162,10 @@ describe("Pre-computation Pipeline Integration", () => {
           index: {},
           metadata: { itemCount: 0, buildTime: new Date().toISOString(), version: "1.0" },
         },
+        books: {
+          index: {},
+          metadata: { itemCount: 0, buildTime: new Date().toISOString(), version: "1.0" },
+        },
         buildMetadata: {
           buildTime: new Date().toISOString(),
           version: "0.0.0",
@@ -172,10 +176,12 @@ describe("Pre-computation Pipeline Integration", () => {
       // Ensure slug mapping precondition does not fail: DataFetchManager.buildSearchIndexes
       // may generate slug mapping via service.server.getBookmarks when mapping is missing.
       const { getBookmarks: getServiceBookmarks } = await import("@/lib/bookmarks/service.server");
-      (getServiceBookmarks as Mock).mockResolvedValue(mockBookmarks);
+      vi.mocked(getServiceBookmarks, { partial: true, deep: true }).mockResolvedValue(
+        mockBookmarks,
+      );
 
       const { listS3Objects } = await import("@/lib/s3/objects");
-      (listS3Objects as Mock).mockResolvedValue([]);
+      vi.mocked(listS3Objects).mockResolvedValue([]);
 
       // Mock DB queries for content graph build (pgvector-based)
       mockDbExecute
@@ -191,7 +197,7 @@ describe("Pre-computation Pipeline Integration", () => {
         .mockResolvedValueOnce([]); // tag content rows
 
       const { getAllPosts } = await import("@/lib/blog");
-      (getAllPosts as Mock).mockResolvedValue([
+      vi.mocked(getAllPosts, { partial: true, deep: true }).mockResolvedValue([
         {
           slug: "test-post",
           title: "Test Post",
@@ -200,9 +206,6 @@ describe("Pre-computation Pipeline Integration", () => {
           tags: ["test"],
         },
       ]);
-
-      const { projects } = await import("@/data/projects");
-      (projects as any).length = 0;
 
       const results = await manager.fetchData(config);
 
@@ -275,15 +278,17 @@ describe("Pre-computation Pipeline Integration", () => {
           sourceUpdatedAt: "2024-01-01T00:00:00.000Z",
         },
       ];
-      (getBookmarks as Mock).mockResolvedValue(mockBookmarks);
-      (refreshBookmarks as Mock).mockResolvedValue(mockBookmarks);
+      vi.mocked(getBookmarks, { partial: true, deep: true }).mockResolvedValue(mockBookmarks);
+      vi.mocked(refreshBookmarks, { partial: true, deep: true }).mockResolvedValue(mockBookmarks);
 
       const { buildAllSearchIndexes } = await import("@/lib/search/index-builder");
-      (buildAllSearchIndexes as Mock).mockRejectedValue(new Error("Search index build failed"));
+      vi.mocked(buildAllSearchIndexes).mockRejectedValue(new Error("Search index build failed"));
 
       // Prevent slug-mapping pre-step from failing with undefined bookmarks
       const { getBookmarks: getServiceBookmarks } = await import("@/lib/bookmarks/service.server");
-      (getServiceBookmarks as Mock).mockResolvedValue(mockBookmarks);
+      vi.mocked(getServiceBookmarks, { partial: true, deep: true }).mockResolvedValue(
+        mockBookmarks,
+      );
 
       // Ensure content graph DB queries return data even if search fails
       mockDbExecute
@@ -304,11 +309,12 @@ describe("Pre-computation Pipeline Integration", () => {
       );
 
       // Search should fail
+      const error: unknown = expect.stringContaining("Search index build failed");
       expect(results).toContainEqual(
         expect.objectContaining({
           operation: "searchIndexes",
           success: false,
-          error: expect.stringContaining("Search index build failed"),
+          error,
         }),
       );
 
@@ -363,8 +369,8 @@ describe("Pre-computation Pipeline Integration", () => {
 
       const { refreshBookmarks } = await import("@/lib/bookmarks/service.server");
       const { getBookmarks } = await import("@/lib/bookmarks/bookmarks-data-access.server");
-      (getBookmarks as Mock).mockResolvedValue(mockBookmarks);
-      (refreshBookmarks as Mock).mockResolvedValue(mockBookmarks);
+      vi.mocked(getBookmarks, { partial: true, deep: true }).mockResolvedValue(mockBookmarks);
+      vi.mocked(refreshBookmarks, { partial: true, deep: true }).mockResolvedValue(mockBookmarks);
 
       const results = await manager.fetchData({
         bookmarks: true,
@@ -398,8 +404,8 @@ describe("Pre-computation Pipeline Integration", () => {
 
       const { refreshBookmarks } = await import("@/lib/bookmarks/service.server");
       const { getBookmarks } = await import("@/lib/bookmarks/bookmarks-data-access.server");
-      (getBookmarks as Mock).mockResolvedValue(mockBookmarks);
-      (refreshBookmarks as Mock).mockResolvedValue(mockBookmarks);
+      vi.mocked(getBookmarks, { partial: true, deep: true }).mockResolvedValue(mockBookmarks);
+      vi.mocked(refreshBookmarks, { partial: true, deep: true }).mockResolvedValue(mockBookmarks);
       mockWriteContentGraphArtifacts.mockResolvedValue(undefined);
 
       await manager.fetchData({

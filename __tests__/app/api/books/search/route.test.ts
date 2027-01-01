@@ -53,9 +53,8 @@ describe("GET /api/books/search", () => {
     const res = await GET(req);
     expect(res.status).toBe(200);
 
-    const data = await res.json();
-    expect(data.meta).toEqual({ count: 1, query: "replication", semantic: true });
-    expect(data.results).toHaveLength(1);
-    expect(data.results[0].chapterTitle).toBe("Replication");
+    const body: unknown = await res.json();
+    expect(body).toHaveProperty("meta", { count: 1, query: "replication", semantic: true });
+    expect(body).toMatchObject({ results: [{ chapterTitle: "Replication" }] });
   });
 });

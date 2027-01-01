@@ -111,7 +111,7 @@ vi.mock("@/components/features/bookmarks/discover-feed-wrapper.server", () => {
     __esModule: true,
     DiscoverFeedWrapper: (props: DiscoverFeedWrapperProps) => {
       // Call it synchronously to register the invocation for vitest
-      mockGetDiscoveryGroupedBookmarks({
+      void mockGetDiscoveryGroupedBookmarks({
         sectionPage: props.sectionPage,
         sectionsPerPage: props.sectionsPerPage,
         recencyDays: props.recencyDays,

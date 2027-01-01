@@ -3,8 +3,7 @@ import { IMAGE_SECURITY_HEADERS } from "@/lib/validators/url";
 import { getUnifiedImageService } from "@/lib/services/unified-image-service";
 import type { GitHubAvatarRouteParams } from "@/types/api";
 
-export async function GET(request: NextRequest, { params }: GitHubAvatarRouteParams) {
-  void request; // Explicitly mark as intentionally unused
+export async function GET(_request: NextRequest, { params }: GitHubAvatarRouteParams) {
   try {
     const { username } = await params;
 

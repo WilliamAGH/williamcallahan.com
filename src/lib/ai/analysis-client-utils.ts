@@ -142,7 +142,7 @@ export function parseLlmJson(rawText: string): unknown {
 
   for (const candidate of candidates) {
     try {
-      const parsed = JSON.parse(candidate);
+      const parsed: unknown = JSON.parse(candidate);
       if (isJsonObject(parsed)) return parsed;
       parseErrors.push("JSON.parse produced a non-object value.");
     } catch (parseError) {
@@ -153,7 +153,7 @@ export function parseLlmJson(rawText: string): unknown {
 
     try {
       const repaired = jsonrepair(candidate);
-      const parsedRepaired = JSON.parse(repaired);
+      const parsedRepaired: unknown = JSON.parse(repaired);
       if (isJsonObject(parsedRepaired)) return parsedRepaired;
       parseErrors.push("jsonrepair produced a non-object value.");
     } catch (repairError) {

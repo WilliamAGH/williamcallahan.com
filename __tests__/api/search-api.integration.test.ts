@@ -4,7 +4,10 @@
  */
 
 import { vi } from "vitest";
-import { NextRequest, connection } from "next/server";
+import { z } from "zod/v4";
+import { searchResponseSchema, searchStreamErrorSchema } from "@/types/schemas/search";
+import { NextRequest } from "next/server.js";
+import { connection } from "next/server";
 import { GET } from "@/app/api/search/all/route";
 import { GET as getRelatedContent } from "@/app/api/related-content/route";
 import { GET as getRelatedContentDebug } from "@/app/api/related-content/debug/route";
@@ -14,6 +17,15 @@ import type {
   sourceEmbeddingExists,
 } from "@/lib/db/queries/cross-domain-similarity";
 import type { hydrateRelatedContent } from "@/lib/db/queries/content-hydration";
+
+const searchEnvelopeSchema = searchResponseSchema.extend({
+  meta: z.object({
+    query: z.string(),
+    scope: z.string(),
+    count: z.number(),
+    timestamp: z.string(),
+  }),
+});
 
 const queryEmbeddingMocks = vi.hoisted(() => ({
   buildQueryEmbedding: vi.fn<typeof buildQueryEmbedding>().mockResolvedValue(undefined),
@@ -28,8 +40,6 @@ const relatedContentMocks = vi.hoisted(() => ({
   sourceEmbeddingExists: vi.fn<typeof sourceEmbeddingExists>().mockResolvedValue(true),
   hydrateRelatedContent: vi.fn<typeof hydrateRelatedContent>().mockResolvedValue([]),
 }));
-
-// Headers is already available globally via polyfills.js
 
 // Mock search functions to return empty arrays for test environment
 // Note: [Blog] prefix is added by the aggregator, not by searchBlogPostsServerSide
@@ -161,63 +171,39 @@ vi.mock("@/lib/db/queries/content-hydration", () => ({
   hydrateRelatedContent: relatedContentMocks.hydrateRelatedContent,
 }));
 
-/**
- * @class MockNextRequest
- * @description Simplified mock of Next.js NextRequest for testing
- */
-class MockNextRequest {
-  url: string;
-  headers: Map<string, string>;
-
-  /**
-   * @param {string} url - Full simulated request URL
-   */
-  constructor(url: string) {
-    this.url = url;
-    this.headers = new Map();
-  }
-
-  /**
-   * @returns {URL} URL object from the request URL string
-   */
-  get nextUrl() {
-    return new URL(this.url);
-  }
-}
-
 describe("Search API: GET /api/search/all", () => {
   describe("API Endpoint Behavior", () => {
     /**
      * @description Should return 400 if query is empty
      */
     it("should return an empty array for an empty query", async () => {
-      const request = new MockNextRequest("http://localhost:3000/api/search/all?q=") as any;
+      const request = new NextRequest("http://localhost:3000/api/search/all?q=");
       const response = await GET(request);
-      const data = await response.json();
+      const body: unknown = await response.json();
 
       expect(response.status).toBe(400);
-      expect(data).toHaveProperty("error");
+      expect(body).toHaveProperty("error");
     });
 
     /**
      * @description Should return 400 if 'q' parameter is missing
      */
     it("should return a 400 error for a missing query parameter", async () => {
-      const request = new MockNextRequest("http://localhost:3000/api/search/all") as any;
+      const request = new NextRequest("http://localhost:3000/api/search/all");
       const response = await GET(request);
-      const data = await response.json();
+      const body: unknown = await response.json();
 
       expect(response.status).toBe(400);
-      expect(data).toHaveProperty("error");
+      expect(body).toHaveProperty("error");
     });
 
     /**
      * @description Should handle valid query and return results in standardized format
      */
     it("should process a valid search query and return results", async () => {
-      const request = new MockNextRequest("http://localhost:3000/api/search/all?q=test") as any;
+      const request = new NextRequest("http://localhost:3000/api/search/all?q=test");
       const response = await GET(request);
-      const data = await response.json();
+      const data = searchEnvelopeSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       // Standardized response format: { results, meta }
@@ -228,11 +214,12 @@ describe("Search API: GET /api/search/all", () => {
       expect(data.meta).toHaveProperty("scope", "all");
       expect(data.meta).toHaveProperty("count");
       expect(data.meta).toHaveProperty("timestamp");
+      const bookTitle: unknown = expect.stringContaining("[Books]");
       expect(data.results).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             type: "book",
-            title: expect.stringContaining("[Books]"),
+            title: bookTitle,
           }),
         ]),
       );
@@ -258,16 +245,14 @@ describe("Search API: GET /api/search/all", () => {
       vi.mocked(searchBookmarks).mockResolvedValueOnce(thirty).mockResolvedValueOnce(thirty);
 
       const scoped = await GET(
-        new MockNextRequest("http://localhost:3000/api/search/all?q=budget&scope=bookmarks") as any,
+        new NextRequest("http://localhost:3000/api/search/all?q=budget&scope=bookmarks"),
       );
-      const scopedData = await scoped.json();
+      const scopedData = searchResponseSchema.parse(await scoped.json());
       expect(scopedData.results).toHaveLength(30);
 
-      const mixed = await GET(
-        new MockNextRequest("http://localhost:3000/api/search/all?q=budget") as any,
-      );
-      const mixedData = await mixed.json();
-      const bookmarkRows = mixedData.results.filter((r: { type: string }) => r.type === "bookmark");
+      const mixed = await GET(new NextRequest("http://localhost:3000/api/search/all?q=budget"));
+      const mixedData = searchResponseSchema.parse(await mixed.json());
+      const bookmarkRows = mixedData.results.filter((r) => r.type === "bookmark");
       expect(bookmarkRows).toHaveLength(24);
     });
 
@@ -282,11 +267,9 @@ describe("Search API: GET /api/search/all", () => {
       }));
       vi.mocked(searchTags).mockResolvedValueOnce(tags);
 
-      const response = await GET(
-        new MockNextRequest("http://localhost:3000/api/search/all?q=search") as any,
-      );
-      const data = await response.json();
-      const types: string[] = data.results.map((r: { type: string }) => r.type);
+      const response = await GET(new NextRequest("http://localhost:3000/api/search/all?q=search"));
+      const data = searchResponseSchema.parse(await response.json());
+      const types = data.results.map((r) => r.type);
 
       const firstTag = types.indexOf("tag");
       const lastContent = types.length - 1 - [...types].toReversed().findIndex((t) => t !== "tag");
@@ -306,15 +289,13 @@ describe("Search API: GET /api/search/all", () => {
         { id: "bk", type: "book", title: "Kept", url: "/books/kept", score: 0.03 },
       ]);
 
-      const response = await GET(
-        new MockNextRequest("http://localhost:3000/api/search/all?q=partial") as any,
-      );
-      const data = await response.json();
+      const response = await GET(new NextRequest("http://localhost:3000/api/search/all?q=partial"));
+      const data = searchResponseSchema.parse(await response.json());
       const logged = consoleErrorSpy.mock.calls.flat().join(" ");
       consoleErrorSpy.mockRestore();
 
       expect(response.status).toBe(200);
-      expect(data.results.map((r: { id: string }) => r.id)).toContain("bk");
+      expect(data.results.map((r) => r.id)).toContain("bk");
       expect(logged).toContain("tags search failed");
       expect(logged).toContain("connection refused");
       expect(logged).not.toContain("halfvec");
@@ -332,10 +313,10 @@ describe("Search API: GET /api/search/all", () => {
       vi.mocked(searchAiAnalysis).mockResolvedValue([analysisRow]);
       const search = async (params: string) => {
         const response = await GET(
-          new MockNextRequest(`http://localhost:3000/api/search/all?q=${params}`) as any,
+          new NextRequest(`http://localhost:3000/api/search/all?q=${params}`),
         );
-        const data = await response.json();
-        return data.results.map((r: { id: string }) => r.id);
+        const data = searchResponseSchema.parse(await response.json());
+        return data.results.map((r) => r.id);
       };
 
       // Its rows link to pages the default search already lists under their own domain.
@@ -353,16 +334,18 @@ describe("Search API: GET /api/search/all", () => {
         score,
       });
       const streamSearch = async (query: string) => {
-        const request = new MockNextRequest(`http://localhost:3000/api/search/all?q=${query}`);
+        const request = new NextRequest(`http://localhost:3000/api/search/all?q=${query}`);
         request.headers.set("accept", "text/event-stream");
-        const response = await GET(request as any);
-        const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+        const response = await GET(request);
+        if (!response.body) throw new Error("The search response has no event stream");
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         const nextEvent = async () => {
           const { value } = await reader.read();
           const [, event, data] = /^event: (.*)\ndata: (.*)\n\n$/.exec(value ?? "") ?? [];
           if (!event || !data) return null;
-          const ids: string[] = JSON.parse(data).results.map((r: { id: string }) => r.id);
-          return { event, ids };
+          const payload: unknown = JSON.parse(data);
+          const { results } = searchResponseSchema.parse(payload);
+          return { event, ids: results.map((result) => result.id) };
         };
         return { response, nextEvent };
       };
@@ -469,12 +452,13 @@ describe("Search API: GET /api/search/all", () => {
       });
 
       it("rejects an invalid streamed query with an ordinary error response", async () => {
-        const request = new MockNextRequest("http://localhost:3000/api/search/all?q=");
+        const request = new NextRequest("http://localhost:3000/api/search/all?q=");
         request.headers.set("accept", "text/event-stream");
-        const response = await GET(request as any);
+        const response = await GET(request);
 
         expect(response.status).toBe(400);
-        expect(await response.json()).toHaveProperty("error");
+        const body: unknown = await response.json();
+        expect(body).toHaveProperty("error");
       });
     });
 
@@ -500,23 +484,19 @@ describe("Search API: GET /api/search/all", () => {
       vi.mocked(searchBlogPostsServerSide).mockResolvedValueOnce(thirtyPosts);
 
       const response = await GET(
-        new MockNextRequest(
-          "http://localhost:3000/api/search/all?q=focused&focus=bookmarks",
-        ) as any,
+        new NextRequest("http://localhost:3000/api/search/all?q=focused&focus=bookmarks"),
       );
-      const data = await response.json();
+      const data = searchResponseSchema.parse(await response.json());
 
-      const bookmarkRows = data.results.filter((r: { type: string }) => r.type === "bookmark");
-      const otherRows = data.results.filter((r: { type: string }) => r.type !== "bookmark");
+      const bookmarkRows = data.results.filter((r) => r.type === "bookmark");
+      const otherRows = data.results.filter((r) => r.type !== "bookmark");
       expect(bookmarkRows).toHaveLength(50);
       expect(otherRows).toHaveLength(24);
-      expect(
-        otherRows.filter((r: { type: string }) => r.type === "blog-post").length,
-      ).toBeGreaterThan(15);
+      expect(otherRows.filter((r) => r.type === "blog-post").length).toBeGreaterThan(15);
       expect(data.results.length).toBe(74);
 
-      const scores = data.results.map((r: { score: number }) => r.score);
-      expect(scores).toEqual([...scores].toSorted((a: number, b: number) => b - a));
+      const scores = data.results.map((r) => r.score);
+      expect(scores).toEqual([...scores].toSorted((a, b) => b - a));
     });
 
     /**
@@ -524,9 +504,7 @@ describe("Search API: GET /api/search/all", () => {
      */
     it("should handle queries with special characters", async () => {
       const specialQuery = encodeURIComponent("test & special <characters>");
-      const request = new MockNextRequest(
-        `http://localhost:3000/api/search/all?q=${specialQuery}`,
-      ) as any;
+      const request = new NextRequest(`http://localhost:3000/api/search/all?q=${specialQuery}`);
       const response = await GET(request);
 
       expect(response.status).toBe(200);
@@ -538,16 +516,15 @@ describe("Search API: GET /api/search/all", () => {
      */
     it("should return 400 for queries exceeding maximum length", async () => {
       const longQuery = "a".repeat(1000);
-      const request = new MockNextRequest(
-        `http://localhost:3000/api/search/all?q=${longQuery}`,
-      ) as any;
+      const request = new NextRequest(`http://localhost:3000/api/search/all?q=${longQuery}`);
       const response = await GET(request);
-      const data = await response.json();
+      const body: unknown = await response.json();
 
       // Validator enforces 100 character limit
       expect(response.status).toBe(400);
-      expect(data).toHaveProperty("error");
-      expect(data.error).toContain("Query is too long");
+      expect(body).toHaveProperty("error");
+      const { error } = searchStreamErrorSchema.parse(body);
+      expect(error).toContain("Query is too long");
     });
 
     /**
@@ -568,11 +545,9 @@ describe("Search API: GET /api/search/all", () => {
       vi.mocked(searchBlogPostsServerSide).mockResolvedValueOnce(thirty);
 
       const response = await GET(
-        new MockNextRequest(
-          "http://localhost:3000/api/search/all?q=budget&scope=blog&focus=bookmarks",
-        ) as any,
+        new NextRequest("http://localhost:3000/api/search/all?q=budget&scope=blog&focus=bookmarks"),
       );
-      const data = await response.json();
+      const data = searchResponseSchema.parse(await response.json());
 
       expect(data.results).toHaveLength(30);
     });
@@ -581,17 +556,15 @@ describe("Search API: GET /api/search/all", () => {
       queryEmbeddingMocks.buildQueryEmbedding.mockClear();
 
       const keywordOnly = await GET(
-        new MockNextRequest(
+        new NextRequest(
           "http://localhost:3000/api/search/all?q=idle&scope=experience,education,tags",
-        ) as any,
+        ),
       );
       expect(keywordOnly.status).toBe(200);
       expect(queryEmbeddingMocks.buildQueryEmbedding).not.toHaveBeenCalled();
 
       const hybrid = await GET(
-        new MockNextRequest(
-          "http://localhost:3000/api/search/all?q=idle&scope=tags,bookmarks",
-        ) as any,
+        new NextRequest("http://localhost:3000/api/search/all?q=idle&scope=tags,bookmarks"),
       );
       expect(hybrid.status).toBe(200);
       expect(queryEmbeddingMocks.buildQueryEmbedding).toHaveBeenCalledTimes(1);
@@ -600,11 +573,13 @@ describe("Search API: GET /api/search/all", () => {
     it("should successfully manage concurrent requests", async () => {
       const queries = ["test1", "test2", "test3"];
       const requests = queries.map((q) =>
-        GET(new MockNextRequest(`http://localhost:3000/api/search/all?q=${q}`) as any),
+        GET(new NextRequest(`http://localhost:3000/api/search/all?q=${q}`)),
       );
 
       const responses = await Promise.all(requests);
-      const results = await Promise.all(responses.map((r) => r.json()));
+      const results = await Promise.all(
+        responses.map(async (response) => searchEnvelopeSchema.parse(await response.json())),
+      );
 
       // All requests should succeed
       for (const response of responses) {
@@ -642,11 +617,11 @@ describe("Related Content API route guards", () => {
     const response = await getRelatedContent(
       new NextRequest("https://williamcallahan.com/api/related-content?type=bookmark&id=b1"),
     );
-    const data = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(data.meta).toHaveProperty("buildPhase", true);
+    expect(body).toMatchObject({ meta: { buildPhase: true } });
     expect(connection).toHaveBeenCalledOnce();
     expect(relatedContentMocks.findSimilarByEntity).not.toHaveBeenCalled();
   });

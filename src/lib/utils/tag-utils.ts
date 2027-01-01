@@ -63,7 +63,9 @@ export function formatTagDisplay(tag: string): string {
  * @param tags - Array of tags that might be strings or objects
  * @returns Array of tag strings
  */
-export function normalizeTagsToStrings(tags: Array<string | BookmarkTag>): string[] {
+export function normalizeTagsToStrings(
+  tags: Array<string | BookmarkTag> | Readonly<Record<string, unknown>> | null | undefined,
+): string[] {
   if (!Array.isArray(tags)) return [];
 
   return tags
@@ -77,7 +79,7 @@ export function normalizeTagsToStrings(tags: Array<string | BookmarkTag>): strin
  * @param text - String to sanitize
  * @returns Sanitized string without Unicode control characters
  */
-export function sanitizeUnicode(text: string): string {
+export function sanitizeUnicode(text: string | null | undefined): string {
   return sanitizeControlChars(text);
 }
 

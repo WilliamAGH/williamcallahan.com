@@ -107,7 +107,7 @@ export class LogoValidators {
         },
       );
       if (validateResponse.ok) {
-        const rawData = await validateResponse.json();
+        const rawData: unknown = await validateResponse.json();
         const parsed = LogoValidationResponseSchema.safeParse(rawData);
         if (!parsed.success) {
           logger.error("[LogoValidators] Invalid validation response", parsed.error);

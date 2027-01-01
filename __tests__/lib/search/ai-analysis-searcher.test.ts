@@ -52,8 +52,8 @@ function analysisWithSummary(summary: string): BookmarkAiAnalysisResponse {
     highlights: ["Covers indexing tradeoffs."],
     targetAudience: "Engineers",
     relatedResources: ["Guide to embeddings"],
-    contextualDetails: { primaryDomain: "example.com", format: "Article" },
-  } as unknown as BookmarkAiAnalysisResponse;
+    contextualDetails: { primaryDomain: "example.com", format: "Article", accessMethod: null },
+  };
 }
 
 describe("searchAiAnalysis", () => {

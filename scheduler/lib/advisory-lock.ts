@@ -8,27 +8,14 @@
  * @module scheduler/advisory-lock
  */
 
-import type { Sql } from "postgres";
 import logger from "@/lib/utils/logger";
+import type { AdvisoryLockClient, AdvisoryLockOptions, AdvisoryLockResult } from "@/types/scripts";
+
+export type { AdvisoryLockClient, AdvisoryLockOptions, AdvisoryLockResult } from "@/types/scripts";
 
 export const SCHEDULER_ADVISORY_LOCK_CLASS_ID = 0x5743_5343;
 const ADVISORY_LOCK_CONNECT_TIMEOUT_SECONDS = 3;
 const ADVISORY_LOCK_END_TIMEOUT_SECONDS = 5;
-
-export interface AdvisoryLockResult<T> {
-  ran: boolean;
-  locked: boolean;
-  value?: T;
-}
-
-export interface AdvisoryLockOptions {
-  databaseUrl?: string;
-  createClient?: (databaseUrl: string) => Sql;
-}
-
-interface AdvisoryLockRow {
-  acquired?: boolean;
-}
 
 /**
  * Deterministic signed 32-bit FNV-1a hash used as the second key for `pg_try_advisory_lock`.
@@ -42,7 +29,7 @@ export function computeSchedulerJobLockId(jobName: string): number {
   return hash | 0;
 }
 
-async function defaultCreateClient(databaseUrl: string): Promise<Sql> {
+async function defaultCreateClient(databaseUrl: string): Promise<AdvisoryLockClient> {
   const { default: postgres } = await import("postgres");
   return postgres(databaseUrl, {
     max: 1,
@@ -68,7 +55,7 @@ export async function withSchedulerAdvisoryLock<T>(
   }
 
   const jobId = computeSchedulerJobLockId(jobName);
-  let sqlClient: Sql | undefined;
+  let sqlClient: AdvisoryLockClient | undefined;
   let acquired = false;
 
   try {
@@ -76,7 +63,7 @@ export async function withSchedulerAdvisoryLock<T>(
       ? options.createClient(databaseUrl)
       : await defaultCreateClient(databaseUrl);
 
-    const rows = await sqlClient<AdvisoryLockRow[]>`
+    const rows = await sqlClient`
       SELECT pg_try_advisory_lock(${SCHEDULER_ADVISORY_LOCK_CLASS_ID}, ${jobId}) AS acquired
     `;
     acquired = rows[0]?.acquired === true;
@@ -117,7 +104,10 @@ export async function withSchedulerAdvisoryLock<T>(
   }
 }
 
-async function closeAdvisoryLockClient(jobName: string, sqlClient: Sql): Promise<void> {
+async function closeAdvisoryLockClient(
+  jobName: string,
+  sqlClient: AdvisoryLockClient,
+): Promise<void> {
   try {
     await sqlClient.end({ timeout: ADVISORY_LOCK_END_TIMEOUT_SECONDS });
   } catch (closeError: unknown) {

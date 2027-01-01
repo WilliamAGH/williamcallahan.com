@@ -51,7 +51,10 @@ async function analyzeConfigs() {
   try {
     files = await fs.readdir(ROOT_DIR);
   } catch (error) {
-    console.error("❌ Failed to read directory:", error.message);
+    console.error(
+      "❌ Failed to read directory:",
+      error instanceof Error ? error.message : String(error),
+    );
     process.exit(1);
   }
 

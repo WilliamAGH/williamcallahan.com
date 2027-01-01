@@ -29,6 +29,9 @@
     "style": "off",
     "pedantic": "off"
   },
+  "options": {
+    "typeAware": true
+  },
   "rules": {
     "jsx-a11y/no-noninteractive-tabindex": ["error", { "roles": ["tabpanel", "region"] }],
     "jsx-a11y/no-redundant-roles": ["error", { "section": ["region"] }],
@@ -165,6 +168,7 @@
     "react/require-render-return": "error",
     "react/rules-of-hooks": "error",
     "s3/no-hardcoded-images": "warn",
+    "typescript/ban-ts-comment": "error",
     "typescript/no-deprecated": "error",
     "typescript/no-base-to-string": "off",
     "typescript/no-confusing-non-null-assertion": "warn",
@@ -180,16 +184,28 @@
         "allowWithDecorator": true
       }
     ],
-    "typescript/no-floating-promises": "off",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "package": "node:test", "name": ["test", "describe", "it", "suite"] }
+        ]
+      }
+    ],
     "typescript/no-misused-new": "error",
-    "typescript/no-misused-promises": "warn",
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": { "attributes": false } }],
     "typescript/no-redundant-type-constituents": "warn",
     "typescript/no-unnecessary-boolean-literal-compare": "warn",
     "typescript/no-unnecessary-parameter-property-assignment": "error",
     "typescript/no-unnecessary-type-arguments": "warn",
     "typescript/no-unnecessary-type-assertion": "warn",
     "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
     "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
     "typescript/no-unsafe-type-assertion": "off",
     "typescript/no-unused-vars": [
       "warn",
@@ -201,6 +217,10 @@
       }
     ],
     "typescript/restrict-template-expressions": "off",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": true }
+    ],
     "unicorn/consistent-function-scoping": "off",
     "unicorn/no-array-reverse": "off",
     "unicorn/no-array-sort": "off",
@@ -263,7 +283,6 @@
         "max-params": "off",
         "no-await-in-loop": "off",
         "no-new": "off",
-        "typescript/no-explicit-any": "off",
         "unicorn/consistent-function-scoping": "off",
         "unicorn/prefer-set-has": "off",
         "unicorn/prefer-type-error": "off",
@@ -289,8 +308,7 @@
       "files": ["scripts/**/*.ts"],
       "rules": {
         "no-await-in-loop": "off",
-        "s3/no-hardcoded-images": "off",
-        "typescript/no-explicit-any": "off"
+        "s3/no-hardcoded-images": "off"
       }
     },
     {
@@ -309,8 +327,7 @@
       "files": ["*.config.ts", "config/**/*.ts", "src/instrumentation*.ts"],
       "rules": {
         "no-use-before-define": "off",
-        "s3/no-hardcoded-images": "off",
-        "typescript/no-explicit-any": "off"
+        "s3/no-hardcoded-images": "off"
       }
     },
     {

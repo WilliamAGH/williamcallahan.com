@@ -29,7 +29,6 @@ import {
 } from "@/data/metadata";
 import type { ArticleMetadata, ArticleParams } from "../../types/seo";
 import { SEO_DATE_FIELDS } from "@/lib/constants";
-import type { ExtendedOpenGraph } from "../../types/seo/opengraph";
 import { createArticleOgMetadata } from "./opengraph";
 import { ensureAbsoluteUrl } from "./url-utils";
 import { formatSeoDate } from "./utils";
@@ -199,7 +198,7 @@ export function getStaticPageMetadata(path: string, pageKey: keyof typeof PAGE_M
   };
 
   // Create type-safe OpenGraph object based on page type
-  let openGraph: ExtendedOpenGraph;
+  let openGraph: NonNullable<Metadata["openGraph"]>;
 
   if (isProfilePage) {
     openGraph = {

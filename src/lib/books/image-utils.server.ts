@@ -128,7 +128,7 @@ export async function generateBookCoverBlursInBatch(
  * Uses batched blur generation for resilience and controlled concurrency.
  */
 export async function applyBookCoverBlurs(
-  items: Array<{ id: string; coverBlurDataURL?: string }>,
+  items: Array<{ id: string; coverBlurDataURL?: string | undefined }>,
   buildCoverUrl: (id: string) => string,
 ): Promise<void> {
   if (items.length === 0) return;

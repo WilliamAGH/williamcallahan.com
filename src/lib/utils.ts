@@ -190,7 +190,7 @@ export function formatMultiple(value: number | undefined | null): string {
  * @param url - The string to validate as a URL
  * @returns true if the string is a valid URL, false otherwise
  */
-export function isValidUrl(url: string): boolean {
+export function isValidUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   try {
     const parsedUrl = new URL(url);

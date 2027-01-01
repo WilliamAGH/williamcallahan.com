@@ -17,7 +17,6 @@ const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 /**
  * @typedef {{ fetch(request: Request): Promise<Response> }} OriginLinkBinding
  * @typedef {{ readonly ORIGIN_LINK?: OriginLinkBinding }} PlacementEnv
- * @typedef {{ fetch(request: Request, env: any, ctx: any): Promise<Response> }} WorkerHandler
  */
 
 /**
@@ -36,9 +35,11 @@ export function isEligibleForOriginPlacement(request) {
 
 /**
  * @param {Request} request
- * @param {PlacementEnv | undefined} env
- * @param {unknown} ctx
- * @param {WorkerHandler} localHandler
+ * @template {PlacementEnv | undefined} Env
+ * @template Context
+ * @param {Env} env
+ * @param {Context} ctx
+ * @param {{ fetch(request: Request, env: Env, ctx: Context): Promise<Response> }} localHandler
  * @param {number} [hedgeDelayMs]
  * @param {number} [homeDeadlineMs]
  * @returns {Promise<Response>}
@@ -76,6 +77,7 @@ export async function routeWithOriginPlacement(
 
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
+  /** @type {Promise<"slow">} */
   const hedgeDelay = new Promise((resolve) => {
     timer = setTimeout(() => resolve("slow"), hedgeDelayMs);
   });
@@ -88,6 +90,7 @@ export async function routeWithOriginPlacement(
 
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let deadlineTimer;
+  /** @type {Promise<null>} */
   const deadline = new Promise((resolve) => {
     deadlineTimer = setTimeout(() => resolve(null), Math.max(0, homeDeadlineMs - hedgeDelayMs));
   });

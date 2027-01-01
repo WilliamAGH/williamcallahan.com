@@ -188,9 +188,9 @@ export async function GET(request: NextRequest) {
 
     let fallbackImageData:
       | {
-          imageUrl?: string;
-          imageAssetId?: string;
-          screenshotAssetId?: string;
+          imageUrl: string | undefined;
+          imageAssetId: string | undefined;
+          screenshotAssetId: string | undefined;
         }
       | undefined;
 

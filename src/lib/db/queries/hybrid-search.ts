@@ -41,7 +41,7 @@ import {
  */
 export async function hybridSearchBookmarks(options: {
   query: string;
-  embedding?: number[];
+  embedding?: number[] | undefined;
   limit?: number;
 }): Promise<BookmarkHybridSearchHit[]> {
   const { query, embedding, limit = DEFAULT_LIMIT } = options;
@@ -136,7 +136,7 @@ async function keywordOnlySearch(query: string, limit: number): Promise<Bookmark
 
 export async function hybridSearchThoughts(options: {
   query: string;
-  embedding?: number[];
+  embedding?: number[] | undefined;
   limit?: number;
 }): Promise<
   Array<{

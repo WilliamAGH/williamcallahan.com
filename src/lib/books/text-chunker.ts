@@ -194,7 +194,7 @@ export function chunkText(text: string, options: ChunkingOptions = {}): TextChun
  * @returns Array of chunks from all chapters
  */
 export function chunkChapters(
-  chapters: Array<{ id: string; title?: string; text: string }>,
+  chapters: Array<{ id: string; title?: string | undefined; text: string }>,
   options: Omit<ChunkingOptions, "chapterId" | "chapterTitle"> = {},
 ): TextChunk[] {
   const allChunks: TextChunk[] = [];

@@ -46,7 +46,7 @@ export interface BlogPost {
   /** Estimated reading time in minutes (optional) */
   readingTime?: number;
   /** URL of the post's cover image (optional) */
-  coverImage?: string;
+  coverImage?: string | undefined;
   /** Base64 blur data URL for cover image placeholder (optional) */
   coverImageBlurDataURL?: string;
   /** Optional: Original file path of the MDX file */

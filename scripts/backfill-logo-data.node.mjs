@@ -20,9 +20,21 @@
  */
 
 import postgres from "postgres";
+import { z } from "zod/v4";
+
+// Postgres.js already decoded the JSONB value; keep its keys and identity intact.
+/** @type {z.ZodType<{ cdnUrl: import("postgres").JSONValue }>} */
+const logoEntrySchema = z.custom(
+  (entry) => entry !== null && typeof entry === "object" && "cdnUrl" in entry,
+);
+/** @type {z.ZodType<Record<string, import("postgres").JSONValue>>} */
+const logoManifestPayloadSchema = z.custom(
+  (manifest) => manifest !== null && typeof manifest === "object" && !Array.isArray(manifest),
+);
 
 const PRODUCTION_ENVIRONMENT = "production";
 
+/** @param {string} name */
 function readRequiredEnv(name) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`${name} is required.`);
@@ -43,6 +55,7 @@ function resolveWriteEnvironment() {
   return { environment: "unknown", source: "environment-default" };
 }
 
+/** @param {string} operation */
 function assertDatabaseWriteAllowed(operation) {
   const { environment, source } = resolveWriteEnvironment();
   if (environment === PRODUCTION_ENVIRONMENT) return;
@@ -52,16 +65,20 @@ function assertDatabaseWriteAllowed(operation) {
   );
 }
 
+/** @param {string} flag */
 function hasFlag(flag) {
   return process.argv.slice(2).includes(flag);
 }
+/** @param {string} flag */
 function readFlagValue(flag) {
   const args = process.argv.slice(2);
   const idx = args.indexOf(flag);
   return idx === -1 ? undefined : args[idx + 1];
 }
 
+/** @param {import("postgres").Sql} sql */
 async function fetchLogoManifest(sql) {
+  /** @type {{ payload: import("postgres").JSONValue }[]} */
   const rows = await sql`
     SELECT payload
     FROM image_manifests
@@ -69,8 +86,8 @@ async function fetchLogoManifest(sql) {
     LIMIT 1
   `;
 
-  const manifest = rows[0]?.payload;
-  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+  const manifest = logoManifestPayloadSchema.safeParse(rows[0]?.payload).data;
+  if (!manifest) {
     throw new Error("image_manifests.logos payload is missing or invalid");
   }
 
@@ -106,12 +123,14 @@ async function main() {
   try {
     const manifest = await fetchLogoManifest(sql);
 
+    // The legacy array binder sent comma-separated text, not a PostgreSQL array literal.
+    /** @type {{ id: string, domain: string | null, logo_data: import("postgres").JSONValue }[]} */
     let rows;
     if (TARGET_IDS) {
       rows = await sql`
         SELECT id, domain, logo_data
         FROM bookmarks
-        WHERE id = ANY(${sql.array(TARGET_IDS, "text")})
+        WHERE id = ANY(${TARGET_IDS.join(",")})
         ORDER BY id ASC
       `;
     } else if (FORCE) {
@@ -142,8 +161,8 @@ async function main() {
         continue;
       }
 
-      const logoEntry = manifest[row.domain];
-      if (!logoEntry || !logoEntry.cdnUrl) {
+      const logoEntry = logoEntrySchema.safeParse(manifest[row.domain]).data;
+      if (!logoEntry?.cdnUrl) {
         skippedNoLogo++;
         continue;
       }
@@ -154,7 +173,14 @@ async function main() {
       };
 
       // Skip if unchanged
-      if (!FORCE && row.logo_data && row.logo_data.url === logoData.url) {
+      const savedLogo = row.logo_data;
+      if (
+        !FORCE &&
+        savedLogo &&
+        typeof savedLogo === "object" &&
+        "url" in savedLogo &&
+        savedLogo.url === logoData.url
+      ) {
         skippedUnchanged++;
         continue;
       }
@@ -182,6 +208,7 @@ async function main() {
     console.log(`  Total processed:         ${rows.length}`);
 
     if (!DRY_RUN && updated > 0) {
+      /** @type {[{ with_logo: string, total: string }]} */
       const stats = await sql`
         SELECT
           count(*) FILTER (WHERE logo_data IS NOT NULL) as with_logo,
@@ -200,7 +227,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+main().catch((/** @type {unknown} */ error) => {
   console.error("[FATAL]", error);
   process.exit(1);
 });

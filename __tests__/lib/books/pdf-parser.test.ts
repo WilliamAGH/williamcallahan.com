@@ -69,8 +69,8 @@ describe("PDF Parser", () => {
         date: "2024-01-15",
       });
       expect(result.pages).toHaveLength(2);
-      expect(result.pages[0].pageNumber).toBe(1);
-      expect(result.pages[0].textContent).toBe("First page content here.");
+      expect(result.pages[0]?.pageNumber).toBe(1);
+      expect(result.pages[0]?.textContent).toBe("First page content here.");
       expect(result.totalPages).toBe(2);
       expect(result.totalWordCount).toBeGreaterThan(0);
     });
@@ -155,8 +155,10 @@ describe("PDF Parser", () => {
       const result = await parsePdfFromBuffer(buffer);
 
       // Should have normalized whitespace
-      expect(result.pages[0].textContent).not.toContain("   ");
-      expect(result.pages[0].textContent).not.toContain("\n\n\n");
+      const [firstPage] = result.pages;
+      if (!firstPage) throw new Error("Expected a parsed PDF page");
+      expect(firstPage.textContent).not.toContain("   ");
+      expect(firstPage.textContent).not.toContain("\n\n\n");
     });
 
     it("should handle ISO date format", async () => {

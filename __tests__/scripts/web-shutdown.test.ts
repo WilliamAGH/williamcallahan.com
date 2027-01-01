@@ -7,18 +7,13 @@ import net from "node:net";
 import { resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod/v4";
 import { createShutdownController, installWebShutdown } from "../../scripts/lib/web-shutdown.mjs";
 import { registerShutdownCleanup } from "@/lib/server/shutdown-cleanup";
 
 const LISTEN_HOST = "127.0.0.1";
 
-const defer = () => {
-  let done!: () => void;
-  const promise = new Promise<void>((resolve) => {
-    done = resolve;
-  });
-  return { promise, resolve: done };
-};
+const defer = () => Promise.withResolvers<void>();
 
 const closeServer = (server: http.Server) => {
   if (server.listening) {
@@ -271,9 +266,9 @@ describe("web graceful shutdown controller", () => {
 
   it("registers cleanup callbacks idempotently on the global Symbol.for registry", () => {
     const registrySymbol = Symbol.for("williamcallahan.webShutdownCleanups");
-    const globalStore = globalThis as typeof globalThis & {
+    const globalStore: typeof globalThis & {
       [registrySymbol]?: Map<string, () => Promise<void>>;
-    };
+    } = globalThis;
     const cleanupKey = "__test_web_shutdown_hook__";
     const second = async () => undefined;
 
@@ -325,7 +320,9 @@ describe("web graceful shutdown controller", () => {
         /\{"port":\d+,"manualSigHandle":"[^"]*"\}/,
         "listening announcement",
       );
-      const ready = JSON.parse(readyMatch[0]) as { port: number; manualSigHandle: string };
+      const ready = z
+        .object({ port: z.number(), manualSigHandle: z.string() })
+        .parse(JSON.parse(readyMatch[0]));
       expect(ready.manualSigHandle).toBe("1");
 
       const firstChunk = defer();
@@ -336,9 +333,12 @@ describe("web graceful shutdown controller", () => {
       child.kill("SIGTERM");
       await waitForStdout(/\[Shutdown\] SIGTERM received/, "SIGTERM shutdown log");
       child.stdin.end();
-      const [response, exitResult] = await Promise.all([inFlight, once(child, "exit")]);
+      const [response, exitArgs]: [Awaited<typeof inFlight>, unknown[]] = await Promise.all([
+        inFlight,
+        once(child, "exit"),
+      ]);
       expect(response).toEqual({ statusCode: 200, body: "drained-ok", complete: true });
-      expect(exitResult[0]).toBe(0);
+      expect(exitArgs[0]).toBe(0);
       expect(getStdout()).toContain("exiting 0");
       expect(getStdout() + getStderr()).not.toContain("redact-me");
     } finally {
@@ -359,7 +359,8 @@ describe("web graceful shutdown controller", () => {
       stdio: ["ignore", "pipe", "pipe"],
     });
     const { getStdout, getStderr } = collectChildOutput(child);
-    const [code] = await once(child, "exit");
+    const closed: unknown[] = await once(child, "exit");
+    const [code] = closed;
     expect(code).toBe(0);
     expect(getStderr()).toContain("Post-HTTP cleanup hooks timed out after 500ms");
     expect(getStdout()).toContain("cleanupTimedOut=true");
@@ -427,24 +428,33 @@ describe("web graceful shutdown controller", () => {
 
   it("hooks NextNodeServer.prototype.onServerClose on listening and drains after() before cleanup", async () => {
     const req = createRequire(import.meta.url);
-    const nextServerMod: unknown = req("next/dist/server/next-server");
-    const asyncCallbackMod: unknown = req("next/dist/server/lib/async-callback-set");
-    const NextNodeServerCtor =
-      typeof nextServerMod === "object" && nextServerMod !== null && "default" in nextServerMod
-        ? Reflect.get(nextServerMod, "default")
-        : undefined;
-    const AsyncCallbackSetCtor =
-      typeof asyncCallbackMod === "object" &&
-      asyncCallbackMod !== null &&
-      "AsyncCallbackSet" in asyncCallbackMod
-        ? Reflect.get(asyncCallbackMod, "AsyncCallbackSet")
-        : undefined;
-    assert.ok(typeof NextNodeServerCtor === "function" && NextNodeServerCtor.prototype);
-    assert.ok(typeof AsyncCallbackSetCtor === "function");
-    const proto: object = NextNodeServerCtor.prototype;
-    const origOnServerClose = Reflect.get(proto, "onServerClose");
+    const { default: NextNodeServer } = z
+      .object({
+        default: z.custom<{ prototype: unknown }>(
+          (ctor) => typeof ctor === "function" && "prototype" in ctor,
+        ),
+      })
+      .parse(req("next/dist/server/next-server"));
+    const { AsyncCallbackSet } = z
+      .object({
+        AsyncCallbackSet: z.custom<
+          typeof import("next/dist/server/lib/async-callback-set").AsyncCallbackSet
+        >((ctor) => typeof ctor === "function" && "prototype" in ctor),
+      })
+      .parse(req("next/dist/server/lib/async-callback-set"));
+    const proto = z
+      .custom<{ getInternalWaitUntil(): (promise: Promise<void>) => void }>(
+        (prototype) =>
+          typeof prototype === "object" &&
+          prototype !== null &&
+          "getInternalWaitUntil" in prototype &&
+          typeof prototype.getInternalWaitUntil === "function",
+      )
+      .parse(NextNodeServer.prototype);
+    const origOnServerClose = Object.getOwnPropertyDescriptor(proto, "onServerClose");
+    assert.ok(origOnServerClose);
     const hookSym = Symbol.for("williamcallahan.nextOnServerCloseHooked");
-    const origFlag = Reflect.get(proto, hookSym);
+    const origFlag = Object.getOwnPropertyDescriptor(proto, hookSym);
     const events: string[] = [];
     const createServer: typeof http.createServer = http.createServer.bind(http);
     const httpMod = { createServer };
@@ -468,14 +478,10 @@ describe("web graceful shutdown controller", () => {
     const server = httpMod.createServer((_q, r) => r.end("ok"));
     try {
       await listenHttpServer(server);
-      const ns: object = Object.assign(Object.create(proto), {
-        cleanupListeners: Reflect.construct(AsyncCallbackSetCtor, []),
-        minimalMode: false,
-      });
-      const getInternalWaitUntil = Reflect.get(ns, "getInternalWaitUntil");
-      assert.ok(typeof getInternalWaitUntil === "function");
+      const nextServer = { cleanupListeners: new AsyncCallbackSet(), minimalMode: false };
+      Object.setPrototypeOf(nextServer, proto);
       const afterGate = defer();
-      const waitUntil = getInternalWaitUntil.call(ns);
+      const waitUntil = proto.getInternalWaitUntil.call(nextServer);
       assert.ok(typeof waitUntil === "function");
       const waitAfter = async () => {
         await afterGate.promise;
@@ -490,9 +496,9 @@ describe("web graceful shutdown controller", () => {
       await sd;
       expect(events).toEqual(["after:done", "db:closed", "exit:0"]);
     } finally {
-      Reflect.set(proto, "onServerClose", origOnServerClose);
+      Object.defineProperty(proto, "onServerClose", origOnServerClose);
       if (origFlag === undefined) Reflect.deleteProperty(proto, hookSym);
-      else Reflect.set(proto, hookSym, origFlag);
+      else Object.defineProperty(proto, hookSym, origFlag);
       closeServer(server);
     }
   });

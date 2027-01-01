@@ -247,7 +247,7 @@ async function main() {
 }
 
 // Run the verification
-main().catch((error) => {
+main().catch((error: unknown) => {
   console.error("\n🚨 Fatal error:", error);
   process.exit(1);
 });

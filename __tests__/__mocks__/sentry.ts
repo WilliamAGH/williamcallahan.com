@@ -10,25 +10,28 @@ interface ScopeContext {
   setContext: Mock<Sentry.Scope["setContext"]>;
 }
 
+type CaptureException = (...args: Parameters<typeof Sentry.captureException>) => string | undefined;
+type CaptureMessage = (...args: Parameters<typeof Sentry.captureMessage>) => string | undefined;
+
 interface MockSentryClient {
-  captureException: Mock<typeof Sentry.captureException>;
-  captureMessage: Mock<typeof Sentry.captureMessage>;
+  captureException: Mock<CaptureException>;
+  captureMessage: Mock<CaptureMessage>;
 }
 
 interface MockSentryHub {
   getClient: Mock<() => MockSentryClient>;
 }
 
-export const captureException = vi.fn<typeof Sentry.captureException>();
-export const captureMessage = vi.fn<typeof Sentry.captureMessage>();
+export const captureException = vi.fn<CaptureException>();
+export const captureMessage = vi.fn<CaptureMessage>();
 // `configureScope` and `getCurrentHub` were removed from the Sentry v8+ API; these stubs keep their legacy shapes.
 export const configureScope = vi.fn<(callback: (scope: ScopeContext) => void) => void>();
 export const init = vi.fn<typeof Sentry.init>();
 
 export const getCurrentHub = vi.fn<() => MockSentryHub>(() => ({
   getClient: vi.fn<() => MockSentryClient>(() => ({
-    captureException: vi.fn<typeof Sentry.captureException>(),
-    captureMessage: vi.fn<typeof Sentry.captureMessage>(),
+    captureException: vi.fn<CaptureException>(),
+    captureMessage: vi.fn<CaptureMessage>(),
   })),
 }));
 

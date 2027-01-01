@@ -7,8 +7,10 @@
  */
 
 import type MiniSearch from "minisearch";
+import type { SearchOptions } from "minisearch";
 import type {
   AggregatedTag as AggregatedTagShape,
+  SearchHit,
   SearchResult as SearchResultShape,
   SearchScope,
 } from "./schemas/search";
@@ -30,7 +32,7 @@ export type ScoredResult<T> = { item: T; score: number };
  */
 export interface QueryEmbeddingContext {
   /** Query vector embedded once per request; undefined means keyword-only for every domain. */
-  precomputed?: number[];
+  precomputed?: number[] | undefined;
 }
 
 /** One validated site-wide search. */
@@ -58,7 +60,7 @@ export interface IndexFieldConfig<T, VirtualFields extends string = never> {
   /** Field to use as the document ID */
   idField: keyof T & string;
   /** Boost factors for specific fields (higher = more weight) */
-  boost?: Partial<Record<(keyof T & string) | VirtualFields, number>>;
+  boost: NonNullable<SearchOptions["boost"]>;
   /** Fuzzy matching tolerance (0-1, default 0.2) */
   fuzzy?: number;
   /** Custom field extraction function for complex fields (required when VirtualFields is set) */
@@ -123,8 +125,14 @@ export type AnyAnalysisResponse =
 
 /** Configuration for each AI analysis search domain */
 export interface AnalysisDomainConfig {
-  searcher: (query: string, context?: QueryEmbeddingContext) => Promise<SearchResultShape[]>;
+  searcher: (query: string, context?: QueryEmbeddingContext) => Promise<SearchHit[]>;
   prefix: string;
   extractSearchableText: (analysis: AnyAnalysisResponse) => string[];
   extractSnippet: (analysis: AnyAnalysisResponse, query: string) => string;
 }
+
+/** `early` rows are a preview; `full` rows are the list the reader ends up with. */
+export type SearchPass = "early" | "full";
+
+/** One scope's ranked rows; empty when its searcher failed or timed out. */
+export type SourceRows = readonly [scope: SearchScope, rows: SearchHit[]];

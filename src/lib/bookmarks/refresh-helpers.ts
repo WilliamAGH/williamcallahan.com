@@ -35,10 +35,9 @@ const loadBookmarkQueryModule = async (): Promise<typeof import("@/lib/db/querie
 const isTransientPageFetchFailure = (error: unknown): boolean => {
   if (typeof error !== "object" || error === null) return false;
 
-  const name = Reflect.get(error, "name");
-  if (name === "TimeoutError") return true;
+  if ("name" in error && error.name === "TimeoutError") return true;
 
-  const message = Reflect.get(error, "message");
+  const message = "message" in error ? error.message : undefined;
   return (
     typeof message === "string" &&
     /(?:timeout|timed out|fetch failed|network|econnreset|econnrefused|etimedout|enotfound)/i.test(
@@ -151,7 +150,8 @@ export async function fetchAllPagesFromApi(ctx: BookmarksApiContext): Promise<Ra
               signal.aborted ||
               (typeof error === "object" &&
                 error !== null &&
-                Reflect.get(error, "name") === "TimeoutError");
+                "name" in error &&
+                error.name === "TimeoutError");
             throw error;
           }
         },

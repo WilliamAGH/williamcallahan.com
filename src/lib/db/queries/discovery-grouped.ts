@@ -239,7 +239,11 @@ async function applySectionBlend(sections: TopicSection[]): Promise<TopicSection
 }
 
 export async function getDiscoveryGroupedBookmarks(
-  options: { sectionPage?: number; sectionsPerPage?: number; recencyDays?: number } = {},
+  options: {
+    sectionPage?: number;
+    sectionsPerPage?: number;
+    recencyDays?: number | undefined;
+  } = {},
 ): Promise<DiscoverFeedContent> {
   const sectionPage = Number.isInteger(options.sectionPage)
     ? Math.max(1, options.sectionPage ?? 1)

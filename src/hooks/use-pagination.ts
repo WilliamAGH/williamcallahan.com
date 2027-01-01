@@ -68,32 +68,31 @@ export function usePagination<T>({
     setSize,
     isLoading: swrIsLoading,
     mutate,
-  } = useSWRInfinite<PaginatedResponse<T> | null, Error>(getKey, fetcher, {
+  } = useSWRInfinite<PaginatedResponse<T> | null, Error, typeof getKey>(getKey, fetcher, {
     initialSize: initialPage,
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     revalidateIfStale: false,
     dedupingInterval: 5000,
-    fallbackData:
-      initialData.length > 0
-        ? Array.from({ length: initialPage }).map((_, i) =>
-            i === initialPage - 1
-              ? {
-                  data: initialData,
-                  meta: {
-                    pagination: {
-                      total: initialTotalCount ?? initialData.length,
-                      totalPages: initialTotalPages ?? 1,
-                      page: initialPage,
-                      hasNext: initialPage < (initialTotalPages ?? 1),
-                      hasPrev: initialPage > 1,
-                      limit: limit,
-                    },
-                  },
-                }
-              : null,
-          )
-        : undefined,
+    ...(initialData.length > 0 && {
+      fallbackData: Array.from({ length: initialPage }).map((_, i) =>
+        i === initialPage - 1
+          ? {
+              data: initialData,
+              meta: {
+                pagination: {
+                  total: initialTotalCount ?? initialData.length,
+                  totalPages: initialTotalPages ?? 1,
+                  page: initialPage,
+                  hasNext: initialPage < (initialTotalPages ?? 1),
+                  hasPrev: initialPage > 1,
+                  limit: limit,
+                },
+              },
+            }
+          : null,
+      ),
+    }),
   });
 
   const items: T[] = data ? data.flatMap((page) => page?.data ?? []) : [];

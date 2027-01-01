@@ -78,6 +78,7 @@ patchedDependencies:
 # entries whose declarations import them.
 packageExtensions:
   "@eslint/config-helpers": { peerDependencies: { eslint: "*" } }
+  "@eslint/js@9.36.0": { peerDependencies: { eslint: "*" } }
   "@react-pdf/renderer": { peerDependencies: { "@types/react": "*" } }
   "@testing-library/jest-dom": { peerDependencies: { vitest: "*" } }
   lucide-react: { peerDependencies: { "@types/react": "*" } }

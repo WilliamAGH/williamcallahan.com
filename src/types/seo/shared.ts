@@ -69,9 +69,9 @@ export interface OpenGraphImage {
   url: string;
   secureUrl?: string;
   alt?: string;
-  type?: string;
-  width?: string | number;
-  height?: string | number;
+  type?: string | undefined;
+  width?: string | number | undefined;
+  height?: string | number | undefined;
 }
 
 /**

@@ -2,6 +2,8 @@
 
 import { generateUniqueSlug } from "../../../src/lib/utils/domain-utils";
 
+type Bookmark = Parameters<typeof generateUniqueSlug>[1][number];
+
 describe("Domain Utilities", () => {
   describe("generateUniqueSlug with title (content-sharing domains)", () => {
     it("should use title-based slug for YouTube URLs", () => {
@@ -29,7 +31,7 @@ describe("Domain Utilities", () => {
       const bookmarks = [
         { id: "1", url: "https://youtube.com/watch?v=abc", title: "First Video Tutorial" },
         { id: "2", url: "https://youtube.com/watch?v=xyz", title: "Second Video Guide" },
-      ];
+      ] satisfies [Bookmark, Bookmark];
 
       const slug1 = generateUniqueSlug(bookmarks[0].url, bookmarks, "1", bookmarks[0].title);
       const slug2 = generateUniqueSlug(bookmarks[1].url, bookmarks, "2", bookmarks[1].title);
@@ -43,7 +45,7 @@ describe("Domain Utilities", () => {
       const bookmarks = [
         { id: "1", url: "https://reddit.com/r/foo/123", title: "TypeScript Tips" },
         { id: "2", url: "https://reddit.com/r/foo/456", title: "JavaScript Closures" },
-      ];
+      ] satisfies [Bookmark, Bookmark];
 
       const slug1 = generateUniqueSlug(bookmarks[0].url, bookmarks, "1", bookmarks[0].title);
       const slug2 = generateUniqueSlug(bookmarks[1].url, bookmarks, "2", bookmarks[1].title);
@@ -85,7 +87,7 @@ describe("Domain Utilities", () => {
       const bookmarks = [
         { id: "1", url: "https://youtube.com/watch?v=abc", title: "Great Tutorial" },
         { id: "2", url: "https://youtube.com/watch?v=xyz", title: "Great Tutorial" }, // Same title!
-      ];
+      ] satisfies [Bookmark, Bookmark];
 
       const slug1 = generateUniqueSlug(bookmarks[0].url, bookmarks, "1", bookmarks[0].title);
       const slug2 = generateUniqueSlug(bookmarks[1].url, bookmarks, "2", bookmarks[1].title);
@@ -134,7 +136,7 @@ describe("Domain Utilities", () => {
           url: "https://docs.google.com/document/d/xyz/edit",
           title: "Product Roadmap 2025",
         },
-      ];
+      ] satisfies [Bookmark, Bookmark];
 
       const slug1 = generateUniqueSlug(bookmarks[0].url, bookmarks, "1", bookmarks[0].title);
       const slug2 = generateUniqueSlug(bookmarks[1].url, bookmarks, "2", bookmarks[1].title);
@@ -184,7 +186,7 @@ describe("Domain Utilities", () => {
         const bookmarks = [
           { id: "1", url: "https://old.reddit.com/r/foo/123", title: "First Post" },
           { id: "2", url: "https://old.reddit.com/r/bar/456", title: "Second Post" },
-        ];
+        ] satisfies [Bookmark, Bookmark];
 
         const slug1 = generateUniqueSlug(bookmarks[0].url, bookmarks, "1", bookmarks[0].title);
         const slug2 = generateUniqueSlug(bookmarks[1].url, bookmarks, "2", bookmarks[1].title);
@@ -198,7 +200,7 @@ describe("Domain Utilities", () => {
         const bookmarks = [
           { id: "1", url: "https://reddit.com/r/foo/123", title: "Same Title" },
           { id: "2", url: "https://old.reddit.com/r/bar/456", title: "Same Title" },
-        ];
+        ] satisfies [Bookmark, Bookmark];
 
         const slug1 = generateUniqueSlug(bookmarks[0].url, bookmarks, "1", bookmarks[0].title);
         const slug2 = generateUniqueSlug(bookmarks[1].url, bookmarks, "2", bookmarks[1].title);
@@ -289,7 +291,7 @@ describe("Domain Utilities", () => {
           { id: "1", url: "https://youtube.com/watch?v=abc", title: "🎉" },
           { id: "2", url: "https://youtube.com/watch?v=def", title: "🔥" },
           { id: "3", url: "https://youtube.com/watch?v=ghi", title: "!!!" },
-        ];
+        ] satisfies [Bookmark, Bookmark, Bookmark];
 
         const slug1 = generateUniqueSlug(bookmarks[0].url, bookmarks, "1", bookmarks[0].title);
         const slug2 = generateUniqueSlug(bookmarks[1].url, bookmarks, "2", bookmarks[1].title);

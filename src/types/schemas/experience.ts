@@ -71,7 +71,7 @@ export const experienceSchema = experienceBaseSchema.refine(
     }
     return true;
   },
-  { message: "End date must be after or equal to start date", path: ["endDate"] },
+  { error: "End date must be after or equal to start date", path: ["endDate"] },
 );
 
 /**

@@ -18,6 +18,7 @@ import { getExtensionFromContentType, IMAGE_EXTENSIONS } from "@/lib/utils/conte
 import logger from "@/lib/utils/logger";
 
 import type { LogoSource } from "@/types/logo";
+import type { LogoFetchResult } from "@/types/cache";
 import type { ImageServiceOptions } from "@/types/image";
 import type { RetryEntry } from "@/types/image-service";
 
@@ -30,7 +31,8 @@ export class S3Operations {
   private readonly isReadOnly: boolean;
   private uploadRetryQueue = new Map<string, RetryEntry>();
   private retryTimerId: NodeJS.Timeout | null = null;
-  private getLogo: ((domain: string) => Promise<{ cdnUrl?: string; error?: string }>) | null = null;
+  private getLogo: ((domain: string) => Promise<Pick<LogoFetchResult, "cdnUrl" | "error">>) | null =
+    null;
 
   constructor(isReadOnly: boolean) {
     this.isReadOnly = isReadOnly;
@@ -41,7 +43,7 @@ export class S3Operations {
    * Set the logo fetch function for retry operations
    * This breaks the circular dependency with LogoFetcher
    */
-  setLogoFetcher(fn: (domain: string) => Promise<{ cdnUrl?: string; error?: string }>): void {
+  setLogoFetcher(fn: (domain: string) => Promise<Pick<LogoFetchResult, "cdnUrl" | "error">>): void {
     this.getLogo = fn;
   }
 
@@ -170,8 +172,7 @@ export class S3Operations {
             maxRetries: CONFIG.MAX_UPLOAD_RETRIES - retry.attempts,
             baseDelay: CONFIG.RETRY_BASE_DELAY,
             isRetryable: (error) => isRetryableError(error),
-            onRetry: (error, attempt) => {
-              void error; // Explicitly mark as unused per project convention
+            onRetry: (_error, attempt) => {
               logger.info(
                 `[S3Operations] Retry ${attempt + retry.attempts}/${CONFIG.MAX_UPLOAD_RETRIES} for ${key}`,
               );

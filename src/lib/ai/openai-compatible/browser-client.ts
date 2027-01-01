@@ -61,7 +61,7 @@ async function assertSseContentType(response: Response): Promise<void> {
 
 async function readSseStream(args: {
   response: Response;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   onStreamEvent?: AiChatClientOptions["onStreamEvent"];
 }): Promise<string> {
   const { response, signal, onStreamEvent } = args;
@@ -176,7 +176,7 @@ async function getAiToken(options: AiChatClientOptions = {}): Promise<string> {
     method: "GET",
     credentials: "include",
     headers: { Accept: "application/json" },
-    signal: options.signal,
+    ...(options.signal !== undefined && { signal: options.signal }),
   });
 
   if (!response.ok) {
@@ -209,7 +209,7 @@ export async function aiChat(
     credentials: "include",
     headers,
     body: JSON.stringify(request),
-    signal: options.signal,
+    ...(options.signal !== undefined && { signal: options.signal }),
   });
 
   if (response.status === HTTP_UNAUTHORIZED && !options.forceNewToken) {
@@ -223,7 +223,7 @@ export async function aiChat(
         Accept: "text/event-stream",
       },
       body: JSON.stringify(request),
-      signal: options.signal,
+      ...(options.signal !== undefined && { signal: options.signal }),
     });
 
     if (!retry.ok) {

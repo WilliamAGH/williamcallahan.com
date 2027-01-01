@@ -57,10 +57,9 @@ describe("SEO Metadata", () => {
     const metadata = createArticleMetadata({ ...article, tags: undefined });
     expect(metadata.title).toBeDefined();
     expect(metadata.description).toBe(article.description);
+    const stringMatcher: unknown = expect.any(String);
     expect(metadata.openGraph?.images).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ url: expect.any(String), alt: expect.any(String) }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ url: stringMatcher, alt: stringMatcher })]),
     );
   });
 
@@ -73,12 +72,13 @@ describe("SEO Metadata", () => {
     expect(metadata.openGraph).not.toHaveProperty("article");
     expect(metadata.openGraph).not.toHaveProperty("publishedTime");
     expect(metadata.openGraph).not.toHaveProperty("modifiedTime");
+    const stringMatcher: unknown = expect.any(String);
     expect(metadata.other).toEqual({
-      [SEO_DATE_FIELDS.meta.published]: expect.any(String),
-      [SEO_DATE_FIELDS.meta.modified]: expect.any(String),
-      [SEO_DATE_FIELDS.dublinCore.created]: expect.any(String),
-      [SEO_DATE_FIELDS.dublinCore.modified]: expect.any(String),
-      [SEO_DATE_FIELDS.dublinCore.issued]: expect.any(String),
+      [SEO_DATE_FIELDS.meta.published]: stringMatcher,
+      [SEO_DATE_FIELDS.meta.modified]: stringMatcher,
+      [SEO_DATE_FIELDS.dublinCore.created]: stringMatcher,
+      [SEO_DATE_FIELDS.dublinCore.modified]: stringMatcher,
+      [SEO_DATE_FIELDS.dublinCore.issued]: stringMatcher,
     });
     expect(metadata.twitter).toMatchObject({ card: "summary_large_image" });
     expect(metadata.alternates?.canonical).toBe("https://williamcallahan.com/blog");

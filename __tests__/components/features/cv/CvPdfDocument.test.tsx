@@ -27,8 +27,8 @@ const loadCvPdfDocument = async () => {
     existsSync: vi.fn<(typeof import("node:fs"))["existsSync"]>().mockReturnValue(true),
   }));
 
-  vi.doMock("@react-pdf/renderer", () => {
-    const React = require("react");
+  vi.doMock("@react-pdf/renderer", async () => {
+    const React = await vi.importActual<typeof import("react")>("react");
     const createPrimitive = (tag: string) => {
       const Primitive = ({
         children,

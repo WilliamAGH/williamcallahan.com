@@ -169,8 +169,9 @@ describe("AI Chat Upstream Pipeline Streaming", () => {
       });
       mockStreamOpenAiCompatibleChatCompletions.mockImplementationOnce(
         ({ request, onStart, onDelta }) => {
+          const contentMatcher: unknown = expect.stringContaining("Do not infer genre");
           expect(request.messages.filter((message) => message.role === "system")).toEqual([
-            { role: "system", content: expect.stringContaining("Do not infer genre") },
+            { role: "system", content: contentMatcher },
           ]);
           onStart?.({ id: "chatcmpl_book", model: streamModel });
           onDelta?.(content);
@@ -380,9 +381,8 @@ describe("AI Chat Upstream Pipeline Streaming", () => {
     });
     mockCallOpenAiCompatibleChatCompletions.mockImplementationOnce(({ request }) => {
       const systemMessages = request.messages.filter((message) => message.role === "system");
-      expect(systemMessages).toEqual([
-        { role: "system", content: expect.stringContaining("technical analyst") },
-      ]);
+      const content: unknown = expect.stringContaining("technical analyst");
+      expect(systemMessages).toEqual([{ role: "system", content }]);
       expect(systemMessages[0]?.content).not.toContain("Injected project override");
       return Promise.resolve({
         choices: [{ message: { role: "assistant", content: validProject } }],

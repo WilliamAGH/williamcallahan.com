@@ -39,8 +39,7 @@ function resolveLatestUserMessage(
   return parsedBody.messages
     ?.filter((message) => message.role === "user")
     .map((message) => message.content.trim())
-    .filter((content) => content.length > 0)
-    .slice(-1)[0];
+    .findLast((content) => content.length > 0);
 }
 
 function buildLogContext(args: {

@@ -22,6 +22,7 @@
  */
 
 import postgres from "postgres";
+import { z } from "zod/v4";
 import { gatewayClientHostHeaders } from "../src/lib/ai/openai-compatible/gateway-client-host.mjs";
 import {
   buildAiAnalysisText,
@@ -31,7 +32,22 @@ import {
   buildBookText,
   buildBlogPostText,
   buildProjectText,
+  readOgTitle,
 } from "./domain-embedding-text-builders.mjs";
+
+/** @import { Sql } from "postgres" */
+/** @import { ArtifactJson } from "./migrate-s3-data-to-pg.node.mjs" */
+/** @typedef {Sql & ((query: TemplateStringsArray, ...params: ArtifactJson[]) => PromiseLike<unknown>)} EmbeddingSql */
+/** @import { AiAnalysisRow, OgRow, ThoughtRow, InvestmentRow, BookRow, BlogPostRow, ProjectRow } from "./domain-embedding-text-builders.mjs" */
+/**
+ * @template Row
+ * @typedef {{
+ *   sql: EmbeddingSql, label: string, domain: string, buildText: (row: Row) => string | null,
+ *   entityId: (row: Row) => string, titleFn: (row: Row) => NonNullable<ArtifactJson>,
+ *   count: (force: boolean) => Promise<[{c: number}]>,
+ *   fetch: (force: boolean, limit: number, offset: number) => Promise<Row[]>
+ * }} BackfillConfig
+ */
 
 const EMBEDDING_DIMENSIONS = 2560;
 const DEFAULT_BATCH_SIZE = 16;
@@ -39,31 +55,42 @@ const MAX_BATCH_SIZE = 128;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const P = "[domain-embeddings]";
 const PRODUCTION = "production";
+const embeddingResponseSchema = z.object({ data: z.array(z.unknown()) });
+const responseRowSchema = z.object({
+  index: z.unknown().optional(),
+  embedding: z.unknown().optional(),
+});
 
+/** @param {string} n */
 function readEnv(n) {
   const v = process.env[n]?.trim();
   if (!v) throw new Error(`${n} is required.`);
   return v;
 }
+/** @param {string} f */
 function hasFlag(f) {
   return process.argv.slice(2).includes(f);
 }
+/** @param {string} f */
 function flagVal(f) {
   const a = process.argv.slice(2);
   const i = a.indexOf(f);
   return i < 0 ? undefined : a[i + 1];
 }
+/** @param {string | undefined} v @param {string} label */
 function parsePositiveInt(v, label) {
   if (!v) return undefined;
   const n = Number.parseInt(v, 10);
   if (!Number.isInteger(n) || n <= 0) throw new Error(`${label} must be a positive integer.`);
   return n;
 }
+/** @param {string} op */
 function assertProdWrite(op) {
   const raw = (process.env.DEPLOYMENT_ENV || process.env.NODE_ENV || "").trim().toLowerCase();
   if ((raw === "prod" ? PRODUCTION : raw) !== PRODUCTION)
     throw new Error(`[write-guard] Blocked "${op}": env="${raw}".`);
 }
+/** @param {string} baseUrl */
 function buildApiBaseUrl(baseUrl) {
   const url = new URL(baseUrl);
   url.hash = "";
@@ -77,6 +104,7 @@ const EMBEDDING_RETRY_MAX_ATTEMPTS = 2;
 const EMBEDDING_RETRY_BASE_DELAY_MS = 1_000;
 const EMBEDDING_RETRY_MAX_DELAY_MS = 15_000;
 
+/** @param {string | null} header */
 function parseRetryAfterMs(header) {
   if (!header) return undefined;
   const trimmed = header.trim();
@@ -88,29 +116,36 @@ function parseRetryAfterMs(header) {
   return Number.isNaN(retryAt) ? undefined : Math.max(retryAt - Date.now(), 0);
 }
 
-function orderAndValidateEmbeddings(data, expectedCount) {
+/** @param {readonly unknown[]} rows @param {number} expectedCount */
+function orderAndValidateEmbeddings(rows, expectedCount) {
+  /** @type {(readonly unknown[] | undefined)[]} */
   const ordered = Array.from({ length: expectedCount });
-  for (const item of data) {
+  for (const row of rows) {
+    const fields = responseRowSchema.safeParse(row).data;
+    const index = fields?.index;
     if (
-      !item ||
-      !Number.isInteger(item.index) ||
-      item.index < 0 ||
-      item.index >= expectedCount ||
-      ordered[item.index] !== undefined
+      typeof index !== "number" ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= expectedCount ||
+      ordered[index] !== undefined
     ) {
-      throw new Error(`Invalid embedding response index: ${item?.index}`);
+      throw new Error(`Invalid embedding response index: ${index}`);
     }
-    if (!Array.isArray(item.embedding) || item.embedding.length !== EMBEDDING_DIMENSIONS) {
+    const embedding = fields?.embedding;
+    if (!Array.isArray(embedding) || embedding.length !== EMBEDDING_DIMENSIONS) {
       throw new Error(
-        `Dimensions must be ${EMBEDDING_DIMENSIONS} at index ${item.index}, got ${Array.isArray(item.embedding) ? item.embedding.length : "non-array"}`,
+        `Dimensions must be ${EMBEDDING_DIMENSIONS} at index ${index}, got ${Array.isArray(embedding) ? embedding.length : "non-array"}`,
       );
     }
-    for (let i = 0; i < item.embedding.length; i += 1) {
-      if (!Number.isFinite(item.embedding[i])) {
-        throw new TypeError(`Non-finite embedding value at item ${item.index}, dim ${i}`);
+    /** @type {readonly unknown[]} */
+    const vector = embedding;
+    for (let i = 0; i < vector.length; i += 1) {
+      if (!Number.isFinite(vector[i])) {
+        throw new TypeError(`Non-finite embedding value at item ${index}, dim ${i}`);
       }
     }
-    ordered[item.index] = item.embedding;
+    ordered[index] = vector;
   }
   for (let i = 0; i < expectedCount; i += 1) {
     if (!ordered[i]) {
@@ -120,6 +155,7 @@ function orderAndValidateEmbeddings(data, expectedCount) {
   return ordered;
 }
 
+/** @param {string} apiBaseUrl @param {string} apiKey @param {string} model @param {string[]} input @param {number} timeoutMs @param {string} domain */
 async function embedTexts(apiBaseUrl, apiKey, model, input, timeoutMs, domain) {
   for (let attempt = 0; ; attempt += 1) {
     let res;
@@ -173,23 +209,26 @@ async function embedTexts(apiBaseUrl, apiKey, model, input, timeoutMs, domain) {
       throw new Error(`HTTP ${res.status}: ${body}`);
     }
 
-    const json = await res.json();
-    if (!json?.data || !Array.isArray(json.data))
-      throw new Error("Invalid response: no data array");
-    return orderAndValidateEmbeddings(json.data, input.length);
+    const response = embeddingResponseSchema.safeParse(await res.json());
+    if (!response.success) throw new Error("Invalid response: no data array");
+    return orderAndValidateEmbeddings(response.data.data, input.length);
   }
 }
 
+/** @param {readonly unknown[] | undefined} embedding */
 function serializeHalfvec(embedding) {
   if (!Array.isArray(embedding) || embedding.length !== EMBEDDING_DIMENSIONS)
     throw new Error(
       `Dimensions must be ${EMBEDDING_DIMENSIONS}, got ${Array.isArray(embedding) ? embedding.length : "non-array"}`,
     );
-  for (let i = 0; i < embedding.length; i++)
-    if (!Number.isFinite(Number(embedding[i]))) throw new TypeError(`Non-finite at index ${i}`);
-  return `[${embedding.join(",")}]`;
+  /** @type {readonly unknown[]} */
+  const vector = embedding;
+  for (let i = 0; i < vector.length; i++)
+    if (!Number.isFinite(Number(vector[i]))) throw new TypeError(`Non-finite at index ${i}`);
+  return `[${vector.join(",")}]`;
 }
 
+/** @param {EmbeddingSql} sql @param {string} domain @param {string} entityId @param {NonNullable<ArtifactJson>} title @param {string} embeddingText @param {readonly unknown[] | undefined} embedding */
 async function upsertEmbedding(sql, domain, entityId, title, embeddingText, embedding) {
   const vec = serializeHalfvec(embedding);
   await sql`
@@ -202,6 +241,13 @@ async function upsertEmbedding(sql, domain, entityId, title, embeddingText, embe
 
 // ─── Generic Backfill Loop ──────────────────────────────
 
+/**
+ * @template Row
+ * @param {string} apiBaseUrl @param {string} apiKey @param {string} model
+ * @param {number} batchSize @param {number | undefined} maxRows
+ * @param {boolean} dry @param {boolean} force @param {number} timeoutMs
+ * @param {BackfillConfig<Row>} cfg
+ */
 async function backfillLoop(
   apiBaseUrl,
   apiKey,
@@ -228,34 +274,34 @@ async function backfillLoop(
     const offset = force || dry ? processed : skipped;
     const rows = await cfg.fetch(force, limit, offset);
     if (rows.length === 0) break;
-    const texts = [],
-      validRows = [];
+    /** @type {{row: Row, text: string}[]} */
+    const validRows = [];
     for (const row of rows) {
       const text = cfg.buildText(row);
       if (!text) {
         skipped++;
         continue;
       }
-      texts.push(text);
-      validRows.push(row);
+      validRows.push({ row, text });
     }
-    if (texts.length === 0) {
+    if (validRows.length === 0) {
       processed += rows.length;
       continue;
     }
+    const texts = validRows.map(({ text }) => text);
     const embeddings = await embedTexts(apiBaseUrl, apiKey, model, texts, timeoutMs, cfg.domain);
     processed += rows.length;
     if (dry) {
       console.log(`${P} ${cfg.label}: dry-run processed=${processed}/${total}`);
       continue;
     }
-    for (let i = 0; i < validRows.length; i++) {
+    for (const [i, { row, text }] of validRows.entries()) {
       await upsertEmbedding(
         cfg.sql,
         cfg.domain,
-        cfg.entityId(validRows[i]),
-        cfg.titleFn(validRows[i]),
-        texts[i],
+        cfg.entityId(row),
+        cfg.titleFn(row),
+        text,
         embeddings[i],
       );
       updated++;
@@ -269,6 +315,7 @@ async function backfillLoop(
 
 // ─── Domain Configs ──────────────────────────────────────
 
+/** @param {EmbeddingSql} sql @returns {BackfillConfig<AiAnalysisRow>} */
 function aiAnalysisConfig(sql) {
   return {
     sql,
@@ -288,6 +335,7 @@ function aiAnalysisConfig(sql) {
   };
 }
 
+/** @param {EmbeddingSql} sql @returns {BackfillConfig<OgRow>} */
 function opengraphConfig(sql) {
   return {
     sql,
@@ -295,7 +343,7 @@ function opengraphConfig(sql) {
     domain: "opengraph",
     buildText: buildOgText,
     entityId: (r) => r.url_hash,
-    titleFn: (r) => r.payload?.title ?? r.payload?.ogTitle ?? r.url ?? "unknown",
+    titleFn: (r) => readOgTitle(r.payload) ?? r.url ?? "unknown",
     count: (force) =>
       force
         ? sql`SELECT count(*)::int as c FROM opengraph_metadata`
@@ -307,13 +355,14 @@ function opengraphConfig(sql) {
   };
 }
 
+/** @param {EmbeddingSql} sql @returns {BackfillConfig<ThoughtRow>} */
 function thoughtsConfig(sql) {
   return {
     sql,
     label: "thoughts",
     domain: "thought",
     buildText: buildThoughtText,
-    entityId: (r) => String(r.id),
+    entityId: (r) => r.id,
     titleFn: (r) => r.title,
     count: (force) =>
       force
@@ -326,6 +375,7 @@ function thoughtsConfig(sql) {
   };
 }
 
+/** @param {EmbeddingSql} sql @returns {BackfillConfig<InvestmentRow>} */
 function investmentsConfig(sql) {
   return {
     sql,
@@ -345,6 +395,7 @@ function investmentsConfig(sql) {
   };
 }
 
+/** @param {EmbeddingSql} sql @returns {BackfillConfig<BookRow>} */
 function booksConfig(sql) {
   return {
     sql,
@@ -364,6 +415,7 @@ function booksConfig(sql) {
   };
 }
 
+/** @param {EmbeddingSql} sql @returns {BackfillConfig<BlogPostRow>} */
 function blogPostsConfig(sql) {
   return {
     sql,
@@ -383,6 +435,7 @@ function blogPostsConfig(sql) {
   };
 }
 
+/** @param {EmbeddingSql} sql @returns {BackfillConfig<ProjectRow>} */
 function projectsConfig(sql) {
   return {
     sql,
@@ -418,11 +471,16 @@ async function run() {
   const apiBaseUrl = buildApiBaseUrl(readEnv("AI_DEFAULT_OPENAI_BASE_URL"));
   const apiKey = readEnv("AI_DEFAULT_OPENAI_API_KEY");
   const model = readEnv("AI_DEFAULT_EMBEDDING_MODEL");
-  const sql = postgres(readEnv("DATABASE_URL"), { ssl: "require", max: 1, connect_timeout: 10 });
+  // The driver's tag accepts archived JSON title values at bind time.
+  const client = postgres(readEnv("DATABASE_URL"), { ssl: "require", max: 1, connect_timeout: 10 });
+  if (typeof client !== "function") throw new TypeError("Expected a callable PostgreSQL client.");
+  const sql = /** @type {EmbeddingSql} */ (client);
+  /** @type {[string, string, string, number, number | undefined, boolean, boolean, number]} */
   const args = [apiBaseUrl, apiKey, model, batchSize, maxRows, dry, force, timeoutMs];
   console.log(
     `${P} Starting (dry=${dry}, force=${force}, domain=${domain ?? "all"}, batch=${batchSize})`,
   );
+  /** @param {string} d */
   const ok = (d) => !domain || domain === d;
   try {
     if (ok("ai-analysis")) await backfillLoop(...args, aiAnalysisConfig(sql));
@@ -432,6 +490,7 @@ async function run() {
     if (ok("books")) await backfillLoop(...args, booksConfig(sql));
     if (ok("blog-posts")) await backfillLoop(...args, blogPostsConfig(sql));
     if (ok("projects")) await backfillLoop(...args, projectsConfig(sql));
+    /** @type {{domain: string, cnt: number}[]} */
     const rows =
       await sql`SELECT domain, count(*)::int as cnt FROM embeddings GROUP BY domain ORDER BY domain`;
     console.log(`\n${P} Embedding coverage (embeddings):`);

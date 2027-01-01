@@ -11,10 +11,10 @@ import Link from "next/link";
 
 import type { BlogTagsPropsExtended, TagWrapperProps } from "@/types/features/blog";
 
-function TagWrapper({ children, className, href, prefetch }: Readonly<TagWrapperProps>) {
+function TagWrapper({ children, className, href }: Readonly<TagWrapperProps>) {
   if (href) {
     return (
-      <Link href={href} className={className} prefetch={prefetch}>
+      <Link href={href} className={className} prefetch={false}>
         {children}
       </Link>
     );
@@ -35,7 +35,6 @@ export function BlogTags({ tags, interactive = false }: Readonly<BlogTagsPropsEx
             ${interactive ? "hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer" : ""}
             transition-colors
           `}
-          prefetch={interactive ? false : undefined}
         >
           <Tag className="w-3 h-3 mr-1" />
           {tag}

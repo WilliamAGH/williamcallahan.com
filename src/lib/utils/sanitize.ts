@@ -78,7 +78,7 @@ const buildControlCharPattern = (): RegExp => {
 };
 const CONTROL_CHARS_REGEX = buildControlCharPattern();
 
-export function sanitizeControlChars(str: string): string {
+export function sanitizeControlChars(str: string | null | undefined): string {
   if (!str) return "";
   return str.replace(CONTROL_CHARS_REGEX, "");
 }

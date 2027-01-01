@@ -81,7 +81,7 @@ export interface SelectionViewProps {
   onSelectAction: (item: { id: string; label: string; description: string; path: string }) => void;
   onExitAction: () => void;
   /** Set for a list whose first rows were shown before the search had finished */
-  moreResults?: MoreResultsStatus;
+  moreResults?: MoreResultsStatus | undefined;
   /** Ref to the scrollable container that should be kept in sync */
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
 }
@@ -210,7 +210,7 @@ export interface TerminalWindowBehaviorParams {
   maximizeWindow: () => void;
   restoreWindow: () => void;
   focusInput: () => void;
-  registerFocus?: (focusHandler: () => void) => () => void;
+  registerFocus?: ((focusHandler: () => void) => () => void) | undefined;
 }
 
 export interface TerminalInteractionGuardsParams {

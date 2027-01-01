@@ -32,6 +32,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { z } from "zod/v4";
 
 const DEFAULT_HANDLER_RELATIVE_PATH = ".open-next/server-functions/default/handler.mjs";
 const WASM_MODULE_IMPORT_PATTERN = /from(\s*)(["'])([^"']+\.wasm)\?module\2/g;
@@ -59,11 +60,19 @@ const NEXT_EXCLUDED_REL_PREFIXES = [
   "node_modules",
 ];
 const DEPENDENCY_EXCLUDED_REL_PREFIXES = ["node_modules"];
+const packageManifestSchema = z.object({ dependencies: z.unknown().optional() });
+/** @type {z.ZodType<{ files: readonly unknown[]; [key: string]: unknown }>} */
+const fileTraceSchema = z.custom(
+  (trace) =>
+    trace !== null && typeof trace === "object" && "files" in trace && Array.isArray(trace.files),
+);
 
+/** @param {string} filePath */
 function toPosixPath(filePath) {
   return filePath.split(path.sep).join("/");
 }
 
+/** @param {string} standaloneModulesDir */
 function collectStandaloneSymlinkTargets(standaloneModulesDir) {
   const targets = [];
   for (const entry of readdirSync(standaloneModulesDir, { withFileTypes: true })) {
@@ -84,6 +93,7 @@ function collectStandaloneSymlinkTargets(standaloneModulesDir) {
   return targets;
 }
 
+/** @param {string} srcDir @param {string} destDir */
 function copyDereferencedPackage(srcDir, destDir) {
   if (!existsSync(srcDir)) return false;
   const realSrc = realpathSync(srcDir);
@@ -109,6 +119,7 @@ function copyDereferencedPackage(srcDir, destDir) {
   return true;
 }
 
+/** @param {string} srcPath @param {string} destPath */
 function ensureRealStandaloneFile(srcPath, destPath) {
   if (!existsSync(srcPath)) return;
   const destStat = lstatSync(destPath, { throwIfNoEntry: false });
@@ -120,21 +131,25 @@ function ensureRealStandaloneFile(srcPath, destPath) {
   copyFileSync(realpathSync(srcPath), destPath);
 }
 
+/** @param {string} realPkgDir @param {string} pkgName */
 function resolvePackageModulesDir(realPkgDir, pkgName) {
   return pkgName.startsWith("@")
     ? path.dirname(path.dirname(realPkgDir))
     : path.dirname(realPkgDir);
 }
 
+/** @param {string} pkgDir */
 function readPackageDependencyNames(pkgDir) {
   const pkgJsonPath = path.join(pkgDir, "package.json");
   if (!existsSync(pkgJsonPath)) return [];
+  /** @type {unknown} */
   const pkgJson = JSON.parse(readFileSync(pkgJsonPath, "utf8"));
-  return pkgJson.dependencies && typeof pkgJson.dependencies === "object"
-    ? Object.keys(pkgJson.dependencies)
-    : [];
+  if (pkgJson === null) throw new Error(`Package manifest is null: ${pkgJsonPath}`);
+  const dependencies = packageManifestSchema.safeParse(pkgJson).data?.dependencies;
+  return dependencies && typeof dependencies === "object" ? Object.keys(dependencies) : [];
 }
 
+/** @param {string} projectRoot @param {string} standaloneModulesDir */
 function materializeNextSiblingDependencies(projectRoot, standaloneModulesDir) {
   const projectNextPkg = path.join(projectRoot, "node_modules", "next");
   if (!existsSync(projectNextPkg)) return [];
@@ -143,8 +158,8 @@ function materializeNextSiblingDependencies(projectRoot, standaloneModulesDir) {
   const queue = [{ pkgName: "next", realPkgDir: realpathSync(projectNextPkg) }];
   const runtimeDeps = [];
 
-  while (queue.length > 0) {
-    const { pkgName: currentName, realPkgDir } = queue.shift();
+  for (let entry = queue.shift(); entry; entry = queue.shift()) {
+    const { pkgName: currentName, realPkgDir } = entry;
     const siblingModulesDir = resolvePackageModulesDir(realPkgDir, currentName);
     for (const depName of readPackageDependencyNames(realPkgDir)) {
       if (NEXT_BUILD_ONLY_DEPS.has(depName) || visited.has(depName)) continue;
@@ -168,6 +183,7 @@ function materializeNextSiblingDependencies(projectRoot, standaloneModulesDir) {
   return runtimeDeps;
 }
 
+/** @param {string} dotNextDir @returns {string[]} */
 function collectNftFiles(dotNextDir, currentDir = dotNextDir) {
   const results = [];
   for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
@@ -182,6 +198,7 @@ function collectNftFiles(dotNextDir, currentDir = dotNextDir) {
   return results;
 }
 
+/** @param {string} pkgDir @param {string} pkgName @param {string[]} excludedPrefixes @returns {string[]} */
 function collectPackageRuntimeEntries(pkgDir, pkgName, excludedPrefixes, currentDir = pkgDir) {
   if (!existsSync(currentDir)) return [];
   const entries = [];
@@ -202,6 +219,7 @@ function collectPackageRuntimeEntries(pkgDir, pkgName, excludedPrefixes, current
   return entries;
 }
 
+/** @param {string} standaloneModulesDir */
 function patchStandaloneNextSharpRequire(standaloneModulesDir) {
   const transformPath = path.join(
     standaloneModulesDir,
@@ -224,6 +242,7 @@ function patchStandaloneNextSharpRequire(standaloneModulesDir) {
   return false;
 }
 
+/** @param {string} projectRoot */
 function resolveHarfBuzzWasmPath(projectRoot) {
   const pkgJsonPath = path.join(projectRoot, "package.json");
   if (!existsSync(pkgJsonPath)) return null;
@@ -236,6 +255,7 @@ function resolveHarfBuzzWasmPath(projectRoot) {
   }
 }
 
+/** @param {string} projectRoot */
 function prepareStandalone(projectRoot) {
   const dotNextDir = path.join(projectRoot, ".next");
   const standaloneModulesDir = path.join(dotNextDir, "standalone", "node_modules");
@@ -264,13 +284,19 @@ function prepareStandalone(projectRoot) {
 
   for (const nftPath of collectNftFiles(dotNextDir)) {
     const raw = readFileSync(nftPath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed.files)) continue;
+    /** @type {unknown} */
+    const trace = JSON.parse(raw);
+    if (trace === null) throw new Error(`File trace is null: ${nftPath}`);
+    const parsed = fileTraceSchema.safeParse(trace).data;
+    if (!parsed) continue;
     const nftDir = path.dirname(nftPath);
+    /** @type {Set<string>} */
     const escapedPkgs = new Set();
 
     const rewritten = [];
     for (const tracedPath of parsed.files) {
+      if (typeof tracedPath !== "string")
+        throw new TypeError(`File trace contains a non-string path: ${nftPath}`);
       const absSource = path.resolve(nftDir, tracedPath);
       const relToProject = path.relative(projectRoot, absSource);
       if (!relToProject.startsWith("..") && !path.isAbsolute(relToProject)) {
@@ -283,6 +309,9 @@ function prepareStandalone(projectRoot) {
         continue;
       }
       const [, nodeModulesDir, pkgName, subPath] = match;
+      if (nodeModulesDir === undefined || pkgName === undefined) {
+        throw new Error(`Missing package capture for traced path: ${absSource}`);
+      }
       if (pkgName === "sharp" || pkgName.startsWith("@img/sharp")) {
         continue;
       }
@@ -370,59 +399,70 @@ function prepareStandalone(projectRoot) {
   );
 }
 
+/** @param {string} projectRoot */
 function prepareExternalizedWorkerHandler(projectRoot) {
   const handlerPath = path.resolve(projectRoot, DEFAULT_HANDLER_RELATIVE_PATH);
   const source = readFileSync(handlerPath, "utf8");
   const handlerDir = path.dirname(handlerPath);
+  /** @type {Map<string, Buffer>} */
   const copiedByBase = new Map();
   const copiedFiles = [];
 
-  const withExternalWasm = source.replace(WASM_MODULE_IMPORT_PATTERN, (...match) => {
-    const [, whitespace, quote, specifier] = match;
-    const resolvedSrc = path.isAbsolute(specifier)
-      ? specifier
-      : path.resolve(handlerDir, specifier);
-    let effectiveSrc = resolvedSrc;
-    if (!existsSync(effectiveSrc) && path.basename(effectiveSrc) === "hb.wasm") {
-      effectiveSrc = resolveHarfBuzzWasmPath(projectRoot) ?? effectiveSrc;
-    }
-    if (!existsSync(effectiveSrc)) {
-      throw new Error(`Missing WASM module referenced by handler.mjs: ${resolvedSrc}`);
-    }
-    const base = path.basename(effectiveSrc);
-    const dest = path.join(handlerDir, base);
-    const priorBytes = copiedByBase.get(base);
-    const srcBytes = readFileSync(effectiveSrc);
-    if (priorBytes !== undefined) {
-      if (!priorBytes.equals(srcBytes)) {
-        throw new Error(`Conflicting WASM module basename '${base}' from ${effectiveSrc}`);
+  const withExternalWasm = source.replace(
+    WASM_MODULE_IMPORT_PATTERN,
+    (
+      _match,
+      /** @type {string} */ whitespace,
+      /** @type {string} */ quote,
+      /** @type {string} */ specifier,
+    ) => {
+      const resolvedSrc = path.isAbsolute(specifier)
+        ? specifier
+        : path.resolve(handlerDir, specifier);
+      let effectiveSrc = resolvedSrc;
+      if (!existsSync(effectiveSrc) && path.basename(effectiveSrc) === "hb.wasm") {
+        effectiveSrc = resolveHarfBuzzWasmPath(projectRoot) ?? effectiveSrc;
       }
-    } else {
-      copiedByBase.set(base, srcBytes);
-      if (path.resolve(effectiveSrc) !== path.resolve(dest)) {
-        copyFileSync(effectiveSrc, dest);
+      if (!existsSync(effectiveSrc)) {
+        throw new Error(`Missing WASM module referenced by handler.mjs: ${resolvedSrc}`);
+      }
+      const base = path.basename(effectiveSrc);
+      const dest = path.join(handlerDir, base);
+      const priorBytes = copiedByBase.get(base);
+      const srcBytes = readFileSync(effectiveSrc);
+      if (priorBytes !== undefined) {
+        if (!priorBytes.equals(srcBytes)) {
+          throw new Error(`Conflicting WASM module basename '${base}' from ${effectiveSrc}`);
+        }
+      } else {
+        copiedByBase.set(base, srcBytes);
+        if (path.resolve(effectiveSrc) !== path.resolve(dest)) {
+          copyFileSync(effectiveSrc, dest);
+          copiedFiles.push(dest);
+        }
+      }
+      return `from${whitespace}${quote}./${base}${quote}`;
+    },
+  );
+
+  const withExternalBin = withExternalWasm.replace(
+    BIN_MODULE_IMPORT_PATTERN,
+    (_match, /** @type {string} */ quote, /** @type {string} */ specifier) => {
+      const resolvedSrc = path.isAbsolute(specifier)
+        ? specifier
+        : path.resolve(handlerDir, specifier);
+      if (!existsSync(resolvedSrc)) {
+        throw new Error(`Missing Data (.bin) module referenced by handler.mjs: ${resolvedSrc}`);
+      }
+      const base = path.basename(resolvedSrc);
+      const dest = path.join(handlerDir, base);
+      if (path.resolve(resolvedSrc) !== path.resolve(dest)) {
+        copyFileSync(resolvedSrc, dest);
         copiedFiles.push(dest);
       }
-    }
-    return `from${whitespace}${quote}./${base}${quote}`;
-  });
-
-  const withExternalBin = withExternalWasm.replace(BIN_MODULE_IMPORT_PATTERN, (...match) => {
-    const [, quote, specifier] = match;
-    const resolvedSrc = path.isAbsolute(specifier)
-      ? specifier
-      : path.resolve(handlerDir, specifier);
-    if (!existsSync(resolvedSrc)) {
-      throw new Error(`Missing Data (.bin) module referenced by handler.mjs: ${resolvedSrc}`);
-    }
-    const base = path.basename(resolvedSrc);
-    const dest = path.join(handlerDir, base);
-    if (path.resolve(resolvedSrc) !== path.resolve(dest)) {
-      copyFileSync(resolvedSrc, dest);
-      copiedFiles.push(dest);
-    }
-    return `import(${quote}./${base}${quote})`;
-  });
+      return `import(${quote}./${base}${quote})`;
+    },
+  );
 
   const needsCreateRequire = !withExternalBin.includes(CREATE_REQUIRE_MARKER);
   const output = needsCreateRequire

@@ -31,7 +31,7 @@ export interface ThoughtsWindowContentProps {
   onClose: () => void;
   onMinimize: () => void;
   onMaximize: () => void;
-  windowTitle?: string;
+  windowTitle?: string | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

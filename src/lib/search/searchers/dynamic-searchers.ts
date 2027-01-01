@@ -6,7 +6,11 @@
  * @module lib/search/searchers/dynamic-searchers
  */
 
-import type { SearchResult } from "@/types/schemas/search";
+import {
+  indexedBookFieldsSchema,
+  type BookSearchHit,
+  type SearchResult,
+} from "@/types/schemas/search";
 import type { QueryEmbeddingContext } from "@/types/search";
 import { sanitizeSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
@@ -53,19 +57,23 @@ export async function searchBookmarks(
   }));
 }
 
-async function searchBooksIndex(query: string): Promise<SearchResult[]> {
+async function searchBooksIndex(query: string): Promise<BookSearchHit[]> {
   const index = await getBooksIndex();
   const results = index
     .search(query, { prefix: true, fuzzy: 0.2 })
     .slice(0, SEARCH_LIMIT)
-    .map((result) => ({
-      id: result.id,
-      type: "book" as const,
-      title: result.title,
-      description: result.authors?.join(", "),
-      url: `/books/${generateBookSlug(result.title, result.id, result.authors)}`,
-      score: result.score,
-    }));
+    .map((hit) => {
+      const { id, title, authors } = indexedBookFieldsSchema.parse(hit);
+      if (typeof authors === "string") throw new TypeError("The book index stored authors as text");
+      return {
+        id,
+        type: "book" as const,
+        title,
+        description: authors?.join(", "),
+        url: `/books/${generateBookSlug(title, id, authors)}`,
+        score: hit.score,
+      };
+    });
   return scoreByRank(results);
 }
 
@@ -75,7 +83,7 @@ async function searchBooksIndex(query: string): Promise<SearchResult[]> {
 export async function searchBooks(
   query: string,
   context?: QueryEmbeddingContext,
-): Promise<SearchResult[]> {
+): Promise<BookSearchHit[]> {
   const sanitizedQuery = sanitizeSearchQuery(query);
   if (!sanitizedQuery) return [];
 

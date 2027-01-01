@@ -58,6 +58,7 @@ export function ExpandableNavItem({
   };
 
   const chevronClasses = `transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`;
+  const linkClickProps = onLinkClick === undefined ? {} : { onClick: onLinkClick };
 
   // Desktop: hover dropdown
   if (!isMobile) {
@@ -75,7 +76,7 @@ export function ExpandableNavItem({
           `}
           aria-current={isActive ? "page" : undefined}
           aria-expanded={isOpen}
-          onClick={onLinkClick}
+          {...linkClickProps}
         >
           {link.name}
           <ChevronDown size={14} className={`${chevronClasses} text-gray-400`} aria-hidden />
@@ -129,7 +130,7 @@ export function ExpandableNavItem({
             }
           `}
           aria-current={isActive ? "page" : undefined}
-          onClick={onLinkClick}
+          {...linkClickProps}
         >
           {link.name}
         </Link>

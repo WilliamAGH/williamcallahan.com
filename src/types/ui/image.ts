@@ -6,13 +6,13 @@
 
 export interface LogoImageProps {
   /** Logo source URL */
-  src?: string;
+  src?: string | undefined;
   /** Logo alt text */
   alt: string;
   /** Logo width */
-  width?: number;
+  width: number;
   /** Logo height */
-  height?: number;
+  height: number;
   /** Custom CSS classes */
   className?: string;
   /** Whether to show fallback on error */
@@ -25,14 +25,14 @@ export interface OptimizedCardImageProps {
   src: string | null;
   alt: string;
   /** Responsive slot width supplied by the grid that owns the image layout. */
-  sizes?: string;
+  sizes?: string | undefined;
   className?: string;
   /** Object-fit mode for card images */
   fit?: "cover" | "contain";
   /** Prioritize loading for above-the-fold cards via eager fetch + high fetch priority */
   preload?: boolean;
   /** Base64 blur data URL for placeholder */
-  blurDataURL?: string;
+  blurDataURL?: string | undefined;
 }
 
 export interface ImgProxyProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src"> {

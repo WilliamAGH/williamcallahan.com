@@ -26,7 +26,7 @@ export class GoogleCredentialError extends Error {
       hasBackslashN?: boolean;
       hasRealNewline?: boolean;
       previewCensored?: string;
-      base64DecodeReason?: string;
+      base64DecodeReason?: string | undefined;
     },
   ) {
     super(message);

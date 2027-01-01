@@ -118,7 +118,7 @@ describe("Production deployment verification", () => {
         [scriptUrl, "<html>login</html>", "text/html"],
         [scriptUrl, "", "application/javascript"],
         [`${baseUrl}/_next/static/chunks/app.css?dpl=${releaseId}`, "Not Found", "text/plain"],
-      ]) {
+      ] as const) {
         await expect(
           validateAdvertisedStaticAssets(
             investmentResponses(releaseId),

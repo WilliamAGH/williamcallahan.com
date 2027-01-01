@@ -17,8 +17,7 @@ import {
   aiChatResponseSchema,
   aiTokenResponseSchema,
 } from "@/types/schemas/ai-openai-compatible-client";
-import { searchResultsSchema } from "@/types/schemas/search";
-import { z } from "zod/v4";
+import { searchResponseSchema } from "@/types/schemas/search";
 
 const CHECK_TIMEOUT_MS = 60_000;
 
@@ -30,8 +29,6 @@ const USER_AGENT = "williamcallahan-feature-check/1.0";
  * Word matches alone would hide a broken embedding service.
  */
 const MEANING_ONLY_QUERY = "nurturing houseplants";
-
-const searchResponseSchema = z.object({ results: searchResultsSchema });
 
 async function fetchOk(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);

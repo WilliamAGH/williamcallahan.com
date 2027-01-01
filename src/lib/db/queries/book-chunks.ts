@@ -39,8 +39,8 @@ function formatChunkExcerpt(embeddingText: string | null): string {
  */
 export async function searchBookChunks(options: {
   query: string;
-  embedding?: number[];
-  bookId?: string;
+  embedding?: number[] | undefined;
+  bookId?: string | undefined;
   limit?: number;
 }): Promise<BookChunkSearchHit[]> {
   const { query, embedding, bookId, limit = DEFAULT_CHUNK_LIMIT } = options;

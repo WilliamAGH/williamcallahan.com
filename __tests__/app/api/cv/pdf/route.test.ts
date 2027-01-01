@@ -6,6 +6,7 @@
  */
 
 import { NextRequest } from "next/server";
+import { z } from "zod/v4";
 import type logger from "@/lib/utils/logger";
 
 const mocks = vi.hoisted(() => ({
@@ -118,16 +119,17 @@ describe("GET /api/cv/pdf", () => {
     expect(response.status).toBe(500);
     expect(response.headers.get("Content-Type")).toBe("application/problem+json");
 
-    const payload = (await response.json()) as Record<string, unknown>;
+    const payload: unknown = await response.json();
+    const type: unknown = expect.stringContaining("cv-pdf-rendering");
     expect(payload).toMatchObject({
-      type: expect.stringContaining("cv-pdf-rendering"),
+      type,
       title: "CV PDF rendering failed",
       detail: "ENOENT: cv pdf missing",
       status: 500,
       instance: "/api/cv/pdf",
     });
-    expect(typeof payload.correlationId).toBe("string");
-    expect(response.headers.get("X-Correlation-ID")).toBe(payload.correlationId);
+    const { correlationId } = z.object({ correlationId: z.string() }).parse(payload);
+    expect(response.headers.get("X-Correlation-ID")).toBe(correlationId);
 
     expect(mocks.logger.error).toHaveBeenCalledWith(
       expect.stringContaining("[CV PDF] Rendering failure (status: 500"),

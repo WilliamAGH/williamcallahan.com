@@ -37,7 +37,7 @@ export type ValidatedRequestContext = {
 export type ChatLogContext = {
   messageId: string;
   feature: string;
-  conversationId?: string;
+  conversationId?: string | undefined;
   clientIp: string;
   userAgent: string;
   originHost: string;
@@ -122,13 +122,13 @@ export type UpstreamTurnParams = {
   signal: AbortSignal;
   hasToolSupport: boolean;
   /** When set, only this tool is included in the tools array (single-tool determinism) */
-  forcedToolName?: string;
+  forcedToolName?: string | undefined;
   temperature: number;
   topP: number;
   reasoningEffort: ReasoningEffort | null;
   maxTokens: number;
-  responseFormat?: OpenAiCompatibleResponseFormat;
-  onStreamEvent?: (event: AiChatModelStreamUpdate) => void;
+  responseFormat?: OpenAiCompatibleResponseFormat | undefined;
+  onStreamEvent?: ((event: AiChatModelStreamUpdate) => void) | undefined;
 };
 
 /** Metadata captured from the streaming transport's onStart callback.
@@ -155,14 +155,14 @@ export type UpstreamRunnerConfig = {
   apiMode: AiUpstreamApiMode;
   messages: OpenAiCompatibleChatMessage[];
   parsedBody: ValidatedRequestContext["parsedBody"];
-  config: { baseUrl: string; apiKey?: string };
+  config: { baseUrl: string; apiKey?: string | undefined };
   primaryModel: string;
-  fallbackModel?: string;
+  fallbackModel?: string | undefined;
   hasToolSupport: boolean;
   forcedToolName: string | undefined;
-  latestUserMessage?: string;
+  latestUserMessage?: string | undefined;
   /** Variable per-turn RAG context placed in user role; URLs here remain allowlisted. */
-  preloadedContext?: string;
+  preloadedContext?: string | undefined;
   bookCategory?: string | undefined;
   modelParams: ResolvedModelParams;
   signal: AbortSignal;
@@ -171,13 +171,13 @@ export type UpstreamRunnerConfig = {
 /** Discriminated result of handleAnalysisValidation */
 export type AnalysisHandleResult =
   | { action: "done"; text: string }
-  | { action: "retry"; newModel?: string; newMessages: OpenAiCompatibleChatMessage[] }
+  | { action: "retry"; newModel?: string | undefined; newMessages: OpenAiCompatibleChatMessage[] }
   | { action: "error"; message: string };
 
 /** Discriminated result of handleContentOutcome */
 export type ContentOutcomeResult =
   | { done: true; text: string; retry?: false }
-  | { done: false; retry: true; newAttempts: number; switchedModel?: string }
+  | { done: false; retry: true; newAttempts: number; switchedModel?: string | undefined }
   | { done: false; retry: false };
 
 /** Result of resolving model-authored content against tool-observed results */

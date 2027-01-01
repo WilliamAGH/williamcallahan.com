@@ -53,20 +53,20 @@ export type BookmarkCardClientProps = BookmarkCardRequiredFields &
      *
      * Never pass an external URL here; construct this value with `buildBookmarkPath`.
      */
-    internalHref?: string;
+    internalHref?: string | undefined;
     showDetails?: boolean;
     isInteractive?: boolean;
     onClick?: (bookmark: UnifiedBookmark) => void;
     className?: string;
     /** Preload the card image for above-the-fold visibility */
     preload?: boolean;
-    variant?: "default" | "hero" | "compact";
+    variant?: "default" | "hero" | "compact" | undefined;
     /** Grid-owned image slot width; independent of the card's visual variant. */
-    imageSizes?: string;
+    imageSizes?: string | undefined;
   };
 
 export type BookmarkCardLinkProps = Readonly<{
-  internalHref?: string;
+  internalHref?: string | undefined;
   externalHref: string | null;
   title: string;
   className: string;
@@ -108,7 +108,7 @@ export type FeedToggleProps = {
 
 export type HeroRowProps = {
   bookmarks: UnifiedBookmark[];
-  internalHrefs?: Readonly<Record<string, string>>;
+  internalHrefs?: Readonly<Record<string, string>> | undefined;
   onImpression: (contentType: EngagementContentType, contentId: string) => void;
 };
 
@@ -119,17 +119,17 @@ export type SectionBreakProps = {
 // Base type for all bookmark list variations
 type BaseBookmarkListProps = {
   bookmarks: UnifiedBookmark[];
-  searchAllBookmarks?: boolean;
+  searchAllBookmarks?: boolean | undefined;
   initialBookmarks?: UnifiedBookmark[];
-  baseUrl?: string;
-  tag?: string;
+  baseUrl?: string | undefined;
+  tag?: string | undefined;
 };
 
 // Pagination-specific props
 type BookmarkPaginationProps = {
-  usePagination?: boolean;
-  enableInfiniteScroll?: boolean;
-  initialPage?: number;
+  usePagination?: boolean | undefined;
+  enableInfiniteScroll?: boolean | undefined;
+  initialPage?: number | undefined;
 } & import("../component-types").PaginationProps;
 
 /**
@@ -140,14 +140,14 @@ export type BookmarksPaginatedClientProps = BaseBookmarkListProps &
   BaseFilterableProps &
   BookmarkPaginationProps & {
     forceClientFetch?: boolean;
-    totalPages?: number;
-    totalCount?: number;
-    baseUrl?: string;
-    initialTag?: string;
-    tag?: string;
-    description?: string;
-    feedMode?: BookmarkFeedMode;
-    readonly internalHrefs?: Readonly<Record<string, string>>;
+    totalPages?: number | undefined;
+    totalCount?: number | undefined;
+    baseUrl?: string | undefined;
+    initialTag?: string | undefined;
+    tag?: string | undefined;
+    description?: string | undefined;
+    feedMode?: BookmarkFeedMode | undefined;
+    readonly internalHrefs?: Readonly<Record<string, string>> | undefined;
   };
 
 /**
@@ -165,8 +165,8 @@ export type BookmarksWithOptionsClientProps = BaseBookmarkListProps &
   BaseFilterableProps & {
     filterOptions?: FilterOptions;
     className?: string;
-    description?: string;
-    readonly internalHrefs?: Readonly<Record<string, string>>;
+    description?: string | undefined;
+    readonly internalHrefs?: Readonly<Record<string, string>> | undefined;
   };
 
 /**
@@ -175,15 +175,15 @@ export type BookmarksWithOptionsClientProps = BaseBookmarkListProps &
 export type BookmarksWithPaginationClientProps = BaseBookmarkListProps &
   BaseFilterableProps &
   BookmarkPaginationProps & {
-    totalPages?: number;
-    totalCount?: number;
-    baseUrl?: string;
-    initialTag?: string;
-    tag?: string;
-    description?: string;
+    totalPages?: number | undefined;
+    totalCount?: number | undefined;
+    baseUrl?: string | undefined;
+    initialTag?: string | undefined;
+    tag?: string | undefined;
+    description?: string | undefined;
     className?: string;
-    feedMode?: BookmarkFeedMode;
-    readonly internalHrefs?: Readonly<Record<string, string>>;
+    feedMode?: BookmarkFeedMode | undefined;
+    readonly internalHrefs?: Readonly<Record<string, string>> | undefined;
   };
 
 /**
@@ -210,19 +210,19 @@ export interface BookmarksClientWithWindowProps {
   title: string;
   description: string;
   forceClientFetch?: boolean;
-  showFilterBar?: boolean;
-  titleSlug?: string;
-  initialPage?: number;
-  totalPages?: number;
-  totalCount?: number;
-  baseUrl?: string;
-  usePagination?: boolean;
-  initialTag?: string;
-  tag?: string;
+  showFilterBar?: boolean | undefined;
+  titleSlug?: string | undefined;
+  initialPage?: number | undefined;
+  totalPages?: number | undefined;
+  totalCount?: number | undefined;
+  baseUrl?: string | undefined;
+  usePagination?: boolean | undefined;
+  initialTag?: string | undefined;
+  tag?: string | undefined;
   itemsPerPage?: number;
   enableInfiniteScroll?: boolean;
   searchAllBookmarks?: boolean;
-  feedMode?: BookmarkFeedMode;
+  feedMode?: BookmarkFeedMode | undefined;
   readonly internalHrefs?: Readonly<Record<string, string>>;
 }
 
@@ -235,10 +235,10 @@ export interface BookmarksWindowContentProps {
   onClose: () => void;
   onMinimize: () => void;
   onMaximize: () => void;
-  feedMode?: BookmarkFeedMode;
+  feedMode?: BookmarkFeedMode | undefined;
   showFeedToggle?: boolean;
-  titleSlug?: string;
-  windowTitle?: string;
+  titleSlug?: string | undefined;
+  windowTitle?: string | undefined;
 }
 
 // =============================================================================
@@ -260,8 +260,8 @@ export interface BookmarksServerExtendedProps {
   totalCount?: number;
   baseUrl?: string;
   usePagination?: boolean;
-  initialTag?: string;
-  tag?: string;
+  initialTag?: string | undefined;
+  tag?: string | undefined;
   feedMode?: BookmarkFeedMode;
   includeImageData?: boolean;
   readonly internalHrefs?: Readonly<Record<string, string>>;
@@ -283,24 +283,24 @@ export interface SerializableBookmark {
   // REQUIRED: Embed slug for idempotent client navigation
   slug: string;
   tags: string[] | BookmarkTag[];
-  ogImage?: string;
-  ogImageExternal?: string;
-  content?: BookmarkContent;
+  ogImage?: string | undefined;
+  ogImageExternal?: string | undefined;
+  content?: BookmarkContent | undefined;
   dateBookmarked: string;
-  dateCreated?: string;
+  dateCreated?: string | undefined;
   logoData?: {
     url: string;
     alt: string;
-    width?: number;
-    height?: number;
+    width?: number | undefined;
+    height?: number | undefined;
   } | null;
   isPrivate: boolean;
   isFavorite: boolean;
-  readingTime?: number;
-  wordCount?: number;
-  ogTitle?: string | null;
-  ogDescription?: string | null;
-  domain?: string;
+  readingTime?: number | undefined;
+  wordCount?: number | undefined;
+  ogTitle?: string | null | undefined;
+  ogDescription?: string | null | undefined;
+  domain?: string | undefined;
 }
 
 // =============================================================================

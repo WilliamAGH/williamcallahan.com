@@ -115,7 +115,7 @@ describe("sitewideRateLimitMiddleware", () => {
     expect(blocked).not.toBeNull();
     expect(blocked?.status).toBe(429);
     expect(blocked?.headers.get("Retry-After")).toBe("10");
-    const payload = await blocked?.json();
+    const payload: unknown = await blocked?.json();
     expect(payload).toMatchObject({
       code: "RATE_LIMITED",
       message: "You've reached a rate limit. Please wait a few minutes and try again.",

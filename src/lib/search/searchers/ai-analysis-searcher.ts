@@ -216,6 +216,8 @@ async function searchDomainAnalysis(
       // Only include if analysis content actually matches the query
       if (matchCount > 0) {
         const snippet = config.extractSnippet(analysis, query);
+        if (parent.title === undefined)
+          throw new Error("The analysis search hit has no parent title");
 
         results.push({
           id: `analysis:${domain}:${id}`,

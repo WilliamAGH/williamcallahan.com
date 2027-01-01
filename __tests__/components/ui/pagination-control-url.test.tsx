@@ -11,27 +11,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: vi.fn<typeof useSearchParams>(),
 }));
 
-// Mock Link component to avoid router context issues
-vi.mock("next/link", () => ({
-  __esModule: true,
-  default: ({ children, href, onClick, prefetch, scroll, ...props }: any) => {
-    void prefetch;
-    void scroll;
-    return (
-      <a
-        href={href}
-        onClick={(event) => {
-          event.preventDefault();
-          onClick?.(event);
-        }}
-        {...props}
-      >
-        {children}
-      </a>
-    );
-  },
-}));
-
 describe("PaginationControlUrl", () => {
   const mockUseSearchParams = useSearchParams as MockedFunction<typeof useSearchParams>;
   const searchParams = (query = "") => new ReadonlyURLSearchParams(query);

@@ -7,6 +7,7 @@
  * @module persistence/logo-maintenance
  */
 
+import type { ListObjectsV2CommandOutput } from "@aws-sdk/client-s3";
 import { isS3ReadOnly } from "@/lib/utils/s3-read-only";
 
 /**
@@ -32,7 +33,7 @@ export async function normalizeLogoFilenames(): Promise<void> {
     const prefix = IMAGE_S3_PATHS.LOGOS_DIR + "/";
 
     // List all logos with pagination
-    const objects: Array<{ Key?: string }> = [];
+    const objects: NonNullable<ListObjectsV2CommandOutput["Contents"]> = [];
     let continuationToken: string | undefined;
 
     do {

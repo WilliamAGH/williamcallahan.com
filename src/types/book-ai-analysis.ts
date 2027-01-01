@@ -51,5 +51,5 @@ export interface BookAiAnalysisProps {
   /** Auto-trigger analysis on mount (default: true) */
   autoTrigger?: boolean;
   /** Pre-cached analysis from PostgreSQL (if available) */
-  initialAnalysis?: CachedAnalysis<BookAiAnalysisResponse> | null;
+  initialAnalysis?: CachedAnalysis<BookAiAnalysisResponse> | null | undefined;
 }

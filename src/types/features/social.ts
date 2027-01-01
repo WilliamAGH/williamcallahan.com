@@ -52,6 +52,6 @@ export type SocialWindowContentProps = {
 
 // Simple type
 export type OgImageApiResponse = {
-  profileImageUrl?: string;
-  domainImageUrl?: string;
+  profileImageUrl?: string | undefined;
+  domainImageUrl?: string | undefined;
 };

@@ -7,11 +7,6 @@ const originalFetch = globalThis.fetch;
 const mockFetch = vi.fn<typeof globalThis.fetch>();
 
 globalThis.fetch = mockFetch;
-const originalConsoleError = console.error;
-const originalConsoleLog = console.log;
-const mockConsoleError = vi.fn<typeof console.error>();
-const mockConsoleLog = vi.fn<typeof console.log>();
-Object.assign(console, { error: mockConsoleError, log: mockConsoleLog });
 
 function createSseResponse(chunks: string[]): Response {
   const encoder = new TextEncoder();
@@ -38,13 +33,10 @@ describe("Terminal Commands", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFetch.mockReset();
-    mockConsoleError.mockReset();
-    mockConsoleLog.mockReset();
   });
 
   afterAll(() => {
     globalThis.fetch = originalFetch;
-    Object.assign(console, { error: originalConsoleError, log: originalConsoleLog });
   });
 
   describe("Basic Commands", () => {
@@ -56,10 +48,8 @@ describe("Terminal Commands", () => {
 
     it("should enter AI chat mode when called without args", async () => {
       const result = await handleCommand("ai");
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("Entering AI chat"),
-      });
+      const output: unknown = expect.stringContaining("Entering AI chat");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
     });
   });
 
@@ -88,26 +78,26 @@ describe("Terminal Commands", () => {
         }),
       );
 
+      const headers: unknown = expect.objectContaining({
+        "Content-Type": "application/json",
+        Authorization: "Bearer test-token",
+        Accept: "text/event-stream",
+      });
       expect(mockFetch).toHaveBeenNthCalledWith(
         2,
         "/api/ai/chat/terminal_chat",
         expect.objectContaining({
           method: "POST",
           credentials: "include",
-          headers: expect.objectContaining({
-            "Content-Type": "application/json",
-            Authorization: "Bearer test-token",
-            Accept: "text/event-stream",
-          }),
+          headers,
         }),
       );
 
       expect(result.results).toHaveLength(2);
-      const first = result.results[0];
-      const second = result.results[1];
-      expect(isChatCommand(first)).toBe(true);
-      expect(isChatCommand(second)).toBe(true);
-      if (!isChatCommand(first) || !isChatCommand(second)) {
+      const [first, second] = result.results;
+      expect(first && isChatCommand(first)).toBe(true);
+      expect(second && isChatCommand(second)).toBe(true);
+      if (!first || !second || !isChatCommand(first) || !isChatCommand(second)) {
         throw new TypeError("Expected chat command results");
       }
       expect(first.role).toBe("user");
@@ -118,10 +108,8 @@ describe("Terminal Commands", () => {
   describe("Navigation Commands", () => {
     it("navigates to every quick jump shown in help without searching", async () => {
       const help = await handleCommand("help");
-      expect(help.results[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining(terminalNavigationHelp.quickJumps),
-      });
+      const output: unknown = expect.stringContaining(terminalNavigationHelp.quickJumps);
+      expect(help.results[0]).toMatchObject({ type: "text", output });
 
       for (const [command, section] of Object.entries(sections)) {
         if (section.helpGroup !== "quick-jump") continue;
@@ -150,18 +138,14 @@ describe("Terminal Commands", () => {
 
       const result = await handleCommand("blog test query");
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        "/api/search/blog?q=test%20query",
-        expect.objectContaining({ signal: undefined }),
-      );
+      expect(mockFetch).toHaveBeenCalledWith("/api/search/blog?q=test%20query", {});
       expect(result.selectionItems).toHaveLength(1);
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("Found 1 results in Blog"),
-      });
+      const output: unknown = expect.stringContaining("Found 1 results in Blog");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
     });
 
     it("surfaces a blog search API failure instead of reporting no results", async () => {
+      using loggedError = vi.spyOn(console, "error").mockImplementation(() => {});
       mockFetch.mockRejectedValueOnce(new Error("API Error"));
 
       const result = await handleCommand("blog test query");
@@ -170,6 +154,10 @@ describe("Terminal Commands", () => {
         type: "text",
         output: "Error searching blog: API Error",
       });
+      expect(loggedError).toHaveBeenCalledExactlyOnceWith(
+        "Error searching in section blog:",
+        "API Error",
+      );
     });
 
     it("surfaces a non-200 blog search response", async () => {
@@ -184,14 +172,17 @@ describe("Terminal Commands", () => {
     });
 
     it("tells the user to wait when the search API rate limit is hit", async () => {
+      using loggedError = vi.spyOn(console, "error").mockImplementation(() => {});
       mockFetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
 
       const result = await handleCommand("blog test query");
 
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("Too many searches in the last minute"),
-      });
+      const output: unknown = expect.stringContaining("Too many searches in the last minute");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
+      expect(loggedError).toHaveBeenCalledExactlyOnceWith(
+        "Error searching in section blog:",
+        "Too many searches in the last minute. Wait a moment and try again.",
+      );
     });
 
     it("should handle no search results", async () => {
@@ -199,10 +190,8 @@ describe("Terminal Commands", () => {
 
       const result = await handleCommand("blog no-results");
 
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("No results found"),
-      });
+      const output: unknown = expect.stringContaining("No results found");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
       expect(result.selectionItems).toBeUndefined();
     });
 
@@ -210,10 +199,8 @@ describe("Terminal Commands", () => {
       mockFetch.mockResolvedValueOnce(createJsonResponse([]));
 
       const result = await handleCommand("experience test query");
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("No results found"),
-      });
+      const output: unknown = expect.stringContaining("No results found");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
     });
   });
 
@@ -241,15 +228,12 @@ describe("Terminal Commands", () => {
 
       const result = await handleCommand("unknown command");
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        "/api/search/all?q=unknown%20command",
-        expect.objectContaining({ signal: undefined }),
-      );
-      expect(result.selectionItems).toHaveLength(2);
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("Found 2 site-wide results"),
+      expect(mockFetch).toHaveBeenCalledWith("/api/search/all?q=unknown%20command", {
+        headers: { Accept: "text/event-stream" },
       });
+      expect(result.selectionItems).toHaveLength(2);
+      const output: unknown = expect.stringContaining("Found 2 site-wide results");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
     });
 
     describe("streamed results", () => {
@@ -294,6 +278,7 @@ describe("Terminal Commands", () => {
           "Error during site-wide search: The search ended before all of its results arrived.",
         ],
       ])("says so when the stream %s after the word matches", async (_case, ending, output) => {
+        using loggedError = vi.spyOn(console, "error").mockImplementation(() => {});
         mockFetch.mockResolvedValueOnce(
           createSseResponse([event("matches", { results: [row("word")] }), ending]),
         );
@@ -303,6 +288,10 @@ describe("Terminal Commands", () => {
         expect(result.results[0]).toMatchObject({ type: "text", output });
         // No list of its own: the terminal keeps showing the word matches it already has.
         expect(result.selectionItems).toBeUndefined();
+        expect(loggedError).toHaveBeenCalledExactlyOnceWith(
+          "Site-wide search API call failed:",
+          output.slice("Error during site-wide search: ".length),
+        );
       });
     });
 
@@ -318,7 +307,7 @@ describe("Terminal Commands", () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         "/api/search/all?q=unknown%20command&focus=bookmarks",
-        expect.objectContaining({ signal: undefined }),
+        { headers: { Accept: "text/event-stream" } },
       );
     });
 
@@ -329,7 +318,7 @@ describe("Terminal Commands", () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         "/api/search/all?q=unknown%20command&focus=bookmarks",
-        expect.objectContaining({ signal: undefined }),
+        { headers: { Accept: "text/event-stream" } },
       );
     });
 
@@ -337,10 +326,8 @@ describe("Terminal Commands", () => {
       const result = await handleCommand("-b");
 
       expect(mockFetch).not.toHaveBeenCalled();
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("needs search terms"),
-      });
+      const output: unknown = expect.stringContaining("needs search terms");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
     });
 
     it("strips the bookmarks flag from a section search instead of sending it as text", async () => {
@@ -358,7 +345,7 @@ describe("Terminal Commands", () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         "/api/search/all?q=unknown%20command&focus=bookmarks",
-        expect.objectContaining({ signal: undefined }),
+        { headers: { Accept: "text/event-stream" } },
       );
     });
 
@@ -367,18 +354,16 @@ describe("Terminal Commands", () => {
 
       const result = await handleCommand("unknown command");
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        "/api/search/all?q=unknown%20command",
-        expect.objectContaining({ signal: undefined }),
-      );
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("Command not recognized"),
+      expect(mockFetch).toHaveBeenCalledWith("/api/search/all?q=unknown%20command", {
+        headers: { Accept: "text/event-stream" },
       });
+      const output: unknown = expect.stringContaining("Command not recognized");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
       expect(result.selectionItems).toBeUndefined();
     });
 
     it("surfaces a site-wide search API failure instead of 'Command not recognized'", async () => {
+      using loggedError = vi.spyOn(console, "error").mockImplementation(() => {});
       mockFetch.mockRejectedValueOnce(new Error("API Error"));
 
       const result = await handleCommand("unknown command");
@@ -387,17 +372,24 @@ describe("Terminal Commands", () => {
         type: "text",
         output: "Error during site-wide search: API Error",
       });
+      expect(loggedError).toHaveBeenCalledExactlyOnceWith(
+        "Site-wide search API call failed:",
+        "API Error",
+      );
     });
 
     it("surfaces unknown errors in site-wide search", async () => {
+      using loggedError = vi.spyOn(console, "error").mockImplementation(() => {});
       mockFetch.mockRejectedValueOnce("Not an Error object");
 
       const result = await handleCommand("unknown command");
 
-      expect(result.results?.[0]).toMatchObject({
-        type: "text",
-        output: expect.stringContaining("Error during site-wide search:"),
-      });
+      const output: unknown = expect.stringContaining("Error during site-wide search:");
+      expect(result.results?.[0]).toMatchObject({ type: "text", output });
+      expect(loggedError).toHaveBeenCalledExactlyOnceWith(
+        "Site-wide search API call failed:",
+        "Unknown error",
+      );
     });
   });
 
@@ -461,7 +453,7 @@ describe("Terminal Commands", () => {
 
     it("should propagate AbortSignal through all search paths", async () => {
       const controller = new AbortController();
-      const mockResponse = createJsonResponse([
+      const rows = [
         {
           id: "test-1",
           type: "blog-post",
@@ -470,13 +462,14 @@ describe("Terminal Commands", () => {
           url: "/test",
           score: 1,
         },
-      ]);
+      ];
 
       for (const [command, section] of Object.entries(sections)) {
         if (section.searchScope === null) continue;
-        mockFetch.mockResolvedValueOnce(mockResponse);
+        mockFetch.mockResolvedValueOnce(createJsonResponse(rows));
 
-        await handleCommand(`${command} test`, controller.signal);
+        const result = await handleCommand(`${command} test`, controller.signal);
+        expect(result.selectionItems).toHaveLength(1);
 
         expect(mockFetch).toHaveBeenLastCalledWith(
           `/api/search/${section.searchScope}?q=test`,

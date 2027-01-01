@@ -45,7 +45,7 @@ export function useClientBookmarks(params: {
           method: "GET",
           headers: { Accept: "application/json" },
           cache: "no-store",
-          signal,
+          ...(signal === undefined ? {} : { signal }),
         });
 
         if (!response.ok) {

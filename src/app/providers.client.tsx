@@ -15,6 +15,8 @@ import { ClerkSafeProvider, noOpClerk } from "@/hooks/use-clerk-safe.client";
 import type { ClerkSafeInterface } from "@/types/features/clerk";
 
 const isClerkConfigured = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const { cssLayerName, ...darkAppearance } = dark;
+const darkTheme = { ...darkAppearance, ...(cssLayerName === undefined ? {} : { cssLayerName }) };
 
 /**
  * Clerk's provider reads the pathname, which suspends while a dynamic route prerenders. Wrapping
@@ -29,7 +31,7 @@ function ClerkSession({ publish }: { publish: (session: ClerkSafeInterface) => v
     <ClerkProvider
       afterSignOutUrl="/"
       appearance={{
-        theme: isDark ? dark : undefined,
+        ...(isDark && { theme: darkTheme }),
         variables: {
           colorPrimary: isDark ? "#60a5fa" : "#2563eb",
           colorBackground: isDark ? "#1a1b26" : "#ffffff",

@@ -29,7 +29,7 @@ import { sanitizeControlChars, sanitizeTitleSlug } from "@/lib/utils/sanitize";
  * titleToSlug("How to Use OpenAI for Java") // → "how-to-use-openai-for-java"
  * titleToSlug("React: Best Practices!") // → "react-best-practices"
  */
-export function titleToSlug(title: string, maxLength: number = 60): string {
+export function titleToSlug(title: unknown, maxLength: number = 60): string {
   if (!title || typeof title !== "string") {
     return "";
   }

@@ -10,9 +10,9 @@ import type { RetryConfig } from "./lib";
 
 export interface GraphQLRequest {
   query: string;
-  variables?: Record<string, unknown>;
+  variables?: Record<string, unknown> | undefined;
   operationName?: string;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface GraphQLResponse<T> {
@@ -33,3 +33,8 @@ export interface GraphQLClientConfig {
   retryConfig?: Partial<RetryConfig>;
   debug?: boolean;
 }
+
+export type GraphQLRequestOptions = Pick<GraphQLClientConfig, "headers" | "timeout" | "maxRetries">;
+export type GraphQLClientInput = Omit<GraphQLClientConfig, keyof GraphQLRequestOptions> & {
+  [Key in keyof GraphQLRequestOptions]?: GraphQLRequestOptions[Key] | undefined;
+};

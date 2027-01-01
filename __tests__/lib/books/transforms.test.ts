@@ -264,8 +264,8 @@ describe("Book Transforms", () => {
       ];
       const books = absItemsToBooks(items, BASE_OPTIONS);
       expect(books).toHaveLength(2);
-      expect(books[0].title).toBe("Book 1");
-      expect(books[1].title).toBe("Book 2");
+      expect(books[0]?.title).toBe("Book 1");
+      expect(books[1]?.title).toBe("Book 2");
     });
 
     it("transforms array of items to list items", () => {
@@ -275,8 +275,8 @@ describe("Book Transforms", () => {
       ];
       const listItems = absItemsToBookListItems(items, BASE_OPTIONS);
       expect(listItems).toHaveLength(2);
-      expect(listItems[0].title).toBe("Book 1");
-      expect(listItems[1].title).toBe("Book 2");
+      expect(listItems[0]?.title).toBe("Book 1");
+      expect(listItems[1]?.title).toBe("Book 2");
     });
   });
 

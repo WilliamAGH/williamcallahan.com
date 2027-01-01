@@ -175,7 +175,7 @@ describe("Tag Route Functionality", () => {
       expect(result.totalCount).toBe(totalItems);
       expect(result.totalPages).toBe(Math.ceil(totalItems / BOOKMARKS_PER_PAGE));
       expect(result.bookmarks).toHaveLength(BOOKMARKS_PER_PAGE);
-      expect(result.bookmarks[0].id).toBe(`bookmark-${BOOKMARKS_PER_PAGE}`);
+      expect(result.bookmarks[0]?.id).toBe(`bookmark-${BOOKMARKS_PER_PAGE}`);
     });
 
     it("propagates tag page query errors", async () => {

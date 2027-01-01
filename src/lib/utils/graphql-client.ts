@@ -10,7 +10,13 @@
 import { fetchJson, createRetryingFetch } from "./http-client";
 import { debugLog } from "./debug";
 import type { FetchOptions } from "@/types/http";
-import type { GraphQLRequest, GraphQLResponse, GraphQLClientConfig } from "@/types/graphql";
+import type {
+  GraphQLClientConfig,
+  GraphQLClientInput,
+  GraphQLRequest,
+  GraphQLRequestOptions,
+  GraphQLResponse,
+} from "@/types/graphql";
 
 /**
  * Custom error class for GraphQL errors
@@ -31,7 +37,7 @@ export class GraphQLError extends Error {
 export class GraphQLHttpError extends Error {
   readonly status: number;
   readonly headers: Headers;
-  readonly responseBody?: string;
+  readonly responseBody: string | undefined;
 
   constructor(status: number, headers: Headers, responseBody?: string) {
     super(`GraphQL HTTP error! status: ${status}`);
@@ -49,7 +55,7 @@ export class GraphQLClient {
   private config: Required<GraphQLClientConfig>;
   private retryingFetch: typeof fetchJson;
 
-  constructor(config: GraphQLClientConfig) {
+  constructor(config: GraphQLClientInput) {
     this.config = {
       endpoint: config.endpoint,
       headers: config.headers || {},
@@ -185,11 +191,7 @@ export async function graphqlRequest<T = unknown>(
   endpoint: string,
   query: string,
   variables?: Record<string, unknown>,
-  options?: {
-    headers?: Record<string, string>;
-    timeout?: number;
-    maxRetries?: number;
-  },
+  options?: GraphQLRequestOptions,
 ): Promise<T> {
   const client = new GraphQLClient({
     endpoint,

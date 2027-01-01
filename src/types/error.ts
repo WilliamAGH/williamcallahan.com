@@ -52,5 +52,5 @@ export interface CategorizedError extends Error {
   isRetryable: boolean;
   context?: Record<string, unknown>;
   originalError?: unknown;
-  statusCode?: number;
+  statusCode?: unknown;
 }

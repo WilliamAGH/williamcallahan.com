@@ -57,7 +57,7 @@ describe("Upload API", () => {
       expect(response.status).toBe(401);
       expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
 
-      const data = await response.json();
+      const data: unknown = await response.json();
       expect(data).toEqual({ success: false, error: "Unauthorized" });
       expect(writeBinaryS3).not.toHaveBeenCalled();
     });
@@ -78,7 +78,7 @@ describe("Upload API", () => {
       expect(response.status).toBe(401);
       expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
 
-      const data = await response.json();
+      const data: unknown = await response.json();
       expect(data).toEqual({ success: false, error: "Unauthorized" });
       expect(writeBinaryS3).not.toHaveBeenCalled();
     });
@@ -97,7 +97,7 @@ describe("Upload API", () => {
       expect(response.status).toBe(403);
       expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
 
-      const data = await response.json();
+      const data: unknown = await response.json();
       expect(data).toEqual({ success: false, error: "Forbidden" });
       expect(writeBinaryS3).not.toHaveBeenCalled();
     });
@@ -116,9 +116,9 @@ describe("Upload API", () => {
       const response = await POST(request);
       expect(response.status).toBe(400);
 
-      const data = await response.json();
-      expect(data.success).toBe(false);
-      expect(data.error).toBe("No file provided");
+      const data: unknown = await response.json();
+      expect(data).toHaveProperty("success", false);
+      expect(data).toHaveProperty("error", "No file provided");
     });
 
     it("returns 400 when fileType is missing", async () => {
@@ -137,9 +137,9 @@ describe("Upload API", () => {
       const response = await POST(request);
       expect(response.status).toBe(400);
 
-      const data = await response.json();
-      expect(data.success).toBe(false);
-      expect(data.error).toBe("Invalid file type specified");
+      const data: unknown = await response.json();
+      expect(data).toHaveProperty("success", false);
+      expect(data).toHaveProperty("error", "Invalid file type specified");
     });
 
     it("returns 400 when fileType is invalid", async () => {
@@ -158,9 +158,9 @@ describe("Upload API", () => {
       const response = await POST(request);
       expect(response.status).toBe(400);
 
-      const data = await response.json();
-      expect(data.success).toBe(false);
-      expect(data.error).toBe("Invalid file type specified");
+      const data: unknown = await response.json();
+      expect(data).toHaveProperty("success", false);
+      expect(data).toHaveProperty("error", "Invalid file type specified");
     });
 
     // File size validation (MAX_FILE_SIZE = 100MB) at route.ts:192-200 is not
@@ -184,10 +184,11 @@ describe("Upload API", () => {
       const response = await POST(request);
       expect(response.status).toBe(400);
 
-      const data = await response.json();
-      expect(data.success).toBe(false);
+      const data: unknown = await response.json();
+      expect(data).toHaveProperty("success", false);
       // validateFileForType should reject mismatched MIME type
-      expect(data.error).toBeDefined();
+      expect(data).toHaveProperty("error");
+      expect(data).not.toHaveProperty("error", undefined);
     });
   });
 
@@ -219,10 +220,10 @@ describe("Upload API", () => {
       const response = await POST(request);
       expect(response.status).toBe(200);
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(data.vectorIndexStatus).toBe("disabled");
-      expect(data.stats.chunksIndexed).toBe(0);
+      const data: unknown = await response.json();
+      expect(data).toHaveProperty("success", true);
+      expect(data).toHaveProperty("vectorIndexStatus", "disabled");
+      expect(data).toMatchObject({ stats: { chunksIndexed: 0 } });
     });
 
     it("deletes S3 object when PDF processing fails", async () => {
@@ -298,11 +299,10 @@ describe("Upload API", () => {
       const response = await POST(request);
       expect(response.status).toBe(200);
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(data.vectorIndexStatus).toBe("disabled");
-      expect(data.stats.chunksIndexed).toBe(0);
-      expect(data.stats.totalWords).toBe(150);
+      const data: unknown = await response.json();
+      expect(data).toHaveProperty("success", true);
+      expect(data).toHaveProperty("vectorIndexStatus", "disabled");
+      expect(data).toMatchObject({ stats: { chunksIndexed: 0, totalWords: 150 } });
     });
 
     it("deletes S3 object when ePub processing fails", async () => {
@@ -368,8 +368,8 @@ describe("Upload API", () => {
       // Original error should still be thrown (500)
       expect(response.status).toBe(500);
 
-      const data = await response.json();
-      expect(data.error).toBe("Parse failed");
+      const data: unknown = await response.json();
+      expect(data).toHaveProperty("error", "Parse failed");
 
       // S3 cleanup was attempted
       expect(deleteFromS3Mock).toHaveBeenCalled();

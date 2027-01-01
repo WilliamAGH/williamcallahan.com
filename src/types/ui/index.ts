@@ -16,14 +16,14 @@ export interface BasePaginatedProps extends BaseComponentProps {
   /** Current page */
   currentPage?: number;
   /** Total pages */
-  totalPages?: number;
+  totalPages?: number | undefined;
 }
 
 export interface BaseFilterableProps extends BaseComponentProps {
   /** Whether to show filter bar */
-  showFilterBar?: boolean;
+  showFilterBar?: boolean | undefined;
   /** Initial filter tag */
-  initialTag?: string;
+  initialTag?: string | undefined;
   /** Whether to search all bookmarks via API */
   searchAllBookmarks?: boolean;
 }

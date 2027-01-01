@@ -358,10 +358,10 @@ describe("RAG Dynamic Retriever", () => {
       const { results, status } = await retrieveRelevantContent("projects and investments");
 
       expect(status).toBe("success");
-      if (results.length > 1) {
-        for (let i = 1; i < results.length; i++) {
-          expect(results[i - 1].score).toBeGreaterThanOrEqual(results[i].score);
-        }
+      let previous: (typeof results)[number] | undefined;
+      for (const result of results) {
+        if (previous) expect(previous.score).toBeGreaterThanOrEqual(result.score);
+        previous = result;
       }
     });
 
@@ -410,14 +410,17 @@ describe("RAG Dynamic Retriever", () => {
       // The retriever must embed the query exactly once, not once per detected scope.
       expect(buildQueryEmbedding).toHaveBeenCalledTimes(1);
 
-      const sharedVector = await (buildQueryEmbedding as unknown as ReturnType<typeof vi.fn>).mock
-        .results[0]?.value;
+      const embeddingResult = vi.mocked(buildQueryEmbedding).mock.results[0];
+      if (embeddingResult?.type !== "return") {
+        throw new Error("Expected the query embedding to return.");
+      }
+      const sharedVector = await embeddingResult.value;
 
       // Each scope searcher that uses hybrid embeddings must receive a context
       // carrying the same precomputed vector (identity-compared, not recomputed).
       for (const searcher of [searchProjects, searchInvestments, searchBookmarks, searchBooks]) {
         expect(searcher).toHaveBeenCalled();
-        const [, context] = (searcher as unknown as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
+        const context = vi.mocked(searcher).mock.calls[0]?.[1];
         expect(context).toBeDefined();
         expect(context?.precomputed).toBe(sharedVector);
       }

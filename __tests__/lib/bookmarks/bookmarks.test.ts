@@ -13,10 +13,6 @@ vi.mock("@/lib/utils/get-base-url", () => ({
   getBaseUrl: () => "http://localhost:3000",
 }));
 
-// Mock the API endpoint
-const API_ENDPOINT = "/api/bookmarks";
-void API_ENDPOINT; // Explicitly mark as intentionally unused
-
 // Define properly typed API response
 const mockApiResponse: UnifiedBookmark[] = [
   {
@@ -141,13 +137,12 @@ describe("Bookmarks Module (Simplified)", () => {
 
       // Verify fetch was called
       expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const headers: unknown = expect.objectContaining({ Accept: "application/json" });
       expect(fetchSpy).toHaveBeenCalledWith(
         expect.stringMatching(/\/api\/bookmarks$/),
         expect.objectContaining({
           method: "GET",
-          headers: expect.objectContaining({
-            Accept: "application/json",
-          }),
+          headers,
           cache: "no-store",
         }),
       );

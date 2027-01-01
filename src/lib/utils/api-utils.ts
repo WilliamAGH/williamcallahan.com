@@ -125,9 +125,9 @@ function buildStandardErrorPayload(args: {
 
 function withRetryHeaders(args: {
   retryAfterSeconds: number;
-  rateLimitScope?: string;
-  rateLimitLimit?: number;
-  rateLimitWindowSeconds?: number;
+  rateLimitScope?: string | undefined;
+  rateLimitLimit?: number | undefined;
+  rateLimitWindowSeconds?: number | undefined;
 }): Record<string, string> {
   const headers: Record<string, string> = {
     "Cache-Control": "no-store",

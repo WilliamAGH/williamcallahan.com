@@ -24,7 +24,7 @@ import {
 import { coalesceSearchRequest } from "@/lib/search/coalesce-search-request.server";
 import { SearchScopeValidator, validateSearchQuery } from "@/lib/validators/search";
 import { buildQueryEmbedding } from "@/lib/db/queries/query-embedding";
-import { type SearchResult } from "@/types/schemas/search";
+import { type SearchHit } from "@/types/schemas/search";
 import { preventCaching } from "@/lib/utils/api-utils";
 import { getFailureMessage } from "@/lib/utils/error-utils";
 import { NextResponse, connection, type NextRequest } from "next/server";
@@ -129,7 +129,7 @@ export async function GET(
 
     // Perform the appropriate search based on scope with request coalescing
     const coalesceKey = `${scope}:${query}`;
-    const results = await coalesceSearchRequest<SearchResult[]>(coalesceKey, async () => {
+    const results = await coalesceSearchRequest<SearchHit[]>(coalesceKey, async () => {
       switch (scope) {
         case "blog":
         case "posts":

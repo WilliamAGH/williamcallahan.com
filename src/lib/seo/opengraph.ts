@@ -35,7 +35,7 @@ import { envLogger } from "@/lib/utils/env-logger";
  * @see {@link "../../data/metadata.ts"} - Source of these values
  * @see {@link "https://ogp.me"} - OpenGraph protocol specification
  */
-export const BASE_OG_METADATA: OpenGraph = {
+export const BASE_OG_METADATA = {
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   type: "website",
@@ -51,7 +51,7 @@ export const BASE_OG_METADATA: OpenGraph = {
   ],
   locale: metadata.site.locale,
   siteName: metadata.site.name,
-};
+} satisfies OpenGraph;
 
 /**
  * Creates OpenGraph metadata specifically for article pages

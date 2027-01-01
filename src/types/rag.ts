@@ -32,7 +32,7 @@ export interface StaticContext {
  */
 export interface DynamicResult {
   scope: string;
-  title: string;
+  title: import("./schemas/search").SearchHit["title"];
   description: string;
   url: string;
   score: number;
@@ -97,7 +97,7 @@ export interface InventoryPaginationState {
   /** Per-section pagination positions */
   sections: Partial<Record<InventorySectionName, SectionPagination>>;
   /** Last section the user interacted with (for "next" command) */
-  lastRequestedSection?: InventorySectionName;
+  lastRequestedSection?: InventorySectionName | undefined;
   /** Timestamp for cache expiration */
   updatedAt: number;
 }
@@ -110,9 +110,9 @@ export interface BuildInventoryContextOptions {
   includeDynamic?: boolean;
   skipCache?: boolean;
   /** Conversation ID for stateful pagination */
-  conversationId?: string;
+  conversationId?: string | undefined;
   /** Pagination configuration */
-  pagination?: InventoryPaginationConfig;
+  pagination?: InventoryPaginationConfig | undefined;
   /** True when user requested next page (e.g., said "next" or "more") */
   isPaginationRequest?: boolean;
 }
@@ -169,7 +169,7 @@ export interface InventoryContextResult {
   text: string;
   tokenEstimate: number;
   status: InventoryStatus;
-  failedSections?: InventorySectionName[];
+  failedSections?: InventorySectionName[] | undefined;
   sections: InventorySectionSummary[];
   /** Pagination metadata when pagination is active */
   pagination?: InventoryPaginationMeta[];
@@ -204,7 +204,9 @@ export type RagScopeName =
 export type ScopeSearcher = (
   query: string,
   context?: import("./search").QueryEmbeddingContext,
-) => Promise<Array<{ title: string; description?: string; url: string; score: number }>>;
+) => Promise<
+  Array<Pick<import("./schemas/search").SearchHit, "title" | "description" | "url" | "score">>
+>;
 
 /**
  * Options for dynamic content retrieval.
@@ -240,7 +242,7 @@ export interface BuildContextOptions {
   inventoryMaxTokens?: number;
   skipInventoryCache?: boolean;
   /** Conversation ID for stateful pagination */
-  conversationId?: string;
+  conversationId?: string | undefined;
   /** Pagination configuration */
   inventoryPagination?: InventoryPaginationConfig;
   /** True when user requested next page */

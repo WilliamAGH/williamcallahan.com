@@ -41,7 +41,7 @@ const LOADING_MESSAGES = [
 ];
 
 /** Terminal-native loading indicator with cycling spinner and messages */
-export function ThinkingIndicator({ queueMessage }: { queueMessage?: string | null }) {
+export function ThinkingIndicator({ queueMessage }: { queueMessage?: string | null | undefined }) {
   const [spinnerIndex, setSpinnerIndex] = useState(0);
   const [messageIndex, setMessageIndex] = useState(0);
   const [dots, setDots] = useState("");

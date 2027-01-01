@@ -25,10 +25,7 @@ const ensureWindows1252TextDecoder = (() => {
       })();
 
     if (!supportsWindows1252) {
-      // The polyfill is structurally compatible but TypeScript cannot verify it;
-      // bridge through unknown to avoid the double-cast pattern.
-      const polyfillConstructor: unknown = sinonTextEncoding.TextDecoder;
-      globalThis.TextDecoder = polyfillConstructor as typeof globalThis.TextDecoder;
+      globalThis.TextDecoder = sinonTextEncoding.TextDecoder;
     }
 
     patched = true;

@@ -298,19 +298,21 @@ export interface SchemaParams {
   description: string;
   datePublished: PacificDateString;
   dateModified: PacificDateString;
-  image?: {
-    url: string;
-    width?: number;
-    height?: number;
-    caption?: string;
-  };
-  images?: string[];
+  image?:
+    | {
+        url: string;
+        width?: number;
+        height?: number;
+        caption?: string;
+      }
+    | undefined;
+  images?: string[] | undefined;
   breadcrumbs?: Array<{
     path: string;
     name: string;
   }>;
   articleBody?: string;
-  keywords?: string[];
+  keywords?: string[] | undefined;
   authors?: Array<{
     name: string;
     url?: string;
@@ -329,14 +331,15 @@ export interface SchemaParams {
     | "newsarticle"
     | "software"
     | "bookmark-item"
-    | "bookmark-collection";
-  itemList?: Array<{ url: string; position: number }>;
-  profileMetadata?: {
-    bio?: string;
-    alternateName?: string;
-    identifier?: string;
-    profileImage?: string;
-  };
+    | "bookmark-collection"
+    | undefined;
+  itemList?: Array<{ url: string; position: number }> | undefined;
+  profileMetadata?: Partial<
+    Pick<
+      import("./metadata").ProfilePageMetadata,
+      "bio" | "alternateName" | "identifier" | "profileImage"
+    >
+  >;
   softwareMetadata?: {
     name: string;
     operatingSystem?: string;
@@ -347,7 +350,7 @@ export interface SchemaParams {
     ratingValue?: number;
     ratingCount?: number;
     downloadUrl?: string;
-    softwareVersion?: string;
-    screenshot?: string | string[];
+    softwareVersion?: string | undefined;
+    screenshot?: string | string[] | undefined;
   };
 }

@@ -52,7 +52,7 @@ function buildClientCacheKey(apiBaseUrl: string, apiKey: string): string {
   return `${apiBaseUrl}::${keyHash}`;
 }
 
-function resolveClient(args: { baseUrl: string; apiKey?: string }): OpenAIClient {
+function resolveClient(args: { baseUrl: string; apiKey?: string | undefined }): OpenAIClient {
   const apiBaseUrl = buildOpenAiApiBaseUrl(args.baseUrl);
   const apiKey = args.apiKey?.trim();
   if (!apiKey) {
@@ -188,7 +188,7 @@ export function assertOpenAiCompatibleResponsesSucceeded(
 
 export async function callOpenAiCompatibleChatCompletions(args: {
   baseUrl: string;
-  apiKey?: string;
+  apiKey?: string | undefined;
   request: OpenAiCompatibleChatCompletionsRequest;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;
@@ -207,7 +207,7 @@ export async function callOpenAiCompatibleChatCompletions(args: {
 
 export async function streamOpenAiCompatibleChatCompletions(args: {
   baseUrl: string;
-  apiKey?: string;
+  apiKey?: string | undefined;
   request: OpenAiCompatibleChatCompletionsRequest;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;
@@ -264,7 +264,7 @@ export async function streamOpenAiCompatibleChatCompletions(args: {
 
 export async function callOpenAiCompatibleResponses(args: {
   baseUrl: string;
-  apiKey?: string;
+  apiKey?: string | undefined;
   request: OpenAiCompatibleResponsesRequest;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;
@@ -286,7 +286,7 @@ export async function callOpenAiCompatibleResponses(args: {
 
 export async function streamOpenAiCompatibleResponses(args: {
   baseUrl: string;
-  apiKey?: string;
+  apiKey?: string | undefined;
   request: OpenAiCompatibleResponsesRequest;
   tier: OpenAiCompatibleTier;
   workload: OpenAiCompatibleWorkload;

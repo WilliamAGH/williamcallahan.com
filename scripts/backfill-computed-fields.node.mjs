@@ -24,6 +24,7 @@ import postgres from "postgres";
 const PRODUCTION_ENVIRONMENT = "production";
 const READING_SPEED_WPM = 200;
 
+/** @param {string} name */
 function readRequiredEnv(name) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`${name} is required.`);
@@ -44,6 +45,7 @@ function resolveWriteEnvironment() {
   return { environment: "unknown", source: "environment-default" };
 }
 
+/** @param {string} operation */
 function assertDatabaseWriteAllowed(operation) {
   const { environment, source } = resolveWriteEnvironment();
   if (environment === PRODUCTION_ENVIRONMENT) return;
@@ -53,11 +55,13 @@ function assertDatabaseWriteAllowed(operation) {
   );
 }
 
+/** @param {string | null} text */
 function computeWordCount(text) {
   if (typeof text !== "string" || text.trim().length === 0) return null;
   return text.trim().split(/\s+/).length;
 }
 
+/** @param {number | null} wordCount */
 function computeReadingTime(wordCount) {
   if (wordCount === null || wordCount === 0) return null;
   return Math.ceil(wordCount / READING_SPEED_WPM);
@@ -67,13 +71,13 @@ const args = process.argv.slice(2);
 const DRY_RUN = args.includes("--dry-run");
 const FORCE = args.includes("--force");
 const idsIndex = args.indexOf("--ids");
-const TARGET_IDS =
-  idsIndex !== -1 && args[idsIndex + 1]
-    ? args[idsIndex + 1]
-        .split(",")
-        .map((id) => id.trim())
-        .filter((id) => id.length > 0)
-    : null;
+const idsArg = idsIndex === -1 ? undefined : args[idsIndex + 1];
+const TARGET_IDS = idsArg
+  ? idsArg
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id.length > 0)
+  : null;
 
 async function main() {
   if (!DRY_RUN) {
@@ -90,11 +94,13 @@ async function main() {
   console.log();
 
   try {
+    // Preserve the legacy text sent for --ids; using a typed array would change it.
+    /** @type {{ id: string, scraped_content_text: string | null, word_count: number | null, reading_time: number | null }[]} */
     const rows = TARGET_IDS
       ? await sql`
           SELECT id, scraped_content_text, word_count, reading_time
           FROM bookmarks
-          WHERE id = ANY(${sql.array(TARGET_IDS, "text")})
+          WHERE id = ANY(${TARGET_IDS.join(",")})
           ORDER BY id ASC
         `
       : FORCE
@@ -152,6 +158,7 @@ async function main() {
     console.log(`  Total processed:         ${rows.length}`);
 
     if (!DRY_RUN && updated > 0) {
+      /** @type {[{ with_wc: string, with_rt: string, avg_wc: number | null, avg_rt: number | null, total: string }]} */
       const stats = await sql`
         SELECT
           count(*) FILTER (WHERE word_count IS NOT NULL) as with_wc,
@@ -172,7 +179,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+main().catch((/** @type {unknown} */ error) => {
   console.error("[FATAL]", error);
   process.exit(1);
 });
