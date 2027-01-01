@@ -52,8 +52,8 @@ const stableRelatedContentTieBreak = (
 function applyFilters(
   items: RelatedContentSuggestion[],
   options: {
-    includeTypes?: readonly string[];
-    excludeTypes?: readonly string[];
+    includeTypes?: readonly string[] | undefined;
+    excludeTypes?: readonly string[] | undefined;
     excludeIds?: readonly string[];
     excludeTags?: readonly string[];
     sourceType: string;
@@ -154,9 +154,10 @@ async function selectRelatedContent({
   sourceId,
   sourceSlug,
   options = NO_RELATED_CONTENT_OPTIONS,
-}: Pick<RelatedContentProps, "sourceType" | "sourceId" | "sourceSlug" | "options">): Promise<
-  RelatedContentSuggestion[]
-> {
+}: Pick<RelatedContentProps, "sourceType" | "sourceId"> & {
+  sourceSlug: RelatedContentProps["sourceSlug"];
+  options: RelatedContentProps["options"];
+}): Promise<RelatedContentSuggestion[]> {
   "use cache";
   cacheLife("hours");
   cacheTag(RELATED_CONTENT_CACHE_TAG);

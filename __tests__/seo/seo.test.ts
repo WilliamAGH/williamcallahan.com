@@ -35,28 +35,27 @@ describe("Blog collection graph", () => {
     const document = new DOMParser().parseFromString(html, "text/html");
     const script = document.querySelector('script[type="application/ld+json"]');
     const graph: unknown = JSON.parse(script?.textContent ?? "null");
-    expect(graph).toMatchObject({
-      "@graph": expect.arrayContaining([
-        expect.objectContaining({
-          "@type": "CollectionPage",
-          mainEntity: {
-            "@type": "ItemList",
-            itemListElement: [
-              {
-                "@type": "ListItem",
-                position: 1,
-                url: "https://williamcallahan.com/blog/published-first",
-              },
-              {
-                "@type": "ListItem",
-                position: 2,
-                url: "https://williamcallahan.com/blog/published-last",
-              },
-            ],
-          },
-        }),
-      ]),
-    });
+    const collection: unknown = expect.arrayContaining([
+      expect.objectContaining({
+        "@type": "CollectionPage",
+        mainEntity: {
+          "@type": "ItemList",
+          itemListElement: [
+            {
+              "@type": "ListItem",
+              position: 1,
+              url: "https://williamcallahan.com/blog/published-first",
+            },
+            {
+              "@type": "ListItem",
+              position: 2,
+              url: "https://williamcallahan.com/blog/published-last",
+            },
+          ],
+        },
+      }),
+    ]);
+    expect(graph).toMatchObject({ "@graph": collection });
     expect(
       Array.from(document.querySelectorAll("h2 a"), (link) => link.getAttribute("href")),
     ).toEqual(["/blog/published-first", "/blog/draft", "/blog/published-last"]);
@@ -70,12 +69,14 @@ describe("Blog collection graph", () => {
     );
     const script = document.querySelector('script[type="application/ld+json"]');
     const graph: unknown = JSON.parse(script?.textContent ?? "null");
-    expect(graph).not.toMatchObject({
-      "@graph": expect.arrayContaining([expect.objectContaining({ "@type": "CollectionPage" })]),
-    });
-    expect(graph).toMatchObject({
-      "@graph": expect.arrayContaining([expect.objectContaining({ "@type": "Person" })]),
-    });
+    const collection: unknown = expect.arrayContaining([
+      expect.objectContaining({ "@type": "CollectionPage" }),
+    ]);
+    const person: unknown = expect.arrayContaining([
+      expect.objectContaining({ "@type": "Person" }),
+    ]);
+    expect(graph).not.toMatchObject({ "@graph": collection });
+    expect(graph).toMatchObject({ "@graph": person });
   });
 });
 
@@ -98,13 +99,14 @@ describe("JsonLdScript", () => {
     );
 
     expect(scriptContent).not.toBeNull();
-    if (!scriptContent) {
+    const scriptBody = scriptContent?.[1];
+    if (scriptBody === undefined) {
       throw new Error("JSON-LD script did not render");
     }
 
     expect(html).not.toContain("self.__next_s");
-    expect(scriptContent[1]).toContain("\\u003c/script>");
-    expect(JSON.parse(scriptContent[1])).toEqual(data);
+    expect(scriptBody).toContain("\\u003c/script>");
+    expect<unknown>(JSON.parse(scriptBody)).toEqual(data);
   });
 
   it.each([false, true])(
@@ -122,8 +124,8 @@ describe("JsonLdScript", () => {
           key: "article",
           mode: activeRoute === "article" ? "visible" : "hidden",
           children: [
-            createElement(JsonLdScript, { data: articleGraph }),
-            createElement(JsonLdScript, { data: softwareGraph }),
+            createElement(JsonLdScript, { key: "article", data: articleGraph }),
+            createElement(JsonLdScript, { key: "software", data: softwareGraph }),
           ],
         });
         const tagActivity = createActivity({
@@ -148,7 +150,7 @@ describe("JsonLdScript", () => {
       const readGraphs = () =>
         Array.from(
           document.querySelectorAll<HTMLScriptElement>('script[type="application/ld+json"]'),
-          (script) => JSON.parse(script.textContent ?? ""),
+          (script): unknown => JSON.parse(script.textContent ?? ""),
         );
 
       expect(readGraphs()).toEqual([articleGraph, softwareGraph]);
@@ -182,7 +184,7 @@ describe("JsonLdScript", () => {
 
     const script = container.querySelector<HTMLScriptElement>('script[type="application/ld+json"]');
     expect(script).not.toBeNull();
-    expect(JSON.parse(script?.textContent ?? "")).toEqual(data);
+    expect<unknown>(JSON.parse(script?.textContent ?? "")).toEqual(data);
   });
 
   it("keeps a client-mounted hidden Activity semantically inert", () => {
@@ -198,7 +200,7 @@ describe("JsonLdScript", () => {
     expect(document.querySelector('script[type="application/ld+json"]')).toBeNull();
     const inactiveScript = document.querySelector('script[type="application/json"]');
     expect(inactiveScript).not.toBeNull();
-    expect(JSON.parse(inactiveScript?.textContent ?? "")).toEqual(data);
+    expect<unknown>(JSON.parse(inactiveScript?.textContent ?? "")).toEqual(data);
   });
 });
 

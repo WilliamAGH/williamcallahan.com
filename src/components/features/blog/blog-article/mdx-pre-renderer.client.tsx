@@ -23,7 +23,12 @@ const useIsInMacOSFrame = () => useContext(MacOSFrameContext);
  * @param props - Pre element props from MDX
  * @returns Either MDXCodeBlock (for proper code) or fallback pre styling
  */
-export const PreRenderer = (props: ComponentProps<"pre">) => {
+export const PreRenderer = (
+  props: ComponentProps<"pre"> & {
+    "data-language"?: unknown;
+    "data-rehype-pretty-code-fragment"?: unknown;
+  },
+) => {
   const isInMacOSFrame = useIsInMacOSFrame();
 
   let isProperCodeBlock = false;

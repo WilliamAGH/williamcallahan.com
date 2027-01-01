@@ -41,7 +41,7 @@ function BlogWindowContent({
   onMinimize: () => void;
   onMaximize: () => void;
   contentRef: React.RefObject<HTMLDivElement | null>;
-  windowTitle?: string;
+  windowTitle?: string | undefined;
 }): React.JSX.Element {
   const isMaximized = windowState === "maximized";
 
@@ -90,7 +90,7 @@ function BlogWindowContent({
 export function BlogWindow({
   children,
   windowTitle,
-}: BlogWindowClientProps & { windowTitle?: string }) {
+}: BlogWindowClientProps & { windowTitle?: string | undefined }) {
   // Ref for the content container
   const contentRef = useRef<HTMLDivElement>(null);
 

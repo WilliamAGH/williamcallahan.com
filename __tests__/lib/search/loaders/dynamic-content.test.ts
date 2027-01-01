@@ -33,7 +33,7 @@ describe("Dynamic Content Loaders", () => {
       // Search to verify document is indexed
       const results = index.search("Example Article");
       expect(results.length).toBeGreaterThan(0);
-      expect(results[0].id).toBe("abc12345-6789-0123-4567-890abcdef012");
+      expect(results[0]?.id).toBe("abc12345-6789-0123-4567-890abcdef012");
     });
 
     it("indexes titles with special characters", () => {

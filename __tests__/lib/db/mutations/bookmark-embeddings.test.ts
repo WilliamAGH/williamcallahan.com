@@ -158,8 +158,9 @@ describe("backfillBookmarkEmbeddings", () => {
 
     expect(mocks.upsertBookmarks).toHaveBeenCalledWith(bookmarks);
     expect(mocks.embed).toHaveBeenCalledOnce();
+    const stringInput: unknown = expect.arrayContaining([expect.any(String)]);
     expect(mocks.embed.mock.calls[0]?.[0]).toMatchObject({
-      input: expect.arrayContaining([expect.any(String)]),
+      input: stringInput,
       retry: { maxRetries: 2, baseDelayMs: 1_000, maxDelayMs: 15_000 },
     });
     expect(renderExecuteSql(0).params).toContain(BOOKMARK_EMBEDDING_BATCH_SIZE);

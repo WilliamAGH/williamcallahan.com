@@ -48,7 +48,7 @@ vi.mock("@/lib/db/queries/hybrid-search-books-blog", () => ({
 
 // Mock console methods to check for duplicate warnings
 const originalWarn = console.warn;
-const warnSpy = vi.fn<typeof console.warn>();
+const warnSpy = vi.fn<(message?: string, ...details: unknown[]) => void>();
 
 beforeEach(() => {
   console.warn = warnSpy;
@@ -154,14 +154,10 @@ describe("Search Deduplication", () => {
       await searchBlogPostsServerSide("example");
 
       // Should not warn about duplicates if none exist
-      const duplicateWarnings = warnSpy.mock.calls.filter((call) =>
-        call[0]?.includes("duplicate ID"),
-      );
-
-      // If there are duplicate warnings, that's what we're testing for
-      if (duplicateWarnings.length > 0) {
-        expect(duplicateWarnings[0][0]).toContain("[Search]");
-        expect(duplicateWarnings[0][0]).toContain("duplicate ID(s) detected");
+      const warning = warnSpy.mock.calls.find((call) => call[0]?.includes("duplicate ID"));
+      if (warning) {
+        expect(warning[0]).toContain("[Search]");
+        expect(warning[0]).toContain("duplicate ID(s) detected");
       }
     });
 
@@ -178,8 +174,6 @@ describe("Search Deduplication", () => {
   describe("Investments Search", () => {
     it("should handle investments search", async () => {
       const results = await searchInvestments("");
-
-      // Check for any duplicate warnings
       warnSpy.mock.calls.filter((call) => call[0]?.includes("duplicate ID"));
 
       // The function should work regardless of duplicates
@@ -199,8 +193,6 @@ describe("Search Deduplication", () => {
   describe("Experience Search", () => {
     it("should handle experience search", async () => {
       const results = await searchExperience("");
-
-      // Check for any duplicate warnings
       warnSpy.mock.calls.filter((call) => call[0]?.includes("duplicate ID"));
 
       // The function should work regardless of duplicates
@@ -220,8 +212,6 @@ describe("Search Deduplication", () => {
   describe("Education Search", () => {
     it("should handle education search with combined data", async () => {
       const results = await searchEducation("");
-
-      // Check for any duplicate warnings
       warnSpy.mock.calls.filter((call) => call[0]?.includes("duplicate ID"));
 
       // The function should work regardless of duplicates

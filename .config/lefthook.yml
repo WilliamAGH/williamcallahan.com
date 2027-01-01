@@ -7,7 +7,7 @@ pre-commit:
   commands:
     oxlint:
       priority: 1
-      glob: "*.{js,jsx,ts,tsx}"
+      glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
       run: pnpm exec oxlint --type-aware --fix {staged_files}
       stage_fixed: true
     oxfmt:

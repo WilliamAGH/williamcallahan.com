@@ -70,8 +70,16 @@ export const AnchorRenderer = (props: ComponentProps<"a">) => {
     );
   }
   if (href.startsWith("/")) {
+    const { onClick, onMouseEnter, onTouchStart, ...linkProps } = rest;
     return (
-      <Link href={href} {...rest} className={className}>
+      <Link
+        href={href}
+        {...linkProps}
+        {...(onClick === undefined ? {} : { onClick })}
+        {...(onMouseEnter === undefined ? {} : { onMouseEnter })}
+        {...(onTouchStart === undefined ? {} : { onTouchStart })}
+        className={className}
+      >
         {normalizedChildren}
       </Link>
     );

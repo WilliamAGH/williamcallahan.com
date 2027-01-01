@@ -10,40 +10,68 @@
 
 import { BLOG_POST_EMBEDDING_FIELDS } from "../src/lib/db/embedding-field-specs-content.ts";
 
+/**
+ * @template {import("drizzle-orm").Table} Table
+ * @typedef {import("drizzle-orm").InferSelectModel<Table, { dbColumnNames: true }>} SqlRow
+ */
+/** @import { ArtifactJson } from "./migrate-s3-data-to-pg.node.mjs" */
+/** @typedef {Pick<SqlRow<typeof import("../src/lib/db/schema/ai-analysis.ts").aiAnalysisLatest>, "domain" | "entity_id"> & {payload: ArtifactJson}} AiAnalysisRow */
+/** @typedef {Pick<SqlRow<typeof import("../src/lib/db/schema/opengraph.ts").opengraphMetadata>, "url_hash" | "url"> & {payload: ArtifactJson}} OgRow */
+/** @typedef {Pick<SqlRow<typeof import("../src/lib/db/schema/thoughts.ts").thoughts>, "id" | "title" | "content" | "category" | "tags">} ThoughtRow */
+/** @typedef {Pick<SqlRow<typeof import("../src/lib/db/schema/investments.ts").investments>, "id" | "name" | "description" | "category" | "stage" | "location" | "type" | "invested_year"> & {status: string, operating_status: string, accelerator: ArtifactJson}} InvestmentRow */
+/** @typedef {Pick<SqlRow<typeof import("../src/lib/db/schema/books-individual.ts").booksIndividual>, "id" | "title" | "subtitle" | "publisher" | "description" | "ai_summary" | "thoughts"> & {authors: ArtifactJson, genres: ArtifactJson}} BookRow */
+/** @typedef {Pick<SqlRow<typeof import("../src/lib/db/schema/blog-posts.ts").blogPosts>, "id" | "title" | "excerpt" | "author_name" | "raw_content"> & {tags: ArtifactJson; [column: string]: unknown}} BlogPostRow */
+/** @typedef {Pick<SqlRow<typeof import("../src/lib/db/schema/projects.ts").projects>, "id" | "name" | "description" | "short_summary" | "url" | "github_url" | "note"> & {tags: ArtifactJson, tech_stack: ArtifactJson}} ProjectRow */
+
+/** @param {unknown} candidate */
+function trimmedStrings(candidate) {
+  if (!Array.isArray(candidate)) return [];
+  /** @type {readonly unknown[]} */
+  const entries = candidate;
+  return entries.flatMap((entry) =>
+    typeof entry === "string" && entry.trim() ? [entry.trim()] : [],
+  );
+}
+
+/** @param {AiAnalysisRow} row */
 export function buildAiAnalysisText(row) {
   const payload = row.payload;
-  if (!payload || typeof payload !== "object") return null;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
   const sections = [];
   const analysis = payload.analysis ?? payload;
+  if (typeof analysis !== "object" || Array.isArray(analysis)) return null;
   if (typeof analysis.summary === "string" && analysis.summary.trim())
     sections.push(`AI Analysis Summary: ${analysis.summary.trim()}`);
-  const highlights = analysis.highlights ?? analysis.keyHighlights;
-  if (Array.isArray(highlights)) {
-    const items = highlights.filter((h) => typeof h === "string" && h.trim()).map((h) => h.trim());
-    if (items.length > 0) sections.push(`AI Analysis Key Points: ${items.join("; ")}`);
-  }
-  const themes = analysis.keyThemes ?? analysis.themes;
-  if (Array.isArray(themes)) {
-    const items = themes.filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim());
-    if (items.length > 0) sections.push(`AI Analysis Themes: ${items.join("; ")}`);
-  }
+  const highlights = trimmedStrings(analysis.highlights ?? analysis.keyHighlights);
+  if (highlights.length > 0) sections.push(`AI Analysis Key Points: ${highlights.join("; ")}`);
+  const themes = trimmedStrings(analysis.keyThemes ?? analysis.themes);
+  if (themes.length > 0) sections.push(`AI Analysis Themes: ${themes.join("; ")}`);
   return sections.length > 0 ? sections.join("\n") : null;
 }
 
+/** @param {OgRow["payload"]} payload */
+export function readOgTitle(payload) {
+  if (payload && typeof payload === "object" && !Array.isArray(payload))
+    return payload.title ?? payload.ogTitle;
+  return undefined;
+}
+
+/** @param {OgRow} row */
 export function buildOgText(row) {
   const payload = row.payload;
   if (!payload || typeof payload !== "object") return null;
   const sections = [];
-  const title = payload.title ?? payload.ogTitle;
+  const title = readOgTitle(payload);
   if (typeof title === "string" && title.trim())
     sections.push(`OpenGraph Page Title: ${title.trim()}`);
-  const desc = payload.description ?? payload.ogDescription;
+  const desc = Array.isArray(payload) ? undefined : (payload.description ?? payload.ogDescription);
   if (typeof desc === "string" && desc.trim())
     sections.push(`OpenGraph Page Description: ${desc.trim()}`);
   if (typeof row.url === "string" && row.url.trim()) sections.push(`Page URL: ${row.url.trim()}`);
   return sections.length > 0 ? sections.join("\n") : null;
 }
 
+/** @param {ThoughtRow} row */
 export function buildThoughtText(row) {
   const sections = [`Thought Title: ${row.title}`];
   if (typeof row.content === "string" && row.content.trim())
@@ -55,6 +83,7 @@ export function buildThoughtText(row) {
   return sections.join("\n");
 }
 
+/** @param {InvestmentRow} row */
 export function buildInvestmentText(row) {
   const sections = [`Company Name: ${row.name}`];
   if (typeof row.description === "string" && row.description.trim())
@@ -68,7 +97,7 @@ export function buildInvestmentText(row) {
     sections.push(`Company Headquarters: ${row.location.trim()}`);
   sections.push(`Investment Vehicle: ${row.type}`);
   sections.push(`Year of Investment: ${row.invested_year}`);
-  if (row.accelerator && typeof row.accelerator === "object") {
+  if (row.accelerator && typeof row.accelerator === "object" && !Array.isArray(row.accelerator)) {
     if (row.accelerator.program)
       sections.push(`Startup Accelerator Program: ${row.accelerator.program}`);
     if (row.accelerator.batch) sections.push(`Accelerator Cohort: ${row.accelerator.batch}`);
@@ -76,6 +105,7 @@ export function buildInvestmentText(row) {
   return sections.join("\n");
 }
 
+/** @param {BookRow} row */
 export function buildBookText(row) {
   const sections = [`Book Title: ${row.title}`];
   if (typeof row.subtitle === "string" && row.subtitle.trim())
@@ -95,25 +125,25 @@ export function buildBookText(row) {
   return sections.join("\n");
 }
 
+/** @param {string} sourceKey */
 function toDatabaseColumnName(sourceKey) {
   return sourceKey
     .replaceAll(".", "_")
     .replace(/[A-Z]/g, (character) => `_${character.toLowerCase()}`);
 }
 
+/** @param {unknown} value */
 function getEmbeddingValue(value) {
   if (typeof value === "string") {
     const trimmed = value.trim();
     return trimmed.length > 0 ? trimmed : null;
   }
 
-  if (!Array.isArray(value)) return null;
-  const values = value
-    .filter((item) => typeof item === "string" && item.trim())
-    .map((item) => item.trim());
+  const values = trimmedStrings(value);
   return values.length > 0 ? values.join(", ") : null;
 }
 
+/** @param {BlogPostRow} row */
 export function buildBlogPostText(row) {
   const sections = [];
   for (const field of BLOG_POST_EMBEDDING_FIELDS) {
@@ -130,6 +160,7 @@ export function buildBlogPostText(row) {
   return sections.join("\n");
 }
 
+/** @param {ProjectRow} row */
 export function buildProjectText(row) {
   const sections = [`Project Name: ${row.name}`];
   if (typeof row.short_summary === "string" && row.short_summary.trim())

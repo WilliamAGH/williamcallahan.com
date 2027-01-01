@@ -108,8 +108,9 @@ async function run(fixture: Fixture, args: string[], env: Record<string, string>
   let output = "";
   child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  const [code] = await once(child, "close");
-  return { code: code as number, output, calls: await readFile(fixture.log, "utf8") };
+  const closed: unknown[] = await once(child, "close");
+  const [code] = closed;
+  return { code, output, calls: await readFile(fixture.log, "utf8") };
 }
 
 async function dispose(fixture: Fixture) {

@@ -332,14 +332,11 @@ describe("OpenAI-Compatible AI configuration and browser client", () => {
         "AI chat expected text/event-stream",
       );
 
+      const sseHeadersMatcher: unknown = expect.objectContaining({ Accept: "text/event-stream" });
       expect(fetchMock).toHaveBeenNthCalledWith(
         2,
         "/api/ai/chat/terminal_chat",
-        expect.objectContaining({
-          headers: expect.objectContaining({
-            Accept: "text/event-stream",
-          }),
-        }),
+        expect.objectContaining({ headers: sseHeadersMatcher }),
       );
     });
   });

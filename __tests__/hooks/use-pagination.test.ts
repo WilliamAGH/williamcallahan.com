@@ -1,10 +1,12 @@
 import { renderHook, act } from "@testing-library/react";
 import { usePagination } from "@/hooks/use-pagination";
-import useSWRInfinite, { type SWRInfiniteResponse } from "swr/infinite";
+import useSWRInfinite, { type SWRInfiniteKeyLoader, type SWRInfiniteResponse } from "swr/infinite";
 import type { PaginatedResponse } from "@/types/lib";
 import type { UnifiedBookmark } from "@/types/schemas/bookmark";
 
-type BookmarkPagesResponse = SWRInfiniteResponse<PaginatedResponse<UnifiedBookmark>>;
+type BookmarkPage = PaginatedResponse<UnifiedBookmark> | null;
+type BookmarkKeyLoader = SWRInfiniteKeyLoader<BookmarkPage, string | null>;
+type BookmarkPagesResponse = SWRInfiniteResponse<BookmarkPage, Error>;
 
 // Mock SWR
 vi.mock("swr/infinite");
@@ -21,7 +23,7 @@ const mockItems: UnifiedBookmark[] = Array.from({ length: 50 }, (_, i) => ({
 }));
 
 describe("usePagination", () => {
-  const mockUseSWRInfinite = vi.mocked(useSWRInfinite<PaginatedResponse<UnifiedBookmark>>);
+  const mockUseSWRInfinite = vi.mocked(useSWRInfinite<BookmarkPage, Error, BookmarkKeyLoader>);
   const mockApiUrl = "/api/test-items";
 
   beforeEach(() => {
@@ -185,17 +187,19 @@ describe("usePagination", () => {
     const initialItems = mockItems.slice(0, 10);
 
     mockUseSWRInfinite.mockImplementation((_getKey, _fetcher, options) => {
-      expect(options?.fallbackData).toBeDefined();
-      expect(options?.fallbackData?.[0].data).toHaveLength(10);
+      const fallbackData = options?.fallbackData;
+      expect(fallbackData).toBeDefined();
+      if (!Array.isArray(fallbackData)) throw new Error("Expected synchronous SWR fallback pages.");
+      expect(fallbackData[0]?.data).toHaveLength(10);
       return {
-        data: options?.fallbackData,
+        data: fallbackData,
         error: undefined,
         size: 1,
         setSize: vi.fn<BookmarkPagesResponse["setSize"]>(),
         mutate: vi.fn<() => Promise<undefined>>(),
         isValidating: false,
         isLoading: false,
-      } as any;
+      };
     });
 
     const { result } = renderHook(() =>
@@ -227,7 +231,8 @@ describe("usePagination", () => {
     );
 
     // Get the getKey function passed to SWR
-    const getKey = mockUseSWRInfinite.mock.calls[0][0];
+    const getKey = mockUseSWRInfinite.mock.calls[0]?.[0];
+    if (!getKey) throw new Error("Expected pagination to pass a key loader to SWR.");
 
     // Call it to get the URL
     const url = getKey(0, null);

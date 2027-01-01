@@ -52,10 +52,10 @@ try {
   console.log("[TEST] ✅ Test cron job created successfully");
   console.log("[TEST] Starting test job for 15 seconds...");
 
-  testJob.start();
+  void testJob.start();
 
   setTimeout(() => {
-    testJob.stop();
+    void testJob.stop();
     console.log("[TEST] ✅ All tests passed! Scheduler should be able to start.");
     process.exit(0);
   }, 15000);

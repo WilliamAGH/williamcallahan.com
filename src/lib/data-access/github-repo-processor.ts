@@ -49,14 +49,14 @@ async function fetchRepoStats(
   githubRepoOwner: string,
   signal?: AbortSignal,
   requestConfig?: {
-    etag?: string;
-    rateLimitTracker?: GitHubRateLimitTracker;
+    etag?: string | undefined;
+    rateLimitTracker?: GitHubRateLimitTracker | undefined;
   },
 ): Promise<{
   stats: RepoRawWeeklyStat[];
   status: RepoWeeklyStatCache["status"];
   notModified: boolean;
-  etag?: string | null;
+  etag?: string | null | undefined;
 }> {
   let notModified = false;
   let capturedEtag: string | null | undefined;

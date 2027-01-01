@@ -10,7 +10,6 @@ vi.mock("@/lib/data-access/opengraph", () => ({
 
 import { getOpenGraphData } from "@/lib/data-access/opengraph";
 import type { OgResult } from "@/types/opengraph";
-import type { MockedFunction } from "vitest";
 
 // Helper supplying mandatory OgResult fields so we don't repeat ourselves
 const baseOg = (): Pick<OgResult, "timestamp" | "source" | "imageUrl"> => ({
@@ -19,8 +18,7 @@ const baseOg = (): Pick<OgResult, "timestamp" | "source" | "imageUrl"> => ({
   imageUrl: null,
 });
 
-// Cast to Vitest mocked function for proper typing
-const mockGetOpenGraphData = getOpenGraphData as MockedFunction<typeof getOpenGraphData>;
+const mockGetOpenGraphData = vi.mocked(getOpenGraphData);
 
 describe("lib/data-access/opengraph.ts functionality", () => {
   beforeEach(() => {
@@ -40,6 +38,7 @@ describe("lib/data-access/opengraph.ts functionality", () => {
   describe("OpenGraph data extraction", () => {
     it("should handle successful OpenGraph extraction", async () => {
       const mockOpenGraphData = {
+        ...baseOg(),
         title: "Railway - Deploy code with zero configuration",
         description: "Railway makes it easy to deploy and scale applications",
         imageUrl: "https://railway.app/og-image.png",
@@ -48,7 +47,7 @@ describe("lib/data-access/opengraph.ts functionality", () => {
         siteName: "Railway",
       };
 
-      mockGetOpenGraphData.mockResolvedValue(mockOpenGraphData as any);
+      mockGetOpenGraphData.mockResolvedValue(mockOpenGraphData);
 
       const result = await getOpenGraphData("https://railway.app");
 
@@ -131,9 +130,9 @@ describe("lib/data-access/opengraph.ts functionality", () => {
         expect(() => new URL(url)).toThrow(/Invalid URL/);
       }
 
-      // Test null and undefined separately
-      expect(() => new URL(null as any)).toThrow(/Invalid URL/);
-      expect(() => new URL(undefined as any)).toThrow(/Invalid URL/);
+      // URL coerces null and undefined to input strings.
+      expect(() => new URL(String(null))).toThrow(/Invalid URL/);
+      expect(() => new URL(String(undefined))).toThrow(/Invalid URL/);
 
       // These are technically valid URLs (relative, different protocols, etc.)
       const technicallyValidUrls = [
@@ -151,7 +150,7 @@ describe("lib/data-access/opengraph.ts functionality", () => {
 
   describe("OpenGraph data structure validation", () => {
     it("should validate standard OpenGraph properties", () => {
-      const standardProperties = ["title", "description", "imageUrl", "url", "siteName"];
+      const standardProperties = ["title", "description", "imageUrl", "url", "siteName"] as const;
 
       const mockData: OgResult = {
         url: "https://example.com",
@@ -165,7 +164,7 @@ describe("lib/data-access/opengraph.ts functionality", () => {
 
       for (const property of standardProperties) {
         expect(mockData).toHaveProperty(property);
-        expect(mockData[property as keyof typeof mockData]).toBeTruthy();
+        expect(mockData[property]).toBeTruthy();
       }
     });
 

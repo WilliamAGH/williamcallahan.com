@@ -502,7 +502,6 @@ File/Path Functionality Description
 - [x] `education.ts` `education` - Types for education and certifications
 - [x] `env.d.ts` `config` - Environment variable type definitions
 - [x] `error.ts` `log-error-debug-handling` - Types for custom errors
-- [x] `eslint-custom-types.d.ts` `linting-formatting` - Custom types for ESLint configuration
 - [x] `experience.ts` `experience` - Types for professional experience
 - [x] `investment.ts` `investments` - Types for investments
 - [x] `logo.ts` `image-handling` - Types for logos
@@ -558,17 +557,14 @@ File/Path Functionality Description
 - [x] `.browserslistrc` `config` - Browserslist configuration
 - [x] `.hintrc` `config` - webhint configuration
 - [x] `.remarkrc.mjs` `config` - Remark (Markdown processor) configuration
-- [x] `biome.json` `linting-formatting` - Biome (linter/formatter) configuration
 - [x] `blog-render-canaries.ts` `blog` - Single two-entry article render canary catalog shared by browser and production smoke checks
 - [x] `drizzle.config.ts` `data-access` - Drizzle Kit configuration for PostgreSQL schema sync
-- [x] **eslint/** `linting-formatting` - ESLint custom rules (project-specific)
-  - [x] **rules/** (empty — `no-duplicate-types` moved to `scripts/check-duplicate-types.ts`)
-- [x] `eslint.config.ts` `linting-formatting` - ESLint flat configuration
 - [x] `oxfmtrc.json` `linting-formatting` - Oxfmt (formatter) configuration
 - [x] `playwright.config.ts` `testing-config` - Isolated Chromium E2E server, artifact, and browser configuration for async blog route rendering
 - [x] **oxlint/** `linting-formatting` - Oxlint JS plugins (experimental)
   - [x] **js-plugins/**
     - [x] `s3-no-hardcoded-images.mjs` `image-handling` - Prevents hardcoded `/images/*` usage; enforces `getStaticImageUrl()`
+    - [x] `source-conventions.mjs` `linting-formatting` - Keeps types in `src/types` and bans `@ts-ignore` in JavaScript
 - [x] `sgconfig.yml` `linting-formatting` - ast-grep root configuration
 - [x] `stylelint.config.js` `linting-formatting` - Stylelint CSS linter configuration
 - [x] `happydom.ts` `testing-config` - Happy DOM (test environment) configuration

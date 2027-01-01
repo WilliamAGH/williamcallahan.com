@@ -72,9 +72,9 @@ describe("Tag Utility Functions", () => {
     });
 
     it("should handle invalid input", () => {
-      expect(normalizeTagsToStrings(null as any)).toEqual([]);
-      expect(normalizeTagsToStrings(undefined as any)).toEqual([]);
-      expect(normalizeTagsToStrings({} as any)).toEqual([]);
+      expect(normalizeTagsToStrings(null)).toEqual([]);
+      expect(normalizeTagsToStrings(undefined)).toEqual([]);
+      expect(normalizeTagsToStrings({})).toEqual([]);
     });
   });
 
@@ -91,8 +91,8 @@ describe("Tag Utility Functions", () => {
 
     it("should handle empty input", () => {
       expect(sanitizeUnicode("")).toBe("");
-      expect(sanitizeUnicode(null as any)).toBe("");
-      expect(sanitizeUnicode(undefined as any)).toBe("");
+      expect(sanitizeUnicode(null)).toBe("");
+      expect(sanitizeUnicode(undefined)).toBe("");
     });
   });
 

@@ -15,7 +15,6 @@
  * @module db/connection
  */
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { PgDatabase } from "drizzle-orm/pg-core";
 import postgres, { type Sql } from "postgres";
 import { PRODUCTION_HOSTNAME, SUBDOMAIN_PATTERN } from "@/lib/config/site-identity";
 import { registerShutdownCleanup } from "@/lib/server/shutdown-cleanup";
@@ -355,15 +354,16 @@ if (!isDeferredConnectionContext()) {
   getOrCreateNodeDb();
 }
 
-const proxyTarget: PostgresJsDatabase = Object.create(PgDatabase.prototype);
+const proxyTarget: object = {};
 
-export const db: PostgresJsDatabase = new Proxy(proxyTarget, {
-  get(_target, property) {
+// Every read goes to the active database, so the empty target is never seen.
+export const db = new Proxy(proxyTarget, {
+  get(_target, property): unknown {
     const activeDb = resolveActiveDb();
     const member: unknown = Reflect.get(activeDb, property, activeDb);
     return typeof member === "function" ? member.bind(activeDb) : member;
   },
-});
+}) as PostgresJsDatabase;
 
 export async function closeDatabaseConnection(): Promise<void> {
   if (nodeClient) {

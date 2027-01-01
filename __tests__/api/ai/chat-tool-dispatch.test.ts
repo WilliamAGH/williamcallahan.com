@@ -130,7 +130,8 @@ describe("AI Chat Tool Dispatch (tool-dispatch)", () => {
 
     const dispatch = await dispatchResponseToolCallsByName([tagSearchCall]);
 
-    expect(JSON.parse(dispatch.outputs[0]?.output ?? "{}").results).toEqual([
+    const output: unknown = JSON.parse(dispatch.outputs[0]?.output ?? "{}");
+    expect(output).toHaveProperty("results", [
       { title: "Blog > Tags > React", url: "/blog/tags/react" },
     ]);
   });

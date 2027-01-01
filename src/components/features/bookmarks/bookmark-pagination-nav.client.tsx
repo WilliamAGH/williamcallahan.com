@@ -21,7 +21,7 @@ export const BookmarkPaginationNav: React.FC<{
   isLoading: boolean;
   baseUrl: string;
   useUrlPagination: boolean;
-  getPageHref?: (page: number) => string;
+  getPageHref?: ((page: number) => string) | undefined;
   onPageChange: (page: number) => void;
   className?: string;
 }> = ({

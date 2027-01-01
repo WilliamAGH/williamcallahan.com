@@ -135,10 +135,10 @@ export interface ArticleParams {
   title: string;
   description: string;
   url: string;
-  image?: string;
+  image?: string | undefined;
   datePublished: string;
   dateModified: string;
-  tags?: string[];
+  tags?: string[] | undefined;
 }
 
 /**
@@ -164,7 +164,7 @@ export interface TruncationOptions {
   preserveSeparator?: string;
 
   /** Keywords that should be preserved if possible */
-  importantKeywords?: string[];
+  importantKeywords?: string[] | undefined;
 
   /** Content type hint for strategy selection */
   contentType?: "title" | "description" | "generic";

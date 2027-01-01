@@ -93,7 +93,7 @@ describe("instrumentation register", () => {
       revalidateReason: undefined,
     } as const;
 
-    onRequestError(error, request, context);
+    void onRequestError(error, request, context);
 
     expect(captureRequestError).toHaveBeenCalledWith(
       error,
@@ -134,12 +134,12 @@ describe("instrumentation register", () => {
     const upstreamReset = Object.assign(new Error("aborted"), { code: "ECONNRESET" });
     const upstreamAbort = new DOMException("Aborted", "AbortError");
 
-    onRequestError(responseAborted, request, context);
-    onRequestError(wrappedResponseAborted, request, context);
+    void onRequestError(responseAborted, request, context);
+    void onRequestError(wrappedResponseAborted, request, context);
     expect(captureRequestError).not.toHaveBeenCalled();
 
-    onRequestError(upstreamReset, request, context);
-    onRequestError(upstreamAbort, request, context);
+    void onRequestError(upstreamReset, request, context);
+    void onRequestError(upstreamAbort, request, context);
 
     expect(captureRequestError).toHaveBeenCalledTimes(2);
     expect(captureRequestError).toHaveBeenNthCalledWith(1, upstreamReset, request, context);

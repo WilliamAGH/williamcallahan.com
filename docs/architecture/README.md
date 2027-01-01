@@ -43,7 +43,7 @@ For a comprehensive guide on how to diagnose and fix type errors, and for crucia
 
 This guide is the **single source of truth** for code quality and covers:
 
-- Foundational TypeScript & ESLint rules.
+- Foundational TypeScript & Oxlint rules.
 - Runtime validation with Zod.
 - **The Next.js & React Frontend Playbook**: Top 10 common infrastructure issues and their solutions.
 - **Tool-Assisted Debugging**: How to use MCP tools like Context7 and web search to resolve issues.
@@ -51,7 +51,7 @@ This guide is the **single source of truth** for code quality and covers:
 
 ### Zod Schema Organization
 
-**All Zod schemas MUST be placed in `/src/types/schemas/` directory**. This is enforced by ESLint rules. The pattern ensures:
+**All Zod schemas MUST be placed in `/src/types/schemas/` directory**. The Oxlint rule `source/centralized-types` enforces it. The pattern ensures:
 
 - Centralized validation logic
 - Consistent type generation
@@ -91,7 +91,6 @@ Example schemas:
 - AI analysis request schemas, initial/repair prompts, and server checks share character budgets from `src/types/schemas/ai-analysis-common.ts`.
 - Asset tee consumers report timeout/size errors without awaiting sibling cancellation; both failed branches cancel upstream (see `image-handling.md`).
 - Twitter image roots, formats, normalized upstream paths, and storage categories share one policy owner in `src/lib/image-handling/twitter-image-policy.ts`, covered by `__tests__/app/api/twitter-image/route.test.ts`.
-- ESLint project-specific rules live under `config/eslint/rules/` and are wired from `config/eslint.config.ts`.
 - Oxlint JS plugins live under `config/oxlint/js-plugins/` and are wired from the root `.oxlintrc.json` (experimental; not supported in the language server/editor integrations).
 - The canonical S3 retry scope and durability contract is [`s3-storage.md`](s3-storage.md); CDN usage remains explicit at call sites.
 - Runtime JSON persistence is PostgreSQL-backed across all environments via domain tables (`github_activity_store`, `content_graph_artifacts`, `search_index_artifacts`, `books_latest`/`books_snapshots`, etc.); the legacy `lib/s3/json.ts` layer has been removed.

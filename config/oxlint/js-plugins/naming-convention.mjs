@@ -7,47 +7,31 @@
  *   - typeLike  -> PascalCase
  */
 
+/** @typedef {NonNullable<Parameters<import("oxlint/plugins-dev").RuleTester["run"]>[1]["create"]>} CreateRule */
+/** @typedef {NonNullable<Parameters<NonNullable<ReturnType<CreateRule>["FunctionDeclaration"]>>[0]["id"]>} Identifier */
+/** @typedef {keyof typeof FORMATS} Format */
+
 const FORMATS = {
-  camelCase: (name) => name[0] === name[0].toLowerCase() && !name.includes("_"),
-  PascalCase: (name) => name[0] === name[0].toUpperCase() && !name.includes("_"),
+  /** @param {string} name */
+  camelCase: (name) => name.charAt(0) === name.charAt(0).toLowerCase() && !name.includes("_"),
+  /** @param {string} name */
+  PascalCase: (name) => name.charAt(0) === name.charAt(0).toUpperCase() && !name.includes("_"),
+  /** @param {string} name */
   UPPER_CASE: (name) => name === name.toUpperCase(),
 };
 
+/** @param {string} name @param {readonly Format[]} formats */
 function matchesAny(name, formats) {
   const body = name.replace(/^_+/, "").replace(/_+$/, "");
   if (body === "") return true;
   return formats.some((format) => FORMATS[format](body));
 }
 
-function* bindings(pattern) {
-  if (pattern === null || pattern === undefined) return;
-  switch (pattern.type) {
-    case "Identifier":
-      yield pattern;
-      return;
-    case "ObjectPattern":
-      for (const property of pattern.properties) {
-        yield* bindings(property.type === "RestElement" ? property.argument : property.value);
-      }
-      return;
-    case "ArrayPattern":
-      for (const element of pattern.elements) yield* bindings(element);
-      return;
-    case "AssignmentPattern":
-      yield* bindings(pattern.left);
-      return;
-    case "RestElement":
-      yield* bindings(pattern.argument);
-      return;
-    case "TSParameterProperty":
-      yield* bindings(pattern.parameter);
-      break;
-    default:
-  }
-}
-
+/** @type {readonly Format[]} */
 const VARIABLE_FORMATS = ["camelCase", "UPPER_CASE", "PascalCase"];
+/** @type {readonly Format[]} */
 const FUNCTION_FORMATS = ["camelCase", "PascalCase"];
+/** @type {readonly Format[]} */
 const TYPE_FORMATS = ["PascalCase"];
 
 const namingConvention = {
@@ -57,9 +41,11 @@ const namingConvention = {
       description: "Enforce variable, function, and typeLike identifier naming conventions.",
     },
   },
+  /** @param {Parameters<CreateRule>[0]} context @returns {ReturnType<CreateRule>} */
   create(context) {
+    /** @param {Identifier} node @param {readonly Format[]} formats @param {string} label */
     const check = (node, formats, label) => {
-      if (!node?.name) return;
+      if (!node.name) return;
       if (!matchesAny(node.name, formats)) {
         context.report({
           node,
@@ -71,10 +57,7 @@ const namingConvention = {
     return {
       VariableDeclarator(node) {
         // Destructured object keys belong to the producer shape.
-        if (node.id?.type !== "Identifier") return;
-        for (const id of bindings(node.id)) {
-          check(id, VARIABLE_FORMATS, "Variable");
-        }
+        if (node.id.type === "Identifier") check(node.id, VARIABLE_FORMATS, "Variable");
       },
       FunctionDeclaration(node) {
         if (node.id) check(node.id, FUNCTION_FORMATS, "Function");
@@ -89,18 +72,16 @@ const namingConvention = {
         if (node.id) check(node.id, TYPE_FORMATS, "Class");
       },
       TSInterfaceDeclaration(node) {
-        if (node.id) check(node.id, TYPE_FORMATS, "Interface");
+        check(node.id, TYPE_FORMATS, "Interface");
       },
       TSTypeAliasDeclaration(node) {
-        if (node.id) check(node.id, TYPE_FORMATS, "Type Alias");
+        check(node.id, TYPE_FORMATS, "Type Alias");
       },
       TSEnumDeclaration(node) {
-        if (node.id) check(node.id, TYPE_FORMATS, "Enum");
+        check(node.id, TYPE_FORMATS, "Enum");
       },
       TSTypeParameter(node) {
-        if (node.name && typeof node.name === "object") {
-          check(node.name, TYPE_FORMATS, "Type Parameter");
-        }
+        check(node.name, TYPE_FORMATS, "Type Parameter");
       },
     };
   },

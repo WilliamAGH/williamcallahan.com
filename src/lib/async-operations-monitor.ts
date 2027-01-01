@@ -224,7 +224,7 @@ export async function monitoredAsync<T>(
   name: string,
   operation: () => Promise<T>,
   options: {
-    timeoutMs?: number;
+    timeoutMs?: number | undefined;
     metadata?: Record<string, unknown>;
   } = {},
 ): Promise<T> {

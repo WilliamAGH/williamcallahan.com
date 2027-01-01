@@ -7,7 +7,7 @@
 This project enforces **100% strict TypeScript type safety** with zero exceptions. All code must pass `pnpm run validate` with zero errors and warnings.
 
 ```bash
-pnpm run validate  # Golden rule - runs Biome, ESLint, and tsc
+pnpm run validate  # Golden rule - formats with Oxfmt, lints with Oxlint, and type-checks
 ```
 
 ## Forbidden Practices
@@ -16,7 +16,7 @@ pnpm run validate  # Golden rule - runs Biome, ESLint, and tsc
 //  NEVER USE - No exceptions
 // @ts-ignore
 // @ts-expect-error
-// eslint-disable-next-line
+// oxlint-disable-next-line
 const _unused = value; // No underscore prefixes
 ```
 
@@ -206,12 +206,12 @@ for (const key of imagePriority) {
 
 ## Error Handling & Unsafe Assignment Patterns
 
-### 26. Unsafe Assignment of Error Values (`@typescript-eslint/no-unsafe-assignment`)
+### 26. Unsafe Assignment of Error Values (`typescript/no-unsafe-assignment`)
 
 **Problem:** TypeScript flags assignments of `unknown` error values as unsafe, even with type checks.
 
 ```typescript
-//  DON'T - Triggers @typescript-eslint/no-unsafe-assignment
+//  DON'T - Triggers typescript/no-unsafe-assignment
 try {
   await riskyOperation();
 } catch (error: unknown) {
@@ -345,7 +345,7 @@ catch (err: unknown) {
 **Step-by-step resolution process:**
 
 1. **Identify the exact line:** Look for assignments involving `unknown` or `any` types
-2. **Check the eslint rule:** `@typescript-eslint/no-unsafe-assignment`
+2. **Check the lint rule:** `typescript/no-unsafe-assignment`
 3. **Analyze the pattern:** Usually involves error handling or external data
 4. **Apply appropriate solution:**
    - For errors: Use conditional handling (Solution 1 above)
@@ -664,15 +664,15 @@ When stuck, use:
 | Error creation    | `throw new Error(unknownValue);`                                | `throw new Error(String(unknownValue));`                                 |
 | Error logging     | `console.error(error.message);`                                 | `console.error(error instanceof Error ? error.message : String(error));` |
 
-### Common ESLint Violations & Fixes
+### Common Lint Violations & Fixes
 
-| Rule                                         | Common Trigger          | Quick Fix                                  |
-| -------------------------------------------- | ----------------------- | ------------------------------------------ |
-| `@typescript-eslint/no-unsafe-assignment`    | `const x = unknownVar;` | Use type guards or explicit conditionals   |
-| `@typescript-eslint/no-unsafe-member-access` | `unknownObj.property`   | Check with `'property' in obj` first       |
-| `@typescript-eslint/no-unsafe-call`          | `unknownFunc()`         | Verify `typeof unknownFunc === "function"` |
-| `@typescript-eslint/no-unsafe-return`        | `return unknownValue;`  | Validate with Zod or type guards           |
-| `@typescript-eslint/no-explicit-any`         | `const x: any = ...`    | Replace with `unknown` and validate        |
+| Rule                                 | Common Trigger          | Quick Fix                                  |
+| ------------------------------------ | ----------------------- | ------------------------------------------ |
+| `typescript/no-unsafe-assignment`    | `const x = unknownVar;` | Use type guards or explicit conditionals   |
+| `typescript/no-unsafe-member-access` | `unknownObj.property`   | Check with `'property' in obj` first       |
+| `typescript/no-unsafe-call`          | `unknownFunc()`         | Verify `typeof unknownFunc === "function"` |
+| `typescript/no-unsafe-return`        | `return unknownValue;`  | Validate with Zod or type guards           |
+| `typescript/no-explicit-any`         | `const x: any = ...`    | Replace with `unknown` and validate        |
 
 Remember: **Zero tolerance for type safety violations. Every line must be provably correct.**
 

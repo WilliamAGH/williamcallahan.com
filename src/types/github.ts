@@ -194,8 +194,8 @@ export type GitHubRateLimitSource = "graphql" | "rest";
 
 export type GitHubRateLimitSignal = {
   status: number;
-  delayMs?: number;
-  resetAtMs?: number;
+  delayMs?: number | undefined;
+  resetAtMs?: number | undefined;
   hasExplicitReset: boolean;
 };
 
@@ -217,7 +217,7 @@ export type GitHubContributorStatsRequestOptions = {
 
 export type GitHubContributedReposOptions = {
   rateLimitTracker?: GitHubRateLimitTracker;
-  cachedHistoricalYears?: Record<string, HistoricalRepoYearEntry>;
+  cachedHistoricalYears?: Record<string, HistoricalRepoYearEntry> | undefined;
   onHistoricalYearsResolved?: (years: Record<string, HistoricalRepoYearEntry>) => void;
 };
 

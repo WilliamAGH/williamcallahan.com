@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import vm from "node:vm";
 import { PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
+import cacheRules from "../../infra/cloudflare/cache-rules.json";
 import {
   buildCopiedHtmlSnapshotScript,
   resolveCopiedHtmlSiteOrigin,
@@ -14,8 +15,7 @@ async function loadNextConfig(phase = PHASE_PRODUCTION_BUILD) {
   vi.doMock("@sentry/nextjs/config", () => ({
     withSentryConfig: <T>(nextConfig: T): T => nextConfig,
   }));
-  const configPath = "../../next.config";
-  const configModule = await import(configPath);
+  const configModule = await import("../../next.config");
   return configModule.default(phase);
 }
 describe("next.config static asset delivery", () => {
@@ -63,7 +63,7 @@ describe("next.config static asset delivery", () => {
       );
     });
     const missingFile = (filePath: string): never => {
-      throw Object.assign(new Error(`ENOENT: no such file or directory, open '${filePath}'`), {
+      throw Object.assign(new Error(`Release fixture is missing: ${filePath}`), {
         code: "ENOENT",
       });
     };
@@ -229,22 +229,8 @@ describe("next.config static asset delivery", () => {
       );
     });
     it("guards public asset and feed paths against edge-stored error responses", () => {
-      interface CacheRule {
-        expression: string;
-        action_parameters: {
-          edge_ttl: {
-            mode: string;
-            default?: number;
-            status_code_ttl?: { status_code_range: { from: number; to: number }; value: number }[];
-          };
-          browser_ttl: { mode: string };
-        };
-      }
-      const config = JSON.parse(readFileSync("infra/cloudflare/cache-rules.json", "utf8")) as {
-        rules: CacheRule[];
-      };
-      const publicAssets = config.rules.find((rule) => rule.expression.includes('"/images/"'));
-      const feeds = config.rules.find((rule) => rule.expression.includes('"/feed.xml"'));
+      const publicAssets = cacheRules.rules.find((rule) => rule.expression.includes('"/images/"'));
+      const feeds = cacheRules.rules.find((rule) => rule.expression.includes('"/feed.xml"'));
       expect(publicAssets).toBeDefined();
       expect(feeds).toBeDefined();
       for (const token of [
@@ -258,15 +244,15 @@ describe("next.config static asset delivery", () => {
         expect(publicAssets?.expression).toContain(token);
       }
       expect(feeds?.expression).toContain('"/sitemap.xml"');
-      expect(publicAssets?.action_parameters.edge_ttl.mode).toBe("respect_origin");
-      expect(feeds?.action_parameters.edge_ttl.mode).toBe("override_origin");
-      expect(feeds?.action_parameters.edge_ttl.default).toBe(3600);
+      expect(publicAssets?.action_parameters.edge_ttl?.mode).toBe("respect_origin");
+      expect(feeds?.action_parameters.edge_ttl?.mode).toBe("override_origin");
+      expect(feeds?.action_parameters.edge_ttl?.default).toBe(3600);
       for (const rule of [publicAssets, feeds]) {
-        expect(rule?.action_parameters.edge_ttl.status_code_ttl).toContainEqual({
+        expect(rule?.action_parameters.edge_ttl?.status_code_ttl).toContainEqual({
           status_code_range: { from: 400, to: 599 },
           value: -1,
         });
-        expect(rule?.action_parameters.browser_ttl.mode).toBe("respect_origin");
+        expect(rule?.action_parameters.browser_ttl?.mode).toBe("respect_origin");
       }
     });
     it("declares Cloudflare Workers static-asset CORS and cache policies in public/_headers", () => {

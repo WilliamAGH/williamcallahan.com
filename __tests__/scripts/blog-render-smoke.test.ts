@@ -3,7 +3,12 @@ import { createRequire } from "node:module";
 import { BLOG_RENDER_CANARIES } from "@/config/blog-render-canaries";
 import { vi } from "vitest";
 
-vi.mock("cheerio", () => createRequire(import.meta.url)("cheerio"));
+vi.mock("cheerio", () => {
+  const cheerio: unknown = createRequire(import.meta.url)("cheerio");
+  if (!cheerio || typeof cheerio !== "object")
+    throw new Error("Expected Cheerio's CommonJS exports");
+  return cheerio;
+});
 
 import {
   MDX_RENDER_FALLBACK_MESSAGE,

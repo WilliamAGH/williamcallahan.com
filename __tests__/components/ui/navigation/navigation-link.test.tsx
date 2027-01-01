@@ -7,25 +7,6 @@ import type { NavigationLinkProps } from "@/types/navigation";
 
 // REMOVE ALL MOCKING FOR terminal-context.client
 
-// Mock next/link using vi.mock
-vi.mock("next/link", () => ({
-  __esModule: true,
-  default: ({ children, href, onClick, prefetch: _prefetch, scroll: _scroll, ...props }: any) => {
-    return (
-      <a
-        href={href}
-        onClick={(event) => {
-          event.preventDefault();
-          onClick?.(event);
-        }}
-        {...props}
-      >
-        {children}
-      </a>
-    );
-  },
-}));
-
 describe("NavigationLink", () => {
   // No need to mock clearHistory directly anymore,
   // but we might need to spy later if needed. For now, remove setup.

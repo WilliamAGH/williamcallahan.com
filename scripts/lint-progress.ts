@@ -10,7 +10,7 @@
 import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
-import type { LintStats } from "@/types/lint-progress";
+import { lintHistorySchema, previousCountsSchema, type LintStats } from "@/types/lint-progress";
 
 const PROGRESS_FILE = path.join(process.cwd(), ".lint-progress.json");
 
@@ -104,19 +104,19 @@ function parseLintOutput(output: string): LintStats {
   return stats;
 }
 
-function loadProgress(): LintStats[] {
+function loadProgress(): unknown[] {
   if (fs.existsSync(PROGRESS_FILE)) {
     const data = fs.readFileSync(PROGRESS_FILE, "utf-8");
-    return JSON.parse(data);
+    return lintHistorySchema.parse(JSON.parse(data));
   }
   return [];
 }
 
-function saveProgress(history: LintStats[]): void {
+function saveProgress(history: unknown[]): void {
   fs.writeFileSync(PROGRESS_FILE, JSON.stringify(history, null, 2));
 }
 
-function formatOutput(current: LintStats, previous?: LintStats): void {
+function formatOutput(current: LintStats, previousEntry: unknown): void {
   console.log("\n📊 Linting Progress Report");
   console.log("═".repeat(50));
 
@@ -126,10 +126,13 @@ function formatOutput(current: LintStats, previous?: LintStats): void {
   console.log(`   Errors: ${current.errors}`);
   console.log(`   Warnings: ${current.warnings}`);
 
-  if (previous) {
-    const totalDiff = current.totalIssues - previous.totalIssues;
-    const errorDiff = current.errors - previous.errors;
-    const warningDiff = current.warnings - previous.warnings;
+  if (previousEntry) {
+    const previous = previousCountsSchema.parse(
+      typeof previousEntry === "object" && !Array.isArray(previousEntry) ? previousEntry : {},
+    );
+    const totalDiff = current.totalIssues - Number(previous.totalIssues);
+    const errorDiff = current.errors - Number(previous.errors);
+    const warningDiff = current.warnings - Number(previous.warnings);
 
     console.log(`\n📊 Progress Since Last Check:`);
     console.log(

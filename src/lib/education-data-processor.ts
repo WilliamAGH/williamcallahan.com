@@ -27,7 +27,7 @@ function getPlaceholderSvgUrl(): string {
  */
 export async function processEducationItem<T extends Education>(
   item: T,
-  options: { isDarkTheme?: boolean } = {},
+  options: { isDarkTheme?: boolean | undefined } = {},
 ): Promise<T & { logoData: EducationLogo; error?: string }> {
   assertServerOnly(); // Assert server context
   const { website, institution, logo } = item;
@@ -83,7 +83,7 @@ export async function processEducationItem<T extends Education>(
  */
 export async function processCertificationItem<T extends Certification | Class>(
   item: T,
-  options: { isDarkTheme?: boolean } = {},
+  options: { isDarkTheme?: boolean | undefined } = {},
 ): Promise<T & { logoData: EducationLogo; error?: string }> {
   assertServerOnly(); // Assert server context
   const { website, name, logo } = item;

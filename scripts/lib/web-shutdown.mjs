@@ -1,3 +1,5 @@
+import http from "node:http";
+import https from "node:https";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 
 const DEFAULT_HTTP_DRAIN_TIMEOUT_MS = 15_000;
@@ -6,8 +8,21 @@ const SHUTDOWN_CLEANUPS_SYMBOL = Symbol.for("williamcallahan.webShutdownCleanups
 const INSTALLED_SYMBOL = Symbol.for("williamcallahan.webShutdownInstalled");
 const HOOKED_NEXT_PROTOTYPE_SYMBOL = Symbol.for("williamcallahan.nextOnServerCloseHooked");
 
+/** @typedef {import("node:http").Server} HttpServer */
+/** @typedef {Pick<import("next/dist/server/next-server").default, "close">} NextServer */
+/** @typedef {Parameters<typeof import("../../src/lib/server/shutdown-cleanup").registerShutdownCleanup>[1]} Cleanup */
+/** @typedef {Map<string, Cleanup>} CleanupRegistry */
+/** @typedef {ReturnType<typeof createShutdownController>} ShutdownController */
+/** @typedef {import("node:http").RequestListener} RequestListener */
+/** @typedef {[listener?: RequestListener] | [options: import("node:https").ServerOptions, listener?: RequestListener]} CreateServerArgs */
+/** @typedef {{ createServer: (...args: CreateServerArgs) => HttpServer }} HttpModule */
+/** @typedef {Pick<typeof import("node:http"), "createServer"> | Pick<typeof import("node:https"), "createServer">} NodeHttpModule */
+
+/** @type {typeof globalThis & { [SHUTDOWN_CLEANUPS_SYMBOL]?: CleanupRegistry; [INSTALLED_SYMBOL]?: ShutdownController }} */
+const globalStore = globalThis;
+
+/** @returns {CleanupRegistry} */
 const resolveRegistry = () => {
-  const globalStore = globalThis;
   let registry = globalStore[SHUTDOWN_CLEANUPS_SYMBOL];
   if (!(registry instanceof Map)) {
     registry = new Map();
@@ -16,9 +31,12 @@ const resolveRegistry = () => {
   return registry;
 };
 
+/** @param {Promise<unknown>} promise @param {number} timeoutMs */
 const runWithTimeout = async (promise, timeoutMs) => {
   let timedOut = false;
+  /** @type {NodeJS.Timeout | null} */
   let timerId = null;
+  /** @type {Promise<void>} */
   const timeoutPromise = new Promise((resolve) => {
     timerId = setTimeout(() => {
       timedOut = true;
@@ -36,16 +54,17 @@ const runWithTimeout = async (promise, timeoutMs) => {
 
 /**
  * Create a bounded HTTP and runtime shutdown controller for Node web servers.
- * @param {{
+ * @typedef {{
  *   drainTimeoutMs?: number;
  *   cleanupTimeoutMs?: number;
  *   exit?: (code: number) => void;
  *   log?: (...args: unknown[]) => void;
  *   warn?: (...args: unknown[]) => void;
  *   error?: (...args: unknown[]) => void;
- *   cleanupRegistry?: Map<string, () => Promise<void>>;
- * }} [options]
+ *   cleanupRegistry?: CleanupRegistry;
+ * }} ShutdownOptions
  */
+/** @param {ShutdownOptions} [options] */
 export const createShutdownController = (options = {}) => {
   const drainTimeoutMs = options.drainTimeoutMs ?? DEFAULT_HTTP_DRAIN_TIMEOUT_MS;
   const cleanupTimeoutMs = options.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS;
@@ -55,13 +74,19 @@ export const createShutdownController = (options = {}) => {
   const error = options.error ?? console.error;
   const cleanupRegistry = options.cleanupRegistry ?? resolveRegistry();
 
+  /** @type {Set<HttpServer>} */
   const servers = new Set();
+  /** @type {Set<NextServer>} */
   const nextServers = new Set();
+  /** @type {Set<import("node:net").Socket>} */
   const openSockets = new Set();
+  /** @type {Set<import("node:http").ServerResponse>} */
   const activeResponses = new Set();
   let shuttingDown = false;
+  /** @type {Promise<void> | null} */
   let shutdownPromise = null;
 
+  /** @param {HttpServer} server */
   const trackServer = (server) => {
     if (!server || typeof server.close !== "function" || servers.has(server)) {
       return server;
@@ -97,6 +122,7 @@ export const createShutdownController = (options = {}) => {
     return server;
   };
 
+  /** @param {NextServer} nextServer */
   const trackNextServer = (nextServer) => {
     if (nextServer && typeof nextServer.close === "function") {
       nextServers.add(nextServer);
@@ -109,10 +135,11 @@ export const createShutdownController = (options = {}) => {
       return { hadServers: false, forcedClose: false, drainTimedOut: false };
     }
 
+    /** @type {Promise<void>[]} */
     const closePromises = targetServers.map(
       (server) =>
         new Promise((resolve) => {
-          server.close((err) => {
+          server.close((/** @type {NodeJS.ErrnoException | undefined} */ err) => {
             if (err && err.code !== "ERR_SERVER_NOT_RUNNING") {
               error("[Shutdown] Error while closing HTTP server:", err);
             }
@@ -154,7 +181,7 @@ export const createShutdownController = (options = {}) => {
       const nextTasks = [...nextServers].map((ns) =>
         Promise.resolve()
           .then(() => ns.close())
-          .catch((err) => {
+          .catch((/** @type {unknown} */ err) => {
             error("[Shutdown] Error closing Next server cleanup listeners:", err);
           }),
       );
@@ -169,7 +196,7 @@ export const createShutdownController = (options = {}) => {
       const hookTasks = [...cleanupRegistry.entries()].map(([id, fn]) =>
         Promise.resolve()
           .then(() => fn())
-          .catch((err) => {
+          .catch((/** @type {unknown} */ err) => {
             error(`[Shutdown] Cleanup hook "${id}" failed:`, err);
           }),
       );
@@ -229,21 +256,38 @@ export const createShutdownController = (options = {}) => {
   };
 };
 
+/** @param {NodeJS.Require} nodeRequire @param {ShutdownController} controller */
 const hookNextNodeServer = (nodeRequire, controller) => {
   try {
+    /** @type {unknown} */
     const nextServerModule = nodeRequire("next/dist/server/next-server");
-    const NextNodeServer = nextServerModule?.default;
     if (
-      typeof NextNodeServer !== "function" ||
-      typeof NextNodeServer.prototype?.onServerClose !== "function" ||
-      NextNodeServer.prototype[HOOKED_NEXT_PROTOTYPE_SYMBOL]
-    ) {
+      !nextServerModule ||
+      typeof nextServerModule !== "object" ||
+      !("default" in nextServerModule)
+    )
       return;
-    }
+    const NextNodeServer = nextServerModule.default;
+    if (typeof NextNodeServer !== "function") return;
+    /** @type {unknown} */
+    const candidate = NextNodeServer.prototype;
+    if (
+      !candidate ||
+      typeof candidate !== "object" ||
+      !("onServerClose" in candidate) ||
+      typeof candidate.onServerClose !== "function"
+    )
+      return;
 
-    const originalOnServerClose = NextNodeServer.prototype.onServerClose;
-    NextNodeServer.prototype[HOOKED_NEXT_PROTOTYPE_SYMBOL] = true;
-    NextNodeServer.prototype.onServerClose = function hookedOnServerClose(listener) {
+    const prototype =
+      /** @type {{
+       *   onServerClose: (this: NextServer, listener: Cleanup) => void;
+       *   [HOOKED_NEXT_PROTOTYPE_SYMBOL]?: boolean;
+       * }} */ (candidate);
+    if (prototype[HOOKED_NEXT_PROTOTYPE_SYMBOL]) return;
+    const originalOnServerClose = prototype.onServerClose;
+    prototype[HOOKED_NEXT_PROTOTYPE_SYMBOL] = true;
+    prototype.onServerClose = function hookedOnServerClose(listener) {
       controller.trackNextServer(this);
       return originalOnServerClose.call(this, listener);
     };
@@ -252,8 +296,16 @@ const hookNextNodeServer = (nodeRequire, controller) => {
   }
 };
 
+/** @param {ShutdownOptions & {
+ *   httpModule?: NodeHttpModule;
+ *   httpsModule?: NodeHttpModule;
+ *   registerSignals?: boolean;
+ *   forceReinstall?: boolean;
+ * }} [options]
+ * @returns {{ controller: ShutdownController, alreadyInstalled: boolean }}
+ */
 export const installWebShutdown = (options = {}) => {
-  const existing = globalThis[INSTALLED_SYMBOL];
+  const existing = globalStore[INSTALLED_SYMBOL];
   if (existing && !options.forceReinstall) {
     return { controller: existing, alreadyInstalled: true };
   }
@@ -262,11 +314,13 @@ export const installWebShutdown = (options = {}) => {
 
   const controller = createShutdownController(options);
   const nodeRequire = createRequire(import.meta.url);
-  const httpModule = options.httpModule ?? nodeRequire("node:http");
-  const httpsModule = options.httpsModule ?? nodeRequire("node:https");
+  const httpModule = options.httpModule ?? http;
+  const httpsModule = options.httpsModule ?? https;
 
-  for (const mod of [httpModule, httpsModule]) {
-    if (!mod || typeof mod.createServer !== "function") continue;
+  for (const nodeModule of [httpModule, httpsModule]) {
+    if (!nodeModule || typeof nodeModule.createServer !== "function") continue;
+    // Both Node overloads pass through unchanged; the controller uses only the HTTP server surface.
+    const mod = /** @type {HttpModule} */ (nodeModule);
     const originalCreateServer = mod.createServer;
     mod.createServer = function wrappedCreateServer(...args) {
       const server = originalCreateServer.apply(this, args);
@@ -292,7 +346,7 @@ export const installWebShutdown = (options = {}) => {
   }
 
   if (!options.forceReinstall) {
-    globalThis[INSTALLED_SYMBOL] = controller;
+    globalStore[INSTALLED_SYMBOL] = controller;
   }
 
   return { controller, alreadyInstalled: false };

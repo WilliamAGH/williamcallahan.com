@@ -12,8 +12,8 @@ import {
 import type { SearchResult } from "@/types/schemas/search";
 
 describe("Search Helpers", () => {
-  let consoleWarnSpy: MockInstance;
-  let consoleLogSpy: MockInstance;
+  let consoleWarnSpy: MockInstance<(...args: unknown[]) => void>;
+  let consoleLogSpy: MockInstance<(...args: unknown[]) => void>;
 
   beforeEach(() => {
     consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -91,7 +91,7 @@ describe("Search Helpers", () => {
     it("should skip documents with missing ids", () => {
       const documents = [
         { id: "1", title: "First" },
-        { title: "No ID" } as any,
+        { title: "No ID" },
         { id: "", title: "Empty ID" },
         { id: "2", title: "Second" },
       ];
@@ -323,7 +323,7 @@ describe("Search Helpers", () => {
         description: "Some description",
         url: "/investments/test",
         score: 0.8,
-      } as unknown as SearchResult;
+      } satisfies Parameters<typeof transformSearchResultToTerminalResult>[0];
 
       const result = transformSearchResultToTerminalResult(searchResult);
 
@@ -338,7 +338,7 @@ describe("Search Helpers", () => {
         description: "Description",
         url: undefined,
         score: 0.7,
-      } as unknown as SearchResult;
+      } satisfies Parameters<typeof transformSearchResultToTerminalResult>[0];
 
       const result = transformSearchResultToTerminalResult(searchResult);
 

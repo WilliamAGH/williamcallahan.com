@@ -26,6 +26,7 @@ const PRODUCTION_ENVIRONMENT = "production";
 const DEFAULT_TIMEOUT_MS = 8_000;
 const CONCURRENCY = 6;
 
+/** @param {string} name */
 function readRequiredEnv(name) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`${name} is required.`);
@@ -46,6 +47,7 @@ function resolveWriteEnvironment() {
   return { environment: "unknown", source: "environment-default" };
 }
 
+/** @param {string} operation */
 function assertDatabaseWriteAllowed(operation) {
   const { environment, source } = resolveWriteEnvironment();
   if (environment === PRODUCTION_ENVIRONMENT) return;
@@ -55,17 +57,19 @@ function assertDatabaseWriteAllowed(operation) {
   );
 }
 
+/** @param {string} flag */
 function hasFlag(flag) {
   return process.argv.slice(2).includes(flag);
 }
 
+/** @param {string} flag */
 function readFlagValue(flag) {
   const args = process.argv.slice(2);
   const idx = args.indexOf(flag);
   return idx === -1 ? undefined : args[idx + 1];
 }
 
-/** Normalize an ETag by stripping weak prefix and surrounding quotes. */
+/** Normalize an ETag by stripping weak prefix and surrounding quotes. @param {string | null} raw */
 function normalizeEtag(raw) {
   if (!raw) return null;
   return raw.replace(/^W\//, "").replaceAll('"', "") || null;
@@ -73,6 +77,8 @@ function normalizeEtag(raw) {
 
 /**
  * Send a HEAD request to the image URL and return its ETag (if present).
+ * @param {string} imageUrl
+ * @param {number} timeoutMs
  */
 async function fetchEtag(imageUrl, timeoutMs) {
   const controller = new AbortController();
@@ -105,6 +111,12 @@ async function fetchEtag(imageUrl, timeoutMs) {
   }
 }
 
+/**
+ * @template T, R
+ * @param {T[]} items
+ * @param {number} concurrency
+ * @param {(item: T) => Promise<R>} handler
+ */
 async function processInBatches(items, concurrency, handler) {
   const results = [];
   for (let i = 0; i < items.length; i += concurrency) {
@@ -139,6 +151,7 @@ async function main() {
   console.log();
 
   try {
+    /** @type {{ id: string, og_image: string, og_image_etag: string | null }[]} */
     let rows;
     if (FORCE) {
       rows = await sql`
@@ -165,6 +178,7 @@ async function main() {
     let noEtag = 0;
     let fetchErrors = 0;
     let unchanged = 0;
+    /** @type {Map<string, number>} */
     const errorSummary = new Map();
     const now = new Date().toISOString();
 
@@ -186,7 +200,9 @@ async function main() {
 
       if (result.error) {
         fetchErrors++;
-        const bucket = result.error.startsWith("HTTP") ? result.error : result.error.split(":")[0];
+        const bucket = result.error.startsWith("HTTP")
+          ? result.error
+          : (result.error.split(":")[0] ?? result.error);
         errorSummary.set(bucket, (errorSummary.get(bucket) || 0) + 1);
 
         // Even on error, update og_image_last_fetched_at to record that we tried
@@ -254,6 +270,7 @@ async function main() {
     }
 
     if (!DRY_RUN) {
+      /** @type {[{ with_etag: string, with_fetched_at: string, with_image: string, total: string }]} */
       const stats = await sql`
         SELECT
           count(*) FILTER (WHERE og_image_etag IS NOT NULL) as with_etag,
@@ -263,7 +280,8 @@ async function main() {
         FROM bookmarks
       `;
       const s = stats[0];
-      const pct = (n) => ((n / s.total) * 100).toFixed(1);
+      /** @param {string} n */
+      const pct = (n) => ((Number(n) / Number(s.total)) * 100).toFixed(1);
       console.log();
       console.log("=== Post-backfill state ===");
       console.log(`  og_image_etag:          ${s.with_etag}/${s.total} (${pct(s.with_etag)}%)`);
@@ -277,7 +295,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+main().catch((/** @type {unknown} */ error) => {
   console.error("[FATAL]", error);
   process.exit(1);
 });

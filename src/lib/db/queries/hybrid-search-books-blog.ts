@@ -25,7 +25,7 @@ import type { BookSearchResult, BlogPostSearchResult } from "@/types/db/hybrid-s
 
 export async function hybridSearchBooks(options: {
   query: string;
-  embedding?: number[];
+  embedding?: number[] | undefined;
   limit?: number;
 }): Promise<BookSearchResult[]> {
   const { query, embedding, limit = DEFAULT_LIMIT } = options;
@@ -134,7 +134,7 @@ export async function hybridSearchBooks(options: {
 
 export async function hybridSearchBlogPosts(options: {
   query: string;
-  embedding?: number[];
+  embedding?: number[] | undefined;
   limit?: number;
 }): Promise<BlogPostSearchResult[]> {
   const { query, embedding, limit = DEFAULT_LIMIT } = options;

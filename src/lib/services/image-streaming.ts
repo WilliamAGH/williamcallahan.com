@@ -24,7 +24,7 @@ class StreamMonitor extends Transform {
 
   // Note: _transform is a Node.js Transform stream method that must keep the underscore prefix
   // This is required by the Node.js stream API and cannot be renamed
-  _transform(chunk: Buffer, _encoding: string, callback: (error?: Error) => void): void {
+  override _transform(chunk: Buffer, _encoding: string, callback: (error?: Error) => void): void {
     this.bytesStreamed += chunk.length;
 
     // Check for size limits to prevent memory exhaustion
@@ -43,7 +43,7 @@ class StreamMonitor extends Transform {
 
   // Note: _flush is a Node.js Transform stream method that must keep the underscore prefix
   // This is required by the Node.js stream API and cannot be renamed
-  _flush(callback: (error?: Error) => void): void {
+  override _flush(callback: (error?: Error) => void): void {
     // Ensure cleanup on stream end
     callback();
   }
@@ -52,7 +52,7 @@ class StreamMonitor extends Transform {
     return this.bytesStreamed;
   }
 
-  destroy(error?: Error): this {
+  override destroy(error?: Error): this {
     // Ensure proper cleanup
     return super.destroy(error);
   }

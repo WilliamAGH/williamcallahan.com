@@ -13,7 +13,11 @@ import "server-only";
 
 import { getFailureMessage } from "@/lib/utils/error-utils";
 import logger from "@/lib/utils/logger";
-import { searchToolArgsSchema, searchToolResultSchema } from "@/types/schemas/ai-chat";
+import {
+  searchToolArgsSchema,
+  searchToolResultSchema,
+  type SearchToolArgs,
+} from "@/types/schemas/ai-chat";
 import type { ExecutedToolCall, ToolDispatchResult } from "@/types/features/ai-chat";
 import {
   openAiCompatibleResponsesFunctionCallSchema,
@@ -31,7 +35,7 @@ const LOG_PREVIEW_MAX_LENGTH = 200;
 function parseAndValidateToolArgs(
   toolName: string,
   rawArguments: string,
-): { query: string; maxResults?: number } | { error: string } {
+): SearchToolArgs | { error: string } {
   let parsedRawArguments: unknown;
   try {
     parsedRawArguments = JSON.parse(rawArguments);
@@ -101,6 +105,7 @@ async function executeSingleToolCall(
     .map((result) => {
       const normalizedUrl = normalizeInternalPath(result.url);
       if (!normalizedUrl) return null;
+      if (result.title === undefined) throw new Error("The search hit has no title for its link");
       return {
         // The model writes titles as [Title](/path); a bracket inside one breaks that link.
         title: result.title.replaceAll(/[[\]]/g, ""),

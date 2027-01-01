@@ -37,16 +37,16 @@ export interface S3File {
 
 export interface S3ErrorContext {
   operation: string;
-  key?: string;
-  code?: string;
-  httpStatus?: number;
+  key?: string | undefined;
+  code?: string | undefined;
+  httpStatus?: number | undefined;
 }
 
 export interface S3ObjectMetadata {
-  eTag?: string;
-  lastModified?: Date;
-  contentLength?: number;
-  contentType?: string;
+  eTag?: string | undefined;
+  lastModified?: Date | undefined;
+  contentLength?: number | undefined;
+  contentType?: string | undefined;
 }
 
 export interface S3ObjectContent extends S3ObjectMetadata {
@@ -79,9 +79,9 @@ export interface StreamingResult {
 
 // --- CDN Configuration ---
 export interface CdnConfig {
-  cdnBaseUrl?: string;
-  s3BucketName?: string;
-  s3ServerUrl?: string;
+  cdnBaseUrl?: string | undefined;
+  s3BucketName?: string | undefined;
+  s3ServerUrl?: string | undefined;
 }
 
 // --- Failure Tracking ---
@@ -105,7 +105,7 @@ export interface FailedEntry<T> {
   attempts: number;
   lastAttempt: number;
   permanentFailure?: boolean;
-  reason?: string;
+  reason?: string | undefined;
 }
 
 export interface FailureTrackerConfig {
@@ -136,17 +136,17 @@ export interface S3KeyOptions {
   /** File extension */
   extension?: string;
   /** Inverted variant */
-  inverted?: boolean;
+  inverted?: boolean | undefined;
   /** Additional variant suffix */
-  variant?: string;
+  variant?: string | undefined;
 }
 
 export interface ParsedS3Key {
   type: "logo" | "opengraph" | "image" | "avatar" | "banner" | "unknown";
   domain?: string;
   source?: string;
-  hash?: string;
-  extension?: string;
+  hash?: string | undefined;
+  extension?: string | undefined;
   inverted?: boolean;
 }
 

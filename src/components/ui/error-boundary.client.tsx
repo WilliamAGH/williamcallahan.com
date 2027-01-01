@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<LocalErrorBoundaryProps, ErrorBound
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+  override componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     // Report error to monitoring services
     Sentry.captureException(error, { extra: { componentStack: errorInfo.componentStack } });
 
@@ -39,7 +39,7 @@ export class ErrorBoundary extends Component<LocalErrorBoundaryProps, ErrorBound
     }
   }
 
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.hasError) {
       // 1. If a fallback is provided, use it
       if (this.props.fallback) {

@@ -186,7 +186,7 @@ export interface MDXContentProps {
   /** The serialized MDX content object */
   content: import("next-mdx-remote").MDXRemoteSerializeResult;
   /** Canonical blog post slug used to resolve build-time compiled ES modules without runtime eval */
-  slug?: string;
+  slug?: string | undefined;
 }
 
 /**
@@ -216,9 +216,7 @@ export interface TagWrapperProps {
   /** CSS classes */
   className: string;
   /** Optional link href */
-  href?: string;
-  /** Disable prefetching for list contexts (reduces request volume) */
-  prefetch?: boolean;
+  href?: string | undefined;
 }
 
 /**

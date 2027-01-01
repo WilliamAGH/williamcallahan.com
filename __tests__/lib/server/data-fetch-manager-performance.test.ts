@@ -142,7 +142,7 @@ describe("DataFetchManager Performance Optimizations", () => {
 
       // Create a test instance to access private methods
       const dataFetchManager = new DataFetchManager();
-      const collectedDomains = (dataFetchManager as any).collectAllDomains();
+      const collectedDomains = dataFetchManager["collectAllDomains"]();
       investmentData.resolve(new Map([["investment-a.com", "inv-1"]]));
       bookmarkData.resolve([
         makeBookmark({
@@ -174,7 +174,7 @@ describe("DataFetchManager Performance Optimizations", () => {
       // collectAllDomains now re-throws errors instead of swallowing them
       // This surfaces database failures to fetchLogos which returns { success: false }
       const dataFetchManager = new DataFetchManager();
-      await expect((dataFetchManager as any).collectAllDomains()).rejects.toThrow(
+      await expect(dataFetchManager["collectAllDomains"]()).rejects.toThrow(
         "Investment fetch failed",
       );
     });
@@ -200,7 +200,7 @@ describe("DataFetchManager Performance Optimizations", () => {
       ]);
 
       const dataFetchManager = new DataFetchManager();
-      const domains = await (dataFetchManager as any).collectAllDomains();
+      const domains = await dataFetchManager["collectAllDomains"]();
 
       // Should include valid domain but skip invalid one
       expect(domains.has("valid-bookmark.com")).toBe(true);
@@ -219,7 +219,7 @@ describe("DataFetchManager Performance Optimizations", () => {
       ]);
 
       const dataFetchManager4 = new DataFetchManager();
-      const domains = await (dataFetchManager4 as any).collectAllDomains();
+      const domains = await dataFetchManager4["collectAllDomains"]();
 
       // Should store without www
       expect(domains.has("example.com")).toBe(true);

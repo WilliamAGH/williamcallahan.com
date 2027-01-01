@@ -5,8 +5,18 @@ import { getAllPostsMeta } from "@/lib/blog";
 import { getDiscoveryRankedBookmarks } from "@/lib/db/queries/discovery-scores";
 import { loadSlugMapping } from "@/lib/bookmarks/slug-manager";
 import { buildBookmarkPath } from "@/lib/bookmarks/bookmark-helpers";
-import type { BookmarkSlugMapping, UnifiedBookmark } from "@/types/schemas/bookmark";
+import { z } from "zod/v4";
+import {
+  unifiedBookmarkSchema,
+  type BookmarkSlugMapping,
+  type UnifiedBookmark,
+} from "@/types/schemas/bookmark";
 import { NextRequest } from "next/server";
+
+const feedResponseSchema = z.object({
+  data: z.array(unifiedBookmarkSchema.pick({ id: true })),
+  meta: z.object({ feed: z.string() }),
+});
 
 vi.mock("@/lib/bookmarks/service.server");
 vi.mock("@/lib/bookmarks/slug-manager");
@@ -59,7 +69,7 @@ function createPost(
     title: `Post ${slug}`,
     excerpt: `Excerpt ${slug}`,
     publishedAt,
-    content: {} as FeedPost["content"],
+    content: { compiledSource: "", scope: {}, frontmatter: {} },
     author: { id: "will", name: "William Callahan" },
     tags: [],
     ...overrides,
@@ -118,14 +128,11 @@ describe("Bookmark feed modes", () => {
     const response = await getBookmarksRoute(
       new NextRequest("http://localhost/api/bookmarks?feed=latest&page=1&limit=20"),
     );
-    const payload = await response.json();
+    const payload = feedResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(payload.meta.feed).toBe("latest");
-    expect(payload.data.map((bookmark: UnifiedBookmark) => bookmark.id)).toEqual([
-      "newest",
-      "older",
-    ]);
+    expect(payload.data.map((bookmark) => bookmark.id)).toEqual(["newest", "older"]);
     expect(mockGetDiscoveryRankedBookmarks).not.toHaveBeenCalled();
   });
 
@@ -147,16 +154,11 @@ describe("Bookmark feed modes", () => {
     const response = await getBookmarksRoute(
       new NextRequest("http://localhost/api/bookmarks?feed=discover&page=1&limit=4"),
     );
-    const payload = await response.json();
+    const payload = feedResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(payload.meta.feed).toBe("discover");
-    expect(payload.data.map((bookmark: UnifiedBookmark) => bookmark.id)).toEqual([
-      "a1",
-      "a2",
-      "a3",
-      "b1",
-    ]);
+    expect(payload.data.map((bookmark) => bookmark.id)).toEqual(["a1", "a2", "a3", "b1"]);
     expect(mockGetDiscoveryRankedBookmarks).toHaveBeenCalledWith(1, 4, { recencyDays: 0 });
   });
 
@@ -168,8 +170,8 @@ describe("Bookmark feed modes", () => {
     );
 
     expect(response.status).toBe(500);
-    const payload = await response.json();
-    expect(payload.error).toBe("Failed to fetch bookmarks");
+    const payload: unknown = await response.json();
+    expect(payload).toHaveProperty("error", "Failed to fetch bookmarks");
   });
 });
 

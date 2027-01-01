@@ -1,5 +1,4 @@
 import { afterEach, vi, type MockedFunction } from "vitest";
-import { createMocks } from "node-mocks-http";
 import { POST as clearCacheHandler } from "@/app/api/cache/clear/route";
 import {
   POST as invalidateBookmarksHandler,
@@ -10,7 +9,7 @@ import { GET as healthMetricsHandler } from "@/app/api/health/metrics/route";
 import { getSystemMetrics } from "@/lib/health/status-monitor.server";
 import { RELATED_CONTENT_CACHE_TAG } from "@/config/related-content.config";
 import { githubActivityRefreshSuccessResponseSchema } from "@/types/schemas/github-storage";
-import { NextRequest } from "next/server";
+import { NextRequest } from "next/server.js";
 import { revalidatePath, revalidateTag } from "next/cache";
 import type { getBookmarksIndexFromDatabase } from "@/lib/db/queries/bookmarks";
 import type { invalidateBookmarksCache } from "@/lib/bookmarks/bookmarks-data-access.server";
@@ -69,7 +68,7 @@ describe("Cache Invalidation via API Routes", () => {
       const originalApiKey = process.env.ADMIN_API_KEY;
       process.env.ADMIN_API_KEY = "test-api-key";
 
-      const { req } = createMocks({
+      const request = new NextRequest("http://localhost:3000/api/cache/bookmarks", {
         method: "POST",
         headers: {
           Authorization: "Bearer test-api-key",
@@ -77,8 +76,8 @@ describe("Cache Invalidation via API Routes", () => {
       });
 
       // Call the handler
-      const response = await invalidateBookmarksHandler(req);
-      const data = await response.json();
+      const response = await invalidateBookmarksHandler(request);
+      const data: unknown = await response.json();
 
       // Log error if status is not 200
       if (response.status !== 200) {
@@ -88,8 +87,10 @@ describe("Cache Invalidation via API Routes", () => {
       // Verify response
       expect(response.status).toBe(200);
       expect(data).toHaveProperty("status", "success");
-      expect(data).toHaveProperty("message");
-      expect(data.message).toContain("Bookmarks refreshed successfully");
+      expect(data).toHaveProperty<unknown>(
+        "message",
+        expect.stringContaining("Bookmarks refreshed successfully"),
+      );
 
       // Restore environment
       process.env.ADMIN_API_KEY = originalApiKey;
@@ -100,7 +101,7 @@ describe("Cache Invalidation via API Routes", () => {
       const originalApiKey = process.env.ADMIN_API_KEY;
       process.env.ADMIN_API_KEY = "test-api-key";
 
-      const { req } = createMocks({
+      const request = new NextRequest("http://localhost:3000/api/cache/bookmarks", {
         method: "DELETE",
         headers: {
           Authorization: "Bearer test-api-key",
@@ -108,14 +109,16 @@ describe("Cache Invalidation via API Routes", () => {
       });
 
       // Call the handler
-      const response = clearBookmarksHandler(req);
-      const data = await response.json();
+      const response = clearBookmarksHandler(request);
+      const data: unknown = await response.json();
 
       // Verify response
       expect(response.status).toBe(200);
       expect(data).toHaveProperty("status", "success");
-      expect(data).toHaveProperty("message");
-      expect(data.message).toContain("Bookmarks cache metadata cleared successfully");
+      expect(data).toHaveProperty<unknown>(
+        "message",
+        expect.stringContaining("Bookmarks cache metadata cleared successfully"),
+      );
 
       // Restore environment
       process.env.ADMIN_API_KEY = originalApiKey;
@@ -142,7 +145,7 @@ describe("Cache Invalidation via API Routes", () => {
       });
 
       const response = revalidateBookmarksHandler(request);
-      const data = await response.json();
+      const data: unknown = await response.json();
 
       expect(response.status).toBe(200);
       expect(data).toHaveProperty("success", true);
@@ -180,7 +183,7 @@ describe("Cache Invalidation via API Routes", () => {
 
         // Call the handler
         const response = await POST(request);
-        const data = await response.json();
+        const data: unknown = await response.json();
 
         // Should fail without secret (401 Unauthorized)
         expect(response.status).toBe(401);
@@ -223,7 +226,7 @@ describe("Cache Invalidation via API Routes", () => {
       const originalApiKey = process.env.CACHE_API_KEY;
       process.env.CACHE_API_KEY = "test-cache-api-key";
 
-      const { req } = createMocks({
+      const request = new NextRequest("http://localhost:3000/api/cache/clear", {
         method: "POST",
         headers: {
           "x-api-key": "test-cache-api-key",
@@ -231,8 +234,8 @@ describe("Cache Invalidation via API Routes", () => {
       });
 
       // Call the handler
-      const response = await Promise.resolve(clearCacheHandler(req as any));
-      const data = await response.json();
+      const response = await Promise.resolve(clearCacheHandler(request));
+      const data: unknown = await response.json();
 
       // Verify response
       expect(response.status).toBe(200);
@@ -261,9 +264,10 @@ describe("Cache Invalidation via API Routes", () => {
     });
 
     const healthMetricsRequest = (authorization?: string) =>
-      new NextRequest("http://localhost:3000/api/health/metrics", {
-        headers: authorization ? { authorization } : undefined,
-      });
+      new NextRequest(
+        "http://localhost:3000/api/health/metrics",
+        authorization ? { headers: { authorization } } : {},
+      );
 
     it("rejects unauthenticated metrics requests", async () => {
       const response = await healthMetricsHandler(healthMetricsRequest());
@@ -279,7 +283,7 @@ describe("Cache Invalidation via API Routes", () => {
       mockedGetSystemMetrics.mockResolvedValue(systemMetrics);
 
       const response = await healthMetricsHandler(healthMetricsRequest("Bearer health-secret"));
-      const data = await response.json();
+      const data: unknown = await response.json();
 
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("no-store");
@@ -293,7 +297,7 @@ describe("Cache Invalidation via API Routes", () => {
       mockedGetSystemMetrics.mockRejectedValue(new Error("probe failed"));
 
       const response = await healthMetricsHandler(healthMetricsRequest("Bearer health-secret"));
-      const data = await response.json();
+      const data: unknown = await response.json();
 
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toBe("no-store");

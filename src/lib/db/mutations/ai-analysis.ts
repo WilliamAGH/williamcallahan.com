@@ -10,7 +10,7 @@
 
 import { assertDatabaseWriteAllowed, db } from "@/lib/db/connection";
 import { aiAnalysisLatest, aiAnalysisVersions } from "@/lib/db/schema/ai-analysis";
-import type { AnalysisDomain } from "@/types/ai-analysis";
+import type { AnalysisDomain, PersistAnalysisOptions } from "@/types/ai-analysis";
 import type { AnyAnalysisResponse } from "@/types/search";
 import type { AnalysisMetadata } from "@/types/schemas/ai-analysis-persisted";
 
@@ -51,11 +51,7 @@ export async function persistAnalysisToDb(
   domain: AnalysisDomain,
   entityId: string,
   analysis: AnyAnalysisResponse,
-  options?: {
-    modelVersion?: string;
-    contentHash?: string;
-    skipVersioning?: boolean;
-  },
+  options?: PersistAnalysisOptions,
 ): Promise<void> {
   assertDatabaseWriteAllowed(`persistAnalysisToDb:${domain}/${entityId}`);
 

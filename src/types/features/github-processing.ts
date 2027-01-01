@@ -27,7 +27,7 @@ export type SingleRepoProcessingInput = {
   githubRepoOwner: string;
   trailingYearFromDate: Date;
   now: Date;
-  rateLimitTracker?: GitHubRateLimitTracker;
+  rateLimitTracker?: GitHubRateLimitTracker | undefined;
   onNetworkFetch?: () => void;
 };
 

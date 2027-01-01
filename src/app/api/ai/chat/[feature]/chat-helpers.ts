@@ -313,8 +313,8 @@ export function logFailedChat(params: {
   errorMessage: string;
   durationMs: number;
   statusCode?: number;
-  upstreamStatus?: number;
-  upstreamErrorCode?: string;
+  upstreamStatus?: number | undefined;
+  upstreamErrorCode?: string | undefined;
 }): void {
   const {
     ctx,

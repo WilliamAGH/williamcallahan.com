@@ -1,4 +1,3 @@
-import type { Mock } from "vitest";
 import React from "react"; // Ensure React is imported first
 import { render, screen, fireEvent } from "@testing-library/react";
 import { Terminal } from "../../../../src/components/ui/terminal/terminal-implementation.client";
@@ -23,8 +22,8 @@ import { useRouter as useRouterImported } from "next/navigation";
 
 type AppRouter = ReturnType<typeof useRouterImported>;
 
-const mockUseRegisteredWindowState = useRegisteredWindowStateImported as Mock;
-const mockUseRouter = useRouterImported as Mock;
+const mockUseRegisteredWindowState = vi.mocked(useRegisteredWindowStateImported, { partial: true });
+const mockUseRouter = vi.mocked(useRouterImported, { partial: true });
 
 const renderTerminal = () => {
   return render(

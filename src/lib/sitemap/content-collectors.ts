@@ -18,7 +18,7 @@ export const collectThoughtSitemapData = async (
   siteUrl: string,
 ): Promise<{
   entries: MetadataRoute.Sitemap;
-  latestThoughtUpdateTime?: Date;
+  latestThoughtUpdateTime: Date | undefined;
 }> => {
   try {
     const thoughts = await getThoughtListItems();

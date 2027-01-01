@@ -62,7 +62,7 @@ export class LogoFetcher {
   generateLogoS3Key(
     domain: string,
     source: LogoSource,
-    options: { url?: string | null; extension?: string; inverted?: boolean } = {},
+    options: { url?: string | null | undefined; extension?: string; inverted?: boolean } = {},
   ): string {
     const ext = options.extension ?? "png";
     return generateS3Key({
@@ -82,9 +82,9 @@ export class LogoFetcher {
     domain: string,
     options: {
       s3Key?: string;
-      url?: string | null;
+      url?: string | null | undefined;
       source: LogoSource | null;
-      contentType?: string;
+      contentType?: string | undefined;
       isValid?: boolean;
       isGlobeIcon?: boolean;
       error?: string;

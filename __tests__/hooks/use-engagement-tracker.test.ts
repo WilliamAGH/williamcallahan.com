@@ -5,7 +5,8 @@ import { PRODUCTION_HOSTNAME } from "@/lib/config/site-identity";
 import { engagementBatchSchema } from "@/types/schemas/engagement";
 
 function parseBeaconPayload(rawPayload: unknown) {
-  const parsedPayload = typeof rawPayload === "string" ? JSON.parse(rawPayload) : rawPayload;
+  const parsedPayload: unknown =
+    typeof rawPayload === "string" ? JSON.parse(rawPayload) : rawPayload;
   return engagementBatchSchema.parse(parsedPayload);
 }
 

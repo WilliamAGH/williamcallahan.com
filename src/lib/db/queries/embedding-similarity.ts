@@ -59,7 +59,7 @@ export function computeEmbeddingBlendScore(input: {
   hasDescription: boolean;
   isFavorite: boolean;
   hasWordCount: boolean;
-  tagOverlap?: number;
+  tagOverlap?: number | undefined;
 }): number {
   const recencyBoost = computeRecencyBoost(input.contentDate);
   const domainDiversityBoost = computeDomainDiversityBoost(
@@ -85,12 +85,11 @@ export function computeEmbeddingBlendScore(input: {
 export function rankEmbeddingCandidates(options: {
   sourceDomain: ContentEmbeddingDomain;
   candidates: SimilarityCandidate[];
-  bookmarkQualityById?: ReadonlyMap<
-    string,
-    { hasDescription: boolean; isFavorite: boolean; hasWordCount: boolean }
-  >;
-  maxPerDomain?: number;
-  maxTotal?: number;
+  bookmarkQualityById?:
+    | ReadonlyMap<string, { hasDescription: boolean; isFavorite: boolean; hasWordCount: boolean }>
+    | undefined;
+  maxPerDomain?: number | undefined;
+  maxTotal?: number | undefined;
 }): ScoredCandidate[] {
   const {
     sourceDomain,

@@ -75,7 +75,7 @@ export interface CollapseDropdownContextType {
  */
 export interface RegistryLinksProps {
   /** Array of registry links to display */
-  links?: import("../schemas/registry-link").RegistryLink[];
+  links?: import("../schemas/registry-link").RegistryLink[] | undefined;
   /** Optional CSS class for the container */
   className?: string;
 }

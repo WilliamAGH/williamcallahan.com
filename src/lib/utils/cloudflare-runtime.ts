@@ -1,5 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import type { CloudflareContextLookup } from "@/types/cloudflare";
+import type { CloudflareContextLookup, CloudflareRequestProperties } from "@/types/cloudflare";
 
 /**
  * Safely reads the current OpenNext Cloudflare Workers request context.
@@ -8,7 +8,7 @@ import type { CloudflareContextLookup } from "@/types/cloudflare";
  */
 export function readCloudflareContext(): CloudflareContextLookup {
   try {
-    const context = getCloudflareContext();
+    const context = getCloudflareContext<CloudflareRequestProperties, unknown>();
     return { available: true, context };
   } catch {
     // Outside a Cloudflare Workers request, OpenNext throws because no request context is registered.

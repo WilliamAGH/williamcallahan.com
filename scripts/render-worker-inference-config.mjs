@@ -5,6 +5,7 @@ import { z } from "zod/v4";
 const deploymentEnv = z.enum(["dev", "production"]).parse(process.env.WRANGLER_ENV);
 const serviceId = z.uuid().parse(process.env.AI_GATEWAY_VPC_SERVICE_ID);
 const source = "wrangler.jsonc";
+/** @type {unknown} */
 const rawConfig = JSON.parse(jsonrepair(readFileSync(source, "utf8")));
 
 const binding = z.looseObject({ binding: z.string() });

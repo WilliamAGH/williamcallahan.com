@@ -33,12 +33,7 @@ function normalizeEtag(tag: string | null): string | undefined {
 // Acronyms that should always be uppercase
 const FORCE_UPPERCASE_SET = new Set(["AI", "API", "CSS", "HTML", "JS", "TS"]);
 
-export function normalizeBookmarkTag(tag: string | BookmarkTag): {
-  id: string;
-  name: string;
-  slug: string;
-  color?: string;
-} {
+export function normalizeBookmarkTag(tag: string | BookmarkTag) {
   if (typeof tag === "string") {
     // Check if tag matches any forced uppercase acronym
     const upperTag = tag.toUpperCase();
@@ -144,7 +139,7 @@ export const convertBookmarksToSerializable = (
     description: b.description ?? "",
     // REQUIRED: Preserve embedded slug (all bookmarks must have slugs)
     slug: b.slug,
-    tags: (b.tags || []).map((t) => normalizeBookmarkTag(t as string | BookmarkTag)),
+    tags: (b.tags || []).map((t) => normalizeBookmarkTag(t)),
     ogImage: b.ogImage,
     ogImageExternal: b.ogImageExternal,
     content: b.content,

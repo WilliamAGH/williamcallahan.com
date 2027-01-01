@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { z } from "zod/v4";
+
+/** @typedef {NonNullable<Parameters<import("oxlint/plugins-dev").RuleTester["run"]>[1]["create"]>} CreateRule */
+/** @typedef {Parameters<CreateRule>[0]} ImageLintContext */
+/** @typedef {Parameters<NonNullable<ReturnType<CreateRule>["Literal"]>>[0]} ImageLiteral */
 
 const STATIC_IMAGE_MAPPING_REL_PATH = "./src/lib/data-access/static-image-mapping.json";
 
@@ -13,19 +18,23 @@ const EXEMPT_IMAGE_LITERAL_FILENAME_SUBSTRINGS = [
   "check-new-images.ts",
 ];
 
-function isRecordOfStrings(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  for (const entry of Object.values(value)) {
-    if (typeof entry !== "string") return false;
-  }
-  return true;
-}
+/** @type {z.ZodType<Record<string, string>>} */
+const staticMappingSchema = z.custom(
+  (mapping) =>
+    mapping !== null &&
+    typeof mapping === "object" &&
+    !Array.isArray(mapping) &&
+    Object.values(mapping).every((url) => typeof url === "string"),
+);
 
+/** @param {string} filename */
 function isExemptFile(filename) {
   return EXEMPT_IMAGE_LITERAL_FILENAME_SUBSTRINGS.some((pattern) => filename.includes(pattern));
 }
 
+/** @param {ImageLiteral} node */
 function isInsideGetStaticImageUrl(node) {
+  /** @type {ImageLiteral["parent"] | null} */
   let current = node.parent;
   while (current) {
     if (current.type === "CallExpression") {
@@ -44,6 +53,7 @@ function isInsideGetStaticImageUrl(node) {
   return false;
 }
 
+/** @param {ImageLiteral} node */
 function isUsedAsStartsWithArgument(node) {
   const parent = node.parent;
   if (!parent || parent.type !== "CallExpression") return false;
@@ -57,11 +67,13 @@ function isUsedAsStartsWithArgument(node) {
   return callee.property.name === "startsWith";
 }
 
+/** @param {ImageLiteral} node */
 function isJsxAttributeValueLiteral(node) {
   const parent = node.parent;
   return parent?.type === "JSXAttribute" && parent.value === node;
 }
 
+/** @param {ImageLintContext} context */
 function hasGetStaticImageUrlImport(context) {
   const program = context.sourceCode?.ast;
   if (!program || !Array.isArray(program.body)) return false;
@@ -86,14 +98,14 @@ function hasGetStaticImageUrlImport(context) {
 function loadStaticMapping() {
   try {
     const resolved = resolve(process.cwd(), STATIC_IMAGE_MAPPING_REL_PATH);
-    const raw = JSON.parse(readFileSync(resolved, "utf8"));
-    if (!isRecordOfStrings(raw)) {
+    const mapping = staticMappingSchema.safeParse(JSON.parse(readFileSync(resolved, "utf8")));
+    if (!mapping.success) {
       console.warn("[oxlint/no-hardcoded-images] Static image mapping JSON has an invalid shape:", {
         resolved,
       });
       return null;
     }
-    return raw;
+    return mapping.data;
   } catch (error) {
     console.warn("[oxlint/no-hardcoded-images] Failed to load static image mapping:", error);
     return null;
@@ -114,9 +126,10 @@ export default {
         fixable: "code",
         schema: [],
       },
+      /** @param {ImageLintContext} context @returns {ReturnType<CreateRule>} */
       create(context) {
         const hasImport = hasGetStaticImageUrlImport(context);
-        const filename = String(context.filename ?? "");
+        const filename = context.filename;
 
         return {
           Literal(node) {
@@ -135,16 +148,17 @@ export default {
               message: isInS3
                 ? `Hardcoded image path "${imagePath}" detected. Use getStaticImageUrl("${imagePath}") to ensure S3/CDN delivery.`
                 : `New image "${imagePath}" is not in the static image mapping. Add it to src/lib/data-access/static-image-mapping.json (and ensure the asset is uploaded to S3), then use getStaticImageUrl("${imagePath}").`,
-              fix:
-                isInS3 && hasImport
-                  ? (fixer) => {
+              ...(isInS3 && hasImport
+                ? {
+                    fix: (fixer) => {
                       const text = context.sourceCode.getText(node);
                       if (isJsxAttributeValueLiteral(node)) {
                         return fixer.replaceText(node, `{getStaticImageUrl(${text})}`);
                       }
                       return fixer.replaceText(node, `getStaticImageUrl(${text})`);
-                    }
-                  : null,
+                    },
+                  }
+                : {}),
             });
           },
         };

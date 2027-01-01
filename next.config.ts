@@ -1,5 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import path from "node:path";
+import type { WebpackConfigContext } from "next/dist/server/config-shared";
 import { HTML_LIMITED_BOT_UA_RE } from "next/dist/shared/lib/router/utils/html-bots";
 import packageJson from "./package.json" with { type: "json" };
 import { createNextImagesConfig } from "./src/lib/config/next/image-config";
@@ -62,7 +63,13 @@ function createNextConfig(releaseId: string | null) {
       return buildNextHeaders(PUBLIC_ASSET_SOURCES);
     },
     // `next dev --webpack` (pnpm-workspace.yaml); production builds use Turbopack.
-    webpack: (webpackConfig, { nextRuntime }) => {
+    webpack: (
+      webpackConfig: {
+        module: { rules: unknown[] };
+        resolve: { alias: Record<string, string | false | string[]> };
+      },
+      { nextRuntime }: Pick<WebpackConfigContext, "nextRuntime">,
+    ) => {
       webpackConfig.module.rules.push({ test: /\.svg$/i, use: ["@svgr/webpack"] });
       if (nextRuntime === "edge" || nextRuntime === undefined) {
         webpackConfig.resolve.alias["@opentelemetry/api"] = path.resolve(
@@ -184,5 +191,9 @@ export default function configureNext(phase: string) {
   if (process.env.OPEN_NEXT_BUILD === "1" && process.env.SENTRY_DISABLE_BUILD === "true") {
     return nextConfig;
   }
-  return withSentryConfig(nextConfig, createSentryWebpackPluginOptions(releaseId));
+  const { authToken, ...sentryOptions } = createSentryWebpackPluginOptions(releaseId);
+  return withSentryConfig(nextConfig, {
+    ...sentryOptions,
+    ...(authToken === undefined ? {} : { authToken }),
+  });
 }

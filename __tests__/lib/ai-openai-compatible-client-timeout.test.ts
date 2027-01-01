@@ -143,12 +143,13 @@ describe("OpenAI-compatible client request policy", () => {
       onDelta: streamedResponseContent,
     });
 
+    const fetchMatcher: unknown = expect.any(Function);
     expect(constructorOptions).toEqual([
       {
         apiKey: "test-key",
         baseURL: "https://example.com/v1",
         defaultHeaders: gatewayClientHostHeaders(),
-        fetch: expect.any(Function),
+        fetch: fetchMatcher,
       },
     ]);
     expect(mockCreate).toHaveBeenCalledWith(

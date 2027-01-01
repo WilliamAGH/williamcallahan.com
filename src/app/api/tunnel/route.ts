@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
         },
         {
           status: 429,
-          headers: retryAfter ? { "Retry-After": retryAfter } : undefined,
+          headers: retryAfter ? { "Retry-After": retryAfter } : {},
         },
       );
     }

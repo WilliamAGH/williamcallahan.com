@@ -118,7 +118,8 @@ function serializeError(error: Error, seen: WeakSet<object>): SerializedLogError
 
 function sanitizeObjectEntries(source: object, seen: WeakSet<object>): { [key: string]: unknown } {
   const pairs: Array<[string, unknown]> = [];
-  for (const [key, entry] of Object.entries(source)) {
+  const entries: [string, unknown][] = Object.entries(source);
+  for (const [key, entry] of entries) {
     pairs.push([key, sanitizeLogValue(entry, seen)]);
   }
   return Object.fromEntries(pairs);
@@ -157,7 +158,7 @@ export function sanitizeLogValue(value: unknown, seen = new WeakSet<object>()): 
     seen.add(value);
 
     if (Array.isArray(value)) {
-      return value.map((item) => sanitizeLogValue(item, seen));
+      return value.map((item: unknown) => sanitizeLogValue(item, seen));
     }
 
     try {
@@ -173,7 +174,11 @@ export function sanitizeLogValue(value: unknown, seen = new WeakSet<object>()): 
 /**
  * Circular-reference-safe JSON stringifier shared across logging utilities.
  */
-export function safeJsonStringify(data: unknown, indent?: number): string {
+export function safeJsonStringify<T>(
+  data: T,
+  indent?: number,
+): undefined extends T ? string | undefined : string;
+export function safeJsonStringify(data: unknown, indent?: number): string | undefined {
   try {
     return JSON.stringify(sanitizeLogValue(data), null, indent);
   } catch {
@@ -194,18 +199,19 @@ function extractDurationMs(source: unknown): number | undefined {
   if (typeof source !== "object" || source === null || Array.isArray(source)) {
     return undefined;
   }
-  const snakeValue = Reflect.get(source, "duration_ms");
+  const durations: { duration_ms?: unknown; durationMs?: unknown } = source;
+  const snakeValue = durations.duration_ms;
   if (typeof snakeValue === "number" && Number.isFinite(snakeValue) && snakeValue >= 0) {
     return snakeValue;
   }
-  const camelValue = Reflect.get(source, "durationMs");
+  const camelValue = durations.durationMs;
   if (typeof camelValue === "number" && Number.isFinite(camelValue) && camelValue >= 0) {
     return camelValue;
   }
   return undefined;
 }
 
-function serializeSinkAttribute(value: unknown): string | number | boolean {
+function serializeSinkAttribute(value: unknown): string | number | boolean | undefined {
   if (typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
   return safeJsonStringify(value);

@@ -15,7 +15,7 @@ export const GITHUB_ACTIVITY_UPSTREAM_RETRY = {
 /** Only GitHub's upstream boundary may classify a failure as transient. */
 export class GitHubUpstreamUnavailableError extends Error {
   readonly reason: "upstream-timeout" | "upstream-rate-limit" | "upstream-unavailable";
-  readonly resetAtMs?: number;
+  readonly resetAtMs?: number | undefined;
 
   constructor(
     reason: "upstream-timeout" | "upstream-rate-limit" | "upstream-unavailable",

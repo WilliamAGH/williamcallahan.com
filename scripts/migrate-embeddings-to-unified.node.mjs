@@ -27,21 +27,28 @@ import postgres from "postgres";
 const P = "[embed-migrate]";
 const PRODUCTION = "production";
 
+/** @typedef {[{ cnt: string }]} EmbeddingCount */
+
+/** @param {string} n */
 function readEnv(n) {
   const v = process.env[n]?.trim();
   if (!v) throw new Error(`${n} is required.`);
   return v;
 }
+/** @param {string} f */
 function hasFlag(f) {
   return process.argv.slice(2).includes(f);
 }
+/** @param {string} op */
 function assertProdWrite(op) {
   const raw = (process.env.DEPLOYMENT_ENV || process.env.NODE_ENV || "").trim().toLowerCase();
   const env = raw === "prod" ? PRODUCTION : raw;
   if (env !== PRODUCTION) throw new Error(`[write-guard] Blocked "${op}": env="${env}".`);
 }
 
+/** @param {import("postgres").Sql} sql @param {boolean} dryRun */
 async function migrateBookmarks(sql, dryRun) {
+  /** @type {EmbeddingCount} */
   const rows =
     await sql`SELECT count(*) AS cnt FROM bookmarks WHERE qwen_4b_fp16_embedding IS NOT NULL`;
   const count = Number(rows[0].cnt);
@@ -64,7 +71,9 @@ async function migrateBookmarks(sql, dryRun) {
   return count;
 }
 
+/** @param {import("postgres").Sql} sql @param {boolean} dryRun */
 async function migrateThoughts(sql, dryRun) {
+  /** @type {EmbeddingCount} */
   const rows =
     await sql`SELECT count(*) AS cnt FROM thoughts WHERE qwen_4b_fp16_embedding IS NOT NULL`;
   const count = Number(rows[0].cnt);
@@ -89,7 +98,9 @@ async function migrateThoughts(sql, dryRun) {
   return count;
 }
 
+/** @param {import("postgres").Sql} sql @param {boolean} dryRun */
 async function migrateAiAnalysis(sql, dryRun) {
+  /** @type {EmbeddingCount} */
   const rows =
     await sql`SELECT count(*) AS cnt FROM ai_analysis_latest WHERE qwen_4b_fp16_embedding IS NOT NULL`;
   const count = Number(rows[0].cnt);
@@ -115,7 +126,9 @@ async function migrateAiAnalysis(sql, dryRun) {
   return count;
 }
 
+/** @param {import("postgres").Sql} sql @param {boolean} dryRun */
 async function migrateOpengraph(sql, dryRun) {
+  /** @type {EmbeddingCount} */
   const rows =
     await sql`SELECT count(*) AS cnt FROM opengraph_metadata WHERE qwen_4b_fp16_embedding IS NOT NULL`;
   const count = Number(rows[0].cnt);
@@ -159,6 +172,7 @@ async function main() {
     console.log(`${P} Total: ${total} embeddings${dryRun ? " (would be migrated)" : " migrated"}`);
 
     if (!dryRun) {
+      /** @type {{ domain: string, cnt: string }[]} */
       const verify =
         await sql`SELECT domain, count(*) AS cnt FROM embeddings GROUP BY domain ORDER BY domain`;
       console.log(`${P} Verification:`);
@@ -171,7 +185,7 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+main().catch((/** @type {unknown} */ err) => {
   console.error(`${P} Fatal:`, err);
   process.exit(1);
 });

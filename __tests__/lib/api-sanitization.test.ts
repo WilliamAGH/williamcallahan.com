@@ -25,7 +25,7 @@ describe("API Sanitization Utilities", () => {
         title: "Test Post",
         publishedAt: "2024-01-01",
         excerpt: "Test excerpt",
-        content: { compiledSource: "test", scope: {} } as any,
+        content: { compiledSource: "test", scope: {}, frontmatter: {} },
         readingTime: 5,
         tags: ["test"],
         author: { id: "author-1", name: "Test Author" },
@@ -41,7 +41,7 @@ describe("API Sanitization Utilities", () => {
         title: "Test Post",
         publishedAt: "2024-01-01",
         excerpt: "Test excerpt",
-        content: { compiledSource: "test", scope: {} },
+        content: { compiledSource: "test", scope: {}, frontmatter: {} },
         readingTime: 5,
         tags: ["test"],
         author: { id: "author-1", name: "Test Author" },
@@ -60,7 +60,7 @@ describe("API Sanitization Utilities", () => {
           title: "Post 1",
           publishedAt: "2024-01-01",
           excerpt: "Excerpt 1",
-          content: { compiledSource: "content 1", scope: {} } as any,
+          content: { compiledSource: "content 1", scope: {}, frontmatter: {} },
           readingTime: 5,
           tags: ["tag1"],
           author: { id: "author-1", name: "Author 1" },
@@ -73,7 +73,7 @@ describe("API Sanitization Utilities", () => {
           title: "Post 2",
           publishedAt: "2024-01-02",
           excerpt: "Excerpt 2",
-          content: { compiledSource: "content 2", scope: {} } as any,
+          content: { compiledSource: "content 2", scope: {}, frontmatter: {} },
           readingTime: 3,
           tags: ["tag2"],
           author: { id: "author-2", name: "Author 2" },
@@ -93,9 +93,12 @@ describe("API Sanitization Utilities", () => {
   });
 
   describe("sanitizeError", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
     it("sanitizes Error objects in development", () => {
-      const originalEnv = process.env.NODE_ENV;
-      (process.env as any).NODE_ENV = "development";
+      vi.stubEnv("NODE_ENV", "development");
 
       const error = new Error("Test error");
       error.stack = "Error: Test error\n    at test.js:1:1";
@@ -105,13 +108,10 @@ describe("API Sanitization Utilities", () => {
       expect(sanitized.message).toBe("Test error");
       expect(sanitized.stack).toBe(error.stack);
       expect(sanitized.timestamp).toBeDefined();
-
-      (process.env as any).NODE_ENV = originalEnv;
     });
 
     it("excludes stack traces in production", () => {
-      const originalEnv = process.env.NODE_ENV;
-      (process.env as any).NODE_ENV = "production";
+      vi.stubEnv("NODE_ENV", "production");
 
       const error = new Error("Test error");
       error.stack = "Error: Test error\n    at test.js:1:1";
@@ -121,8 +121,6 @@ describe("API Sanitization Utilities", () => {
       expect(sanitized.message).toBe("Test error");
       expect(sanitized.stack).toBeUndefined();
       expect(sanitized.timestamp).toBeDefined();
-
-      (process.env as any).NODE_ENV = originalEnv;
     });
 
     it("handles non-Error objects", () => {
@@ -133,8 +131,7 @@ describe("API Sanitization Utilities", () => {
     });
 
     it("includes stack when explicitly requested", () => {
-      const originalEnv = process.env.NODE_ENV;
-      (process.env as any).NODE_ENV = "production";
+      vi.stubEnv("NODE_ENV", "production");
 
       const error = new Error("Test error");
       error.stack = "Stack trace";
@@ -142,8 +139,6 @@ describe("API Sanitization Utilities", () => {
       const sanitized = sanitizeError(error, true);
 
       expect(sanitized.stack).toBe("Stack trace");
-
-      (process.env as any).NODE_ENV = originalEnv;
     });
   });
 
@@ -320,9 +315,10 @@ describe("API Sanitization Utilities", () => {
 
 describe("API secret validation", () => {
   const requestWithAuthorization = (authorization?: string): NextRequest =>
-    new NextRequest("https://williamcallahan.com/api/health/metrics", {
-      headers: authorization ? { authorization } : undefined,
-    });
+    new NextRequest(
+      "https://williamcallahan.com/api/health/metrics",
+      authorization ? { headers: { authorization } } : {},
+    );
 
   it.each(["health-secret", "Bearer health-secret"])("accepts %s", (authorization) => {
     expect(validateAuthSecret(requestWithAuthorization(authorization), "health-secret")).toBe(true);

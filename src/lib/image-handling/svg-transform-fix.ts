@@ -22,7 +22,9 @@
  * // Fixes "translate10,20" to "translate(10,20)"
  * const fixed = fixSvgTransform("translate10,20");
  */
-export function fixSvgTransform(transform: string): string {
+export function fixSvgTransform(transform: string): string;
+export function fixSvgTransform(transform: undefined): undefined;
+export function fixSvgTransform(transform: string | undefined): string | undefined {
   if (!transform) return transform;
 
   // If already has parentheses, it's likely correct

@@ -11,16 +11,14 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { vi, afterEach, beforeAll, afterAll } from "vitest";
-import React from "react";
+import React, { act } from "react";
 
 // Mock next/link to avoid DOM navigation and strip non-DOM props
-type MockNextLinkProps = React.PropsWithChildren<{
+type MockNextLinkProps = React.ComponentPropsWithoutRef<"a"> & {
   href: string;
-  onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   prefetch?: boolean | null | "auto";
   scroll?: boolean;
-}> &
-  Record<string, unknown>;
+};
 
 vi.mock("next/link", () => ({
   __esModule: true,
@@ -58,7 +56,6 @@ vi.mock("react", async (importOriginal) => {
 
 // Ensure React.act is available (React 18+)
 if (typeof React.act === "undefined") {
-  const { act } = require("react");
   React.act = act;
 }
 

@@ -138,7 +138,9 @@ export function BookDetail({ book, cachedAnalysis }: BookDetailProps) {
                     className="object-cover"
                     priority
                     placeholder={book.coverBlurDataURL ? "blur" : "empty"}
-                    blurDataURL={book.coverBlurDataURL}
+                    {...(book.coverBlurDataURL === undefined
+                      ? {}
+                      : { blurDataURL: book.coverBlurDataURL })}
                     unoptimized
                   />
                 ) : (

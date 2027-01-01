@@ -34,7 +34,7 @@ export class FailureTracker<T> {
   }
 
   /**
-   * Mark the tracker as initialized. Failure state is purely in-memory;
+   * No-op — failure state is purely in-memory;
    * it resets on process restart, which is acceptable for transient skip-lists.
    */
   async load(): Promise<void> {

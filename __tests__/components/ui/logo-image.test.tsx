@@ -194,12 +194,12 @@ describe("LogoImage Conditional Rendering", () => {
   });
 
   describe("Logo retry handling", () => {
-    let fetchSpy: MockInstance;
+    let fetchSpy: MockInstance<typeof fetch>;
 
     beforeEach(() => {
       // Don't use fake timers for this test - fetch is called synchronously on error
       // and waitFor needs real timers to work properly
-      fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue({ ok: true } as Response);
+      fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
     });
 
     afterEach(() => {

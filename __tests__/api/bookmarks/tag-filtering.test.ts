@@ -13,8 +13,33 @@ import {
 import { loadSlugMapping } from "@/lib/bookmarks/slug-manager";
 import { findRelatedBookmarkIdsForSeeds } from "@/lib/db/queries/embedding-similarity";
 import { tagToSlug } from "@/lib/utils/tag-utils";
-import type { UnifiedBookmark, BookmarkSlugMapping } from "@/types/schemas/bookmark";
+import { z } from "zod/v4";
+import {
+  unifiedBookmarkSchema,
+  type BookmarkSlugMapping,
+  type UnifiedBookmark,
+} from "@/types/schemas/bookmark";
 import { NextRequest } from "next/server";
+
+type TagBookmark = Pick<
+  UnifiedBookmark,
+  "id" | "url" | "title" | "description" | "dateBookmarked" | "slug"
+> & { tags: string[] };
+
+const bookmarkDataSchema = z.object({
+  data: z.array(unifiedBookmarkSchema.pick({ id: true })),
+  meta: z.object({
+    filter: z.unknown().optional(),
+    pagination: z.object({
+      page: z.number(),
+      limit: z.number(),
+      total: z.number(),
+      totalPages: z.number(),
+      hasNext: z.boolean(),
+      hasPrev: z.boolean(),
+    }),
+  }),
+});
 
 // Mock dependencies
 vi.mock("@/lib/bookmarks/service.server");
@@ -22,10 +47,10 @@ vi.mock("@/lib/bookmarks/slug-manager");
 vi.mock("@/lib/db/queries/discovery-scores");
 vi.mock("@/lib/db/queries/embedding-similarity");
 
-const mockGetBookmarksByTag = vi.mocked(getBookmarksByTag);
+const mockGetBookmarksByTag = vi.mocked(getBookmarksByTag, { partial: true, deep: true });
 const mockGetBookmarksIndex = vi.mocked(getBookmarksIndex);
-const mockGetBookmarksPage = vi.mocked(getBookmarksPage);
-const mockGetBookmarkById = vi.mocked(getBookmarkById);
+const mockGetBookmarksPage = vi.mocked(getBookmarksPage, { partial: true, deep: true });
+const mockGetBookmarkById = vi.mocked(getBookmarkById, { partial: true });
 const mockResolveBookmarkTagSlug = vi.mocked(resolveBookmarkTagSlug);
 const mockLoadSlugMapping = vi.mocked(loadSlugMapping);
 const mockFindRelatedBookmarkIdsForSeeds = vi.mocked(findRelatedBookmarkIdsForSeeds);
@@ -33,9 +58,9 @@ const mockFindRelatedBookmarkIdsForSeeds = vi.mocked(findRelatedBookmarkIdsForSe
 /**
  * Helper to generate a mock slug mapping from bookmarks
  */
-function createMockSlugMapping(bookmarks: UnifiedBookmark[]): BookmarkSlugMapping {
-  const slugs: Record<string, { id: string; slug: string; url: string; title: string }> = {};
-  const reverseMap: Record<string, string> = {};
+function createMockSlugMapping(bookmarks: TagBookmark[]): BookmarkSlugMapping {
+  const slugs: BookmarkSlugMapping["slugs"] = {};
+  const reverseMap: BookmarkSlugMapping["reverseMap"] = {};
 
   for (const bookmark of bookmarks) {
     if (bookmark.slug) {
@@ -78,7 +103,7 @@ function createRequest(searchParams: Record<string, string>) {
 }
 
 describe("Bookmark API Tag Filtering", () => {
-  const mockBookmarks: UnifiedBookmark[] = [
+  const mockBookmarks: [TagBookmark, ...TagBookmark[]] = [
     {
       id: "1",
       url: "https://example.com",
@@ -87,7 +112,7 @@ describe("Bookmark API Tag Filtering", () => {
       tags: ["Web Development", "JavaScript"],
       dateBookmarked: "2025-01-01",
       slug: "web-development-guide",
-    } as UnifiedBookmark,
+    },
     {
       id: "2",
       url: "https://example2.com",
@@ -96,7 +121,7 @@ describe("Bookmark API Tag Filtering", () => {
       tags: ["Software Development Tools", "productivity"],
       dateBookmarked: "2025-01-02",
       slug: "software-tools",
-    } as UnifiedBookmark,
+    },
     {
       id: "3",
       url: "https://example3.com",
@@ -105,7 +130,7 @@ describe("Bookmark API Tag Filtering", () => {
       tags: ["design", "architecture"],
       dateBookmarked: "2025-01-03",
       slug: "design-patterns",
-    } as UnifiedBookmark,
+    },
   ];
 
   beforeEach(() => {
@@ -126,9 +151,7 @@ describe("Bookmark API Tag Filtering", () => {
     });
     mockFindRelatedBookmarkIdsForSeeds.mockResolvedValue([]);
     mockGetBookmarksByTag.mockImplementation(async (slug) => {
-      const filtered = mockBookmarks.filter((b) =>
-        (b.tags as string[]).some((t) => tagToSlug(t) === slug),
-      );
+      const filtered = mockBookmarks.filter((b) => b.tags.some((t) => tagToSlug(t) === slug));
       return {
         bookmarks: filtered,
         totalCount: filtered.length,
@@ -153,11 +176,11 @@ describe("Bookmark API Tag Filtering", () => {
       mockGetBookmarksIndex.mockResolvedValueOnce(createIndexData(mockBookmarks.length));
 
       const response = await GET(createRequest({ tag: "web-development" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       expect(data.data).toHaveLength(1);
-      expect(data.data[0].id).toBe("1");
+      expect(data.data[0]?.id).toBe("1");
       expect(data.meta.filter).toMatchObject({
         tag: "web-development",
         exactCount: 1,
@@ -171,10 +194,10 @@ describe("Bookmark API Tag Filtering", () => {
       mockFindRelatedBookmarkIdsForSeeds.mockResolvedValueOnce(["2"]);
 
       const response = await GET(createRequest({ tag: "web-development" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
-      expect(data.data.map((bookmark: UnifiedBookmark) => bookmark.id)).toEqual(["1", "2"]);
+      expect(data.data.map((bookmark) => bookmark.id)).toEqual(["1", "2"]);
       expect(data.meta.filter).toMatchObject({
         tag: "web-development",
         exactCount: 1,
@@ -187,27 +210,25 @@ describe("Bookmark API Tag Filtering", () => {
       mockGetBookmarksIndex.mockResolvedValueOnce(createIndexData(mockBookmarks.length));
 
       const response = await GET(createRequest({ tag: "software-development-tools" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       expect(data.data).toHaveLength(1);
-      expect(data.data[0].id).toBe("2");
+      expect(data.data[0]?.id).toBe("2");
     });
 
     it("should handle URL-encoded tags", async () => {
       mockGetBookmarksIndex.mockResolvedValueOnce(createIndexData(mockBookmarks.length));
 
       const response = await GET(createRequest({ tag: "web development" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       expect(data.data).toHaveLength(1);
-      expect(data.data[0].id).toBe("1");
+      expect(data.data[0]?.id).toBe("1");
     });
 
     it("should query canonical tag results when the requested tag is an alias", async () => {
-      const aliasBookmark = mockBookmarks[0];
-      if (!aliasBookmark) throw new Error("Expected alias bookmark fixture");
       mockGetBookmarksIndex.mockResolvedValueOnce(createIndexData(mockBookmarks.length));
       mockResolveBookmarkTagSlug.mockResolvedValueOnce({
         requestedSlug: "llms",
@@ -216,14 +237,14 @@ describe("Bookmark API Tag Filtering", () => {
         isAlias: true,
       });
       mockGetBookmarksByTag.mockResolvedValueOnce({
-        bookmarks: [aliasBookmark],
+        bookmarks: [mockBookmarks[0]],
         totalCount: 1,
         totalPages: 1,
         fromCache: true,
       });
 
       const response = await GET(createRequest({ tag: "llms" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       expect(mockResolveBookmarkTagSlug).toHaveBeenCalledWith("llms");
@@ -239,11 +260,11 @@ describe("Bookmark API Tag Filtering", () => {
       mockGetBookmarksIndex.mockResolvedValueOnce(createIndexData(mockBookmarks.length));
 
       const response = await GET(createRequest({ tag: "WEB-DEVELOPMENT" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       expect(data.data).toHaveLength(1);
-      expect(data.data[0].id).toBe("1");
+      expect(data.data[0]?.id).toBe("1");
     });
 
     it("should return empty array for non-existent tags", async () => {
@@ -256,7 +277,7 @@ describe("Bookmark API Tag Filtering", () => {
       });
 
       const response = await GET(createRequest({ tag: "non-existent-tag" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       expect(data.data).toHaveLength(0);
@@ -264,20 +285,15 @@ describe("Bookmark API Tag Filtering", () => {
     });
 
     it("should handle pagination with tag filtering", async () => {
-      const largeSet = Array(50)
-        .fill(null)
-        .map(
-          (_, i) =>
-            ({
-              id: `bookmark-${i}`,
-              url: `https://example${i}.com`,
-              title: `Bookmark ${i}`,
-              description: `Description ${i}`,
-              tags: ["test tag"],
-              dateBookmarked: "2025-01-01",
-              slug: `bookmark-${i}`,
-            }) as UnifiedBookmark,
-        );
+      const largeSet = Array.from({ length: 50 }, (_, i): TagBookmark => ({
+        id: `bookmark-${i}`,
+        url: `https://example${i}.com`,
+        title: `Bookmark ${i}`,
+        description: `Description ${i}`,
+        tags: ["test tag"],
+        dateBookmarked: "2025-01-01",
+        slug: `bookmark-${i}`,
+      }));
 
       mockGetBookmarksByTag.mockResolvedValueOnce({
         bookmarks: largeSet.slice(20, 40),
@@ -290,11 +306,11 @@ describe("Bookmark API Tag Filtering", () => {
       mockLoadSlugMapping.mockResolvedValueOnce(createMockSlugMapping(largeSet));
 
       const response = await GET(createRequest({ tag: "test-tag", page: "2", limit: "20" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       expect(data.data).toHaveLength(20);
-      expect(data.data[0].id).toBe("bookmark-20"); // First item on page 2
+      expect(data.data[0]?.id).toBe("bookmark-20");
       expect(data.meta.pagination).toMatchObject({
         page: 2,
         limit: 20,
@@ -310,7 +326,7 @@ describe("Bookmark API Tag Filtering", () => {
       mockGetBookmarksPage.mockResolvedValueOnce(mockBookmarks);
 
       const response = await GET(createRequest({ feed: "latest" }));
-      const data = await response.json();
+      const data = bookmarkDataSchema.parse(await response.json());
 
       expect(response.status).toBe(200);
       expect(data.data).toHaveLength(3);
@@ -324,10 +340,10 @@ describe("Bookmark API Tag Filtering", () => {
       mockGetBookmarksPage.mockRejectedValueOnce(new Error("Database error"));
 
       const response = await GET(createRequest({ feed: "latest" }));
-      const data = await response.json();
+      const body: unknown = await response.json();
 
       expect(response.status).toBe(500);
-      expect(data.error).toBe("Failed to fetch bookmarks");
+      expect(body).toHaveProperty("error", "Failed to fetch bookmarks");
     });
   });
 });

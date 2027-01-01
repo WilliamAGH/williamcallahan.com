@@ -13,16 +13,16 @@ import "server-only";
 import { certifications, education } from "@/data/education";
 import { experiences } from "@/data/experience";
 import { searchEducation, searchExperience } from "@/lib/search/searchers/static-searchers";
-import type { ScopeMatch, ScopeSearcher } from "@/types/rag";
+import type { ScopeSearcher } from "@/types/rag";
 
-const WORK_HISTORY: ScopeMatch[] = experiences.map((job) => ({
+const WORK_HISTORY: Awaited<ReturnType<ScopeSearcher>> = experiences.map((job) => ({
   title: job.company,
   description: [job.period, job.location, job.role].filter(Boolean).join(" | "),
   url: `/experience#${job.id}`,
   score: 0,
 }));
 
-const EDUCATION: ScopeMatch[] = [
+const EDUCATION: Awaited<ReturnType<ScopeSearcher>> = [
   ...education.map((entry) => ({ ...entry, credential: entry.degree })),
   ...certifications.map((entry) => ({ ...entry, credential: entry.name })),
 ].map((entry) => ({
@@ -32,7 +32,10 @@ const EDUCATION: ScopeMatch[] = [
   score: 0,
 }));
 
-function listAll(entries: ScopeMatch[], search: ScopeSearcher): ScopeSearcher {
+function listAll(
+  entries: Awaited<ReturnType<ScopeSearcher>>,
+  search: ScopeSearcher,
+): ScopeSearcher {
   const byUrl = new Map(entries.map((entry) => [entry.url, entry]));
   return async (query) => {
     const matches = await search(query);

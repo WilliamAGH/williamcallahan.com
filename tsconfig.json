@@ -7,6 +7,11 @@
     "skipLibCheck": true,
     "allowSyntheticDefaultImports": true,
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
     "module": "esnext",
@@ -38,11 +43,10 @@
     },
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": false,
-    "noUncheckedIndexedAccess": true,
     "esModuleInterop": true,
-    "noImplicitAny": false,
     "allowUmdGlobalAccess": true
   },
+  // Hand-authored JavaScript is checked by tsconfig.scripts.json; imports still resolve here.
   "include": [
     "next-env.d.ts",
     "**/*.ts",

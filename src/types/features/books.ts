@@ -76,7 +76,7 @@ export interface BooksWindowContentProps {
   onClose: () => void;
   onMinimize: () => void;
   onMaximize: () => void;
-  windowTitle?: string;
+  windowTitle?: string | undefined;
 }
 
 /**
@@ -87,13 +87,13 @@ export interface BooksClientGridProps {
   books: BookBrief[];
   title: string;
   description: string;
-  disclaimer?: string;
+  disclaimer?: string | undefined;
   error?: string | null;
   isStale?: boolean;
   /** Render the title, description, and disclaimer block (default true) */
-  showHeader?: boolean;
+  showHeader?: boolean | undefined;
   /** Wrap the grid in the `~/books` window chrome (default true) */
-  withWindow?: boolean;
+  withWindow?: boolean | undefined;
 }
 
 // =============================================================================
@@ -107,7 +107,7 @@ export interface BooksClientGridProps {
 export interface BooksServerProps {
   title: string;
   description: string;
-  disclaimer?: string;
+  disclaimer?: string | undefined;
   showHeader?: boolean;
   withWindow?: boolean;
 }

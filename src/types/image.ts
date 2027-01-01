@@ -6,15 +6,15 @@ export interface BaseMediaResult {
   /** MIME content type (e.g., 'image/png', 'image/svg+xml') */
   contentType: string;
   /** CDN URL if available for serving */
-  cdnUrl?: string;
+  cdnUrl?: string | undefined;
   /** Error message if operation failed */
-  error?: string;
+  error?: string | undefined;
   /** Timestamp of the operation */
-  timestamp?: number;
+  timestamp?: number | undefined;
   /** Image data buffer when available */
   buffer?: Buffer;
   /** S3 storage key where the media is stored */
-  s3Key?: string;
+  s3Key?: string | undefined;
 }
 
 /**

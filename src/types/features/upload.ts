@@ -87,7 +87,7 @@ export interface UploadWindowContentProps {
   onClose: () => void;
   onMinimize: () => void;
   onMaximize: () => void;
-  windowTitle?: string;
+  windowTitle?: string | undefined;
 }
 
 /**
@@ -150,5 +150,5 @@ export interface UploadApiResponse {
 export interface AdminIngestStatus {
   status: "idle" | "running" | "success" | "error";
   message: string;
-  bookSlug?: string;
+  bookSlug?: string | undefined;
 }

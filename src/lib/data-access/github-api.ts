@@ -73,8 +73,8 @@ export class GitHubContributorStatsPendingError extends Error {
 
 // Custom error for GitHub rate limiting
 export class GitHubContributorStatsRateLimitError extends Error {
-  readonly resetAtMs?: number;
-  readonly retryAfterMs?: number;
+  readonly resetAtMs?: number | undefined;
+  readonly retryAfterMs?: number | undefined;
 
   constructor(
     message: string = "GitHub API rate limit hit (HTTP 403)",

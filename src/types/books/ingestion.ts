@@ -30,7 +30,7 @@ export interface StreamedS3Epub {
   buffer: Buffer;
   sha256: string;
   byteLength: number;
-  contentType?: string;
+  contentType?: string | undefined;
 }
 
 export interface BookChunkSearchHit {

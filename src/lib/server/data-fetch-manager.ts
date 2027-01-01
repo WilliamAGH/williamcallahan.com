@@ -319,7 +319,7 @@ export class DataFetchManager {
             }
             return undefined;
           })
-          .catch((error) => {
+          .catch((error: unknown) => {
             failureCount++;
             logger.warn("[DataFetchManager] Logo fetch failed", { domain, error });
           }),

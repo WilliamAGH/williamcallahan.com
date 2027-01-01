@@ -10,8 +10,8 @@
       "name": "naming"
     },
     {
-      "specifier": "./config/oxlint/js-plugins/centralized-types.mjs",
-      "name": "types"
+      "specifier": "./config/oxlint/js-plugins/source-conventions.mjs",
+      "name": "source"
     }
   ],
   "options": {
@@ -188,6 +188,7 @@
     "react/require-render-return": "error",
     "react/rules-of-hooks": "error",
     "s3/no-hardcoded-images": "warn",
+    "typescript/ban-ts-comment": "error",
     "naming/naming-convention": "warn",
     "no-underscore-dangle": [
       "error",
@@ -218,18 +219,34 @@
         "allowWithDecorator": true
       }
     ],
-    "typescript/no-floating-promises": "off",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "package": "node:test", "name": ["test", "describe", "it", "suite"] }
+        ]
+      }
+    ],
     "typescript/no-misused-new": "error",
-    "typescript/no-misused-promises": "warn",
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": { "attributes": false } }],
     "typescript/no-redundant-type-constituents": "warn",
     "typescript/no-unnecessary-boolean-literal-compare": "warn",
     "typescript/no-unnecessary-parameter-property-assignment": "error",
     "typescript/no-unnecessary-type-arguments": "warn",
     "typescript/no-unnecessary-type-assertion": "warn",
     "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
     "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
     "typescript/no-unsafe-type-assertion": "off",
     "typescript/restrict-template-expressions": "off",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": true }
+    ],
     "unicorn/consistent-function-scoping": "off",
     "unicorn/no-array-reverse": "off",
     "unicorn/no-array-sort": "off",
@@ -252,7 +269,12 @@
   "overrides": [
     {
       "files": ["**/*.{js,mjs,cjs,jsx}"],
-      "rules": { "no-redeclare": "error" }
+      "rules": { "no-redeclare": "error", "source/no-js-type-suppression": "error" }
+    },
+    {
+      // Node runs these without a browser, so `document` and the like are undefined there.
+      "files": ["scripts/**/*", "config/**/*", "*.config.{js,mjs,cjs,ts}"],
+      "env": { "browser": false }
     },
     {
       "files": ["**/*.{ts,tsx,mts,cts}"],
@@ -265,7 +287,7 @@
     {
       "files": ["**/*.{ts,tsx}"],
       "excludeFiles": ["config/**", "src/types/**", "**/__tests__/**", "**/*.{test,spec}.{ts,tsx}"],
-      "rules": { "types/centralized-types": "error" }
+      "rules": { "source/centralized-types": "error" }
     },
     {
       "files": ["config/**/*", "scripts/**/*"],
@@ -326,7 +348,6 @@
         "max-params": "off",
         "no-await-in-loop": "off",
         "no-new": "off",
-        "typescript/no-explicit-any": "off",
         "unicorn/consistent-function-scoping": "off",
         "unicorn/prefer-set-has": "off",
         "unicorn/prefer-type-error": "off",
@@ -354,8 +375,7 @@
         "no-await-in-loop": "off",
         "s3/no-hardcoded-images": "off",
         "no-underscore-dangle": "off",
-        "naming/naming-convention": "off",
-        "typescript/no-explicit-any": "off"
+        "naming/naming-convention": "off"
       }
     },
     {
@@ -376,8 +396,7 @@
         "no-use-before-define": "off",
         "s3/no-hardcoded-images": "off",
         "no-underscore-dangle": "off",
-        "naming/naming-convention": "off",
-        "typescript/no-explicit-any": "off"
+        "naming/naming-convention": "off"
       }
     },
     {

@@ -232,13 +232,14 @@ class DeploymentVerifier {
         severity: "critical",
       });
     } catch (error: unknown) {
+      const stdout = error instanceof Error && "stdout" in error ? error.stdout : undefined;
       this.addCheck({
         name: "TypeScript Validation",
         category: "Build",
         passed: false,
         message: "TypeScript errors detected",
         severity: "critical",
-        details: (error as { stdout?: string }).stdout?.split("\n").slice(0, 5),
+        ...(typeof stdout === "string" ? { details: stdout.split("\n").slice(0, 5) } : {}),
       });
     }
   }
@@ -369,7 +370,7 @@ const targetEnv = process.argv[2] || "production";
 
 // Run verification
 const verifier = new DeploymentVerifier(targetEnv);
-verifier.run().catch((error) => {
+verifier.run().catch((error: unknown) => {
   console.error("Verification failed:", error);
   process.exit(1);
 });

@@ -212,9 +212,10 @@ describe("GitHub upstream contracts", () => {
       }),
     );
 
+    const message: unknown = expect.stringContaining("LOC statistics unavailable");
     await expect(fetchContributorStats("owner", "large-repo", "owner")).rejects.toMatchObject({
       name: "GitHubContributorStatsUnavailableError",
-      message: expect.stringContaining("LOC statistics unavailable"),
+      message,
     });
   });
 

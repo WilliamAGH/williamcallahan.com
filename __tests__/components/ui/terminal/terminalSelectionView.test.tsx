@@ -295,9 +295,10 @@ describe("SelectionView Component", () => {
       "button",
     );
 
-    // Click second option
+    const secondOption = options[1];
+    if (!secondOption) throw new Error("Expected a second selection option");
     act(() => {
-      fireEvent.click(options[1]);
+      fireEvent.click(secondOption);
     });
 
     expect(mockHandlers.onSelectAction).toHaveBeenCalledWith(mockItems[1]);
@@ -316,12 +317,13 @@ describe("SelectionView Component", () => {
       "button",
     );
 
-    // Hover over second option
+    const secondOption = options[1];
+    if (!secondOption) throw new Error("Expected a second selection option");
     act(() => {
-      fireEvent.mouseEnter(options[1]);
+      fireEvent.mouseEnter(secondOption);
     });
 
-    expect(options[1]).toHaveAttribute("aria-current", "true");
+    expect(secondOption).toHaveAttribute("aria-current", "true");
     expect(options[0]).not.toHaveAttribute("aria-current");
   });
 

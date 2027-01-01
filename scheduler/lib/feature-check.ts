@@ -17,7 +17,7 @@ import {
   aiChatResponseSchema,
   aiTokenResponseSchema,
 } from "@/types/schemas/ai-openai-compatible-client";
-import { searchAllResponseSchema } from "@/types/schemas/search";
+import { searchResponseSchema } from "@/types/schemas/search";
 
 const CHECK_TIMEOUT_MS = 60_000;
 
@@ -42,7 +42,7 @@ async function fetchOk(path: string, init: RequestInit): Promise<Response> {
 async function checkSearch(signal: AbortSignal): Promise<void> {
   const query = new URLSearchParams({ q: MEANING_ONLY_QUERY });
   const response = await fetchOk(`/api/search/all?${query}`, { signal });
-  const { results } = searchAllResponseSchema.parse(await response.json());
+  const { results } = searchResponseSchema.parse(await response.json());
   if (results.length === 0) throw new Error("search returned no results");
 }
 

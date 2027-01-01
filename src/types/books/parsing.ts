@@ -117,9 +117,9 @@ export interface TextChunk {
   /** Ending character offset in original text */
   endOffset: number;
   /** Optional chapter/section identifier */
-  chapterId?: string;
+  chapterId?: string | undefined;
   /** Optional chapter/section title */
-  chapterTitle?: string;
+  chapterTitle?: string | undefined;
 }
 
 /**
@@ -149,7 +149,7 @@ export interface ChunkingOptions {
   /**
    * Chapter/section title to attach to chunks
    */
-  chapterTitle?: string;
+  chapterTitle?: string | undefined;
 }
 
 // =============================================================================

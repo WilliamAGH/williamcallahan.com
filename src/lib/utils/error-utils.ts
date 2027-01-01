@@ -16,7 +16,7 @@ import { apiErrorResponseSchema } from "@/types/schemas/api";
  */
 export class BlogPostDataError extends Error {
   code = "BLOG_POST_DATA_ERROR";
-  slug?: string;
+  slug: string | undefined;
 
   constructor(message: string, slug?: string, cause?: unknown) {
     super(message);
@@ -97,8 +97,8 @@ export function safeStringifyValue(value: unknown): string {
  */
 export function getProperty(error: unknown, property: string): number | undefined {
   if (typeof error !== "object" || error === null || !(property in error)) return undefined;
-  const value = Reflect.get(error, property);
-  return typeof value === "number" ? value : undefined;
+  const propertyValue = (error as { [key: string]: unknown })[property];
+  return typeof propertyValue === "number" ? propertyValue : undefined;
 }
 
 // =============================================================================
@@ -326,12 +326,12 @@ export function createCategorizedError(
 
   // Extract status code if available
   if (typeof error === "object" && error !== null && "$metadata" in error) {
-    const metadata = Reflect.get(error, "$metadata");
+    const metadata = error.$metadata;
     if (typeof metadata === "object" && metadata !== null) {
-      const statusCode = Reflect.get(metadata, "httpStatusCode");
+      const { httpStatusCode: statusCode }: { httpStatusCode?: unknown } = metadata;
       if (typeof statusCode === "number") Object.assign(categorizedError, { statusCode });
     }
   }
 
-  return categorizedError satisfies CategorizedError;
+  return categorizedError;
 }

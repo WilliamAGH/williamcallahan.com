@@ -121,7 +121,7 @@ export function LogoImage({
   className = "",
   priority = false,
   needsInversion = false,
-}: LogoImageProps & { needsInversion?: boolean }): React.JSX.Element {
+}: LogoImageProps & { needsInversion?: boolean | undefined }): React.JSX.Element {
   const isDev = process.env.NODE_ENV === "development";
   const [imageError, setImageError] = useState(false);
   const [reloadKey, setReloadKey] = useState<number | null>(null);
@@ -280,7 +280,7 @@ export function OptimizedCardImage({
       sizes={sizes}
       quality={75}
       placeholder="blur"
-      blurDataURL={resolvedBlurDataURL}
+      {...(resolvedBlurDataURL === undefined ? {} : { blurDataURL: resolvedBlurDataURL })}
       className={`${objectFitClass} ${className}`}
       {...(preload ? { fetchPriority: "high" as const, loading: "eager" as const } : {})}
       {...(shouldBypassOptimizer(proxiedSrc) ? { unoptimized: true } : {})}

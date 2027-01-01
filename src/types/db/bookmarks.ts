@@ -50,8 +50,8 @@ export type BookmarkEmbeddingSelect = {
 };
 
 export type BookmarkEmbeddingBackfillOptions = {
-  batchSize?: number;
-  maxRows?: number;
+  batchSize?: number | undefined;
+  maxRows?: number | undefined;
   bookmarkIds?: string[];
   dryRun?: boolean;
   retryTransientFailures?: boolean;

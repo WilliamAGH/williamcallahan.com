@@ -11,7 +11,7 @@
  */
 
 import { investments } from "../data/investments";
-import type { Investment, InvestmentUrlValidationResult } from "@/types/investment";
+import type { Investment } from "@/types/investment";
 
 /**
  * Validate URL format using URL constructor (from web search results)
@@ -47,7 +47,7 @@ async function testUrlReachability(url: string): Promise<{
   status?: number;
   responseTime?: number;
   errorType?: string;
-  redirectUrl?: string;
+  redirectUrl?: string | undefined;
   hasSSL?: boolean;
 }> {
   const startTime = Date.now();
@@ -103,9 +103,7 @@ async function testUrlReachability(url: string): Promise<{
 /**
  * Validate a single investment URL
  */
-async function validateInvestmentUrl(
-  investment: Investment,
-): Promise<InvestmentUrlValidationResult> {
+async function validateInvestmentUrl(investment: Investment) {
   const website = investment.website;
 
   if (!website) {
@@ -164,11 +162,8 @@ function isActiveInvestment(investment: Investment): boolean {
 /**
  * Process investments in batches with concurrency control
  */
-async function processBatch(
-  pendingInvestments: Investment[],
-  concurrencyLimit: number,
-): Promise<InvestmentUrlValidationResult[]> {
-  const results: InvestmentUrlValidationResult[] = [];
+async function processBatch(pendingInvestments: Investment[], concurrencyLimit: number) {
+  const results: Awaited<ReturnType<typeof validateInvestmentUrl>>[] = [];
   const queue = [...pendingInvestments];
   const activePromises = new Set<Promise<void>>();
 

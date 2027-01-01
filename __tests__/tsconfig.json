@@ -23,35 +23,18 @@
     "jsx": "react-jsx",
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
-    "noImplicitAny": false,
-    "strictNullChecks": true,
-    "noUncheckedIndexedAccess": false,
-    "strict": true,
     "skipLibCheck": true
   },
+  // App and tooling sources enter through imports, not as additional test roots.
   "include": [
     "../next-env.d.ts",
-    "../config/**/*.ts",
-    "../src/*.ts",
-    "../src/app/**/*.ts",
-    "../src/app/**/*.tsx",
-    "../src/lib/**/*.ts",
-    "../src/lib/**/*.tsx",
-    "../src/components/**/*.ts",
-    "../src/components/**/*.tsx",
-    "../data/**/*.ts",
-    "../data/**/*.tsx",
-    "../src/hooks/**/*.ts",
-    "../src/hooks/**/*.tsx",
+    "../src/**/*.d.ts",
     "**/*.ts",
     "**/*.tsx",
+    "**/*.mts",
+    "**/*.cts",
     "**/*.js",
-    "**/*.jsx",
-    "../src/types/**/*.ts",
-    "../src/types/**/*.tsx",
-    "../src/test-utils/**/*.ts",
-    "../scripts/smoke-test-production.ts",
-    "../scripts/blog-render-smoke.ts"
+    "**/*.jsx"
   ],
   "exclude": ["node_modules", ".next", "out", "dist"]
 }

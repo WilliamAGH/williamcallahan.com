@@ -137,13 +137,12 @@ describe("Bookmarks Module (Simplified)", () => {
 
       // Verify fetch was called
       expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const headers: unknown = expect.objectContaining({ Accept: "application/json" });
       expect(fetchSpy).toHaveBeenCalledWith(
         expect.stringMatching(/\/api\/bookmarks$/),
         expect.objectContaining({
           method: "GET",
-          headers: expect.objectContaining({
-            Accept: "application/json",
-          }),
+          headers,
           cache: "no-store",
         }),
       );

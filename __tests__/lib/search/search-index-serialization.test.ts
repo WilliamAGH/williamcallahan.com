@@ -12,7 +12,7 @@ import MiniSearch from "minisearch";
 import { loadIndexFromJSON } from "@/lib/search/index-builder";
 import { searchContent } from "@/lib/search/search-content";
 import type { IndexFieldConfig } from "@/types/search";
-import type { SerializedIndex } from "@/types/schemas/search";
+import { serializedIndexSchema, type SerializedIndex } from "@/types/schemas/search";
 
 describe("Search Index Serialization", () => {
   // Sample data for creating test indexes
@@ -79,13 +79,13 @@ describe("Search Index Serialization", () => {
     });
 
     it("should preserve searchOptions when config is provided", () => {
-      const config: IndexFieldConfig<(typeof sampleDocuments)[0]> = {
+      const config = {
         fields: ["title", "description"],
         storeFields: ["id", "title", "description"],
         idField: "id",
         boost: { title: 2 },
         fuzzy: 0.1,
-      };
+      } satisfies IndexFieldConfig<(typeof sampleDocuments)[0]>;
 
       const originalIndex = new MiniSearch<(typeof sampleDocuments)[0]>({
         fields: config.fields,
@@ -112,8 +112,8 @@ describe("Search Index Serialization", () => {
       const originalResults = originalIndex.search("React");
       const loadedResults = loadedIndex.search("React");
 
-      expect(loadedResults.map((result) => result.id)).toEqual(
-        originalResults.map((result) => result.id),
+      expect(loadedResults.map((result): unknown => result.id)).toEqual(
+        originalResults.map((result): unknown => result.id),
       );
       loadedResults.forEach((result, index) => {
         const originalScore = originalResults[index]?.score ?? 0;
@@ -129,7 +129,9 @@ describe("Search Index Serialization", () => {
       // 2. serializer calls JSON.stringify (object -> string)
       // 3. database stores the string/object payload
       // 4. reader returns JSON.parse-equivalent object
-      const storageRoundTrip = JSON.parse(JSON.stringify(originalIndex.toJSON()));
+      const storageRoundTrip = serializedIndexSchema.shape.index.parse(
+        JSON.parse(JSON.stringify(originalIndex.toJSON())),
+      );
 
       const serializedIndex: SerializedIndex = {
         index: storageRoundTrip, // Object restored from persisted payload
@@ -190,7 +192,7 @@ describe("Search Index Serialization", () => {
       const s3Content = JSON.stringify(buildResult, null, 2);
 
       // Simulate S3 read (parse)
-      const parsedContent = JSON.parse(s3Content) as SerializedIndex;
+      const parsedContent = serializedIndexSchema.parse(JSON.parse(s3Content));
 
       // After S3 read, index is an OBJECT (because JSON.parse recursively parses)
       expect(typeof parsedContent.index).toBe("object");
@@ -216,7 +218,7 @@ describe("Search Index Serialization", () => {
       };
 
       // S3 write -> S3 read
-      const afterS3 = JSON.parse(JSON.stringify(buildResult)) as SerializedIndex;
+      const afterS3 = serializedIndexSchema.parse(JSON.parse(JSON.stringify(buildResult)));
 
       // Load should work without "[object Object]" error
       const loadedIndex = loadIndexFromJSON<(typeof sampleDocuments)[0]>(afterS3);
@@ -293,7 +295,7 @@ describe("Search Index Serialization", () => {
 
       // Simulate S3 round-trip
       const serializedIndex: SerializedIndex = {
-        index: JSON.parse(JSON.stringify(index.toJSON())),
+        index: serializedIndexSchema.shape.index.parse(JSON.parse(JSON.stringify(index.toJSON()))),
         metadata: {
           itemCount: manyDocs.length,
           buildTime: new Date().toISOString(),
@@ -317,7 +319,7 @@ describe("Search Index Serialization", () => {
 
       // Simulate S3 round-trip
       const serializedIndex: SerializedIndex = {
-        index: JSON.parse(JSON.stringify(index.toJSON())),
+        index: serializedIndexSchema.shape.index.parse(JSON.parse(JSON.stringify(index.toJSON()))),
         metadata: {
           itemCount: specialCharDocs.length,
           buildTime: new Date().toISOString(),

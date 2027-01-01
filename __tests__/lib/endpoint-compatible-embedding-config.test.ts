@@ -299,7 +299,8 @@ describe("embedTextsWithEndpointCompatibleModel", () => {
       }).catch((error: unknown) => error);
       await vi.runAllTimersAsync();
       const error = await outcome;
-      expect(error).toMatchObject({ status, message: expect.stringContaining(`HTTP ${status}`) });
+      const messageMatcher: unknown = expect.stringContaining(`HTTP ${status}`);
+      expect(error).toMatchObject({ status, message: messageMatcher });
       expect(getEndpointCompatibleEmbeddingRetryAfterMilliseconds(error)).toBe(60_000);
       expect(fetchMock).toHaveBeenCalledOnce();
     } finally {

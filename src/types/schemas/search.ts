@@ -7,6 +7,13 @@
  */
 
 import { z } from "zod/v4";
+import { bookSchema } from "./book";
+
+// MiniSearch uses the book index's text extractor for stored fields too.
+export const indexedBookFieldsSchema = bookSchema
+  .pick({ id: true, title: true })
+  .partial({ title: true })
+  .extend({ authors: z.union([z.string(), z.array(z.unknown())]).nullish() });
 
 export const searchQueryValidationResultSchema = z.discriminatedUnion("isValid", [
   z
@@ -266,8 +273,7 @@ export const searchResultSchema = z.object({
 export type SearchResult = z.infer<typeof searchResultSchema>;
 
 export const searchResultsSchema = z.array(searchResultSchema);
-
-export const searchAllResponseSchema = z.object({ results: searchResultsSchema });
+export const searchResponseSchema = z.object({ results: searchResultsSchema });
 
 export type SearchResults = z.infer<typeof searchResultsSchema>;
 

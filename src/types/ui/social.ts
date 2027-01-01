@@ -17,9 +17,9 @@ export interface SocialIcon {
 }
 
 export interface BaseIconProps extends React.SVGProps<SVGSVGElement> {
-  className?: string;
+  className?: string | undefined;
   viewBox?: string;
-  "aria-label"?: string;
+  "aria-label"?: string | undefined;
 }
 
 export interface SocialIconsProps {

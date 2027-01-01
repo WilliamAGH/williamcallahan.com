@@ -154,8 +154,8 @@ describe("Domain Utilities", () => {
     });
 
     it("should handle non-string inputs", () => {
-      expect(titleToSlug(null as unknown as string)).toBe("");
-      expect(titleToSlug(undefined as unknown as string)).toBe("");
+      expect(titleToSlug(null)).toBe("");
+      expect(titleToSlug(undefined)).toBe("");
     });
 
     it("should truncate at max length (default 60)", () => {

@@ -5,7 +5,6 @@
  * with idempotent behavior (same URL = same view)
  */
 
-import type { Mock } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { useRouter, usePathname } from "next/navigation";
 import { BookmarksWithPagination } from "@/components/features/bookmarks/bookmarks-with-pagination.client";
@@ -15,6 +14,10 @@ import type { UsePaginationReturn } from "@/types/ui/pagination";
 
 type AppRouter = ReturnType<typeof useRouter>;
 type BookmarkPagination = UsePaginationReturn<UnifiedBookmark>;
+
+const mockUseRouter = vi.mocked(useRouter, { partial: true });
+const mockUsePathname = vi.mocked(usePathname);
+const mockUsePagination = vi.mocked(usePagination);
 
 // Mock next/navigation
 vi.mock("next/navigation", () => ({
@@ -69,15 +72,15 @@ describe("Tag Navigation with Pagination", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    (useRouter as Mock).mockReturnValue({
+    mockUseRouter.mockReturnValue({
       push: mockPush,
       refresh: vi.fn<AppRouter["refresh"]>(),
     });
 
-    (usePathname as Mock).mockReturnValue("/bookmarks");
+    mockUsePathname.mockReturnValue("/bookmarks");
 
     // Default pagination hook mock
-    (usePagination as Mock).mockReturnValue({
+    mockUsePagination.mockReturnValue({
       items: mockBookmarks,
       currentPage: 1,
       totalPages: 3,
@@ -183,7 +186,7 @@ describe("Tag Navigation with Pagination", () => {
     });
 
     it("should navigate back to /bookmarks when tag is cleared", async () => {
-      (usePathname as Mock).mockReturnValue("/bookmarks/tags/react");
+      mockUsePathname.mockReturnValue("/bookmarks/tags/react");
 
       render(
         <BookmarksWithPagination
@@ -205,7 +208,7 @@ describe("Tag Navigation with Pagination", () => {
 
     it("should reset to page 1 when selecting a tag", async () => {
       // Start on page 3
-      (usePagination as Mock).mockReturnValue({
+      mockUsePagination.mockReturnValue({
         items: mockBookmarks,
         currentPage: 3,
         totalPages: 5,
@@ -240,7 +243,7 @@ describe("Tag Navigation with Pagination", () => {
 
   describe("URL-based Pagination", () => {
     it("should render pagination info when there are multiple pages", () => {
-      (usePathname as Mock).mockReturnValue("/bookmarks/tags/react");
+      mockUsePathname.mockReturnValue("/bookmarks/tags/react");
 
       render(
         <BookmarksWithPagination
@@ -317,10 +320,11 @@ describe("Tag Navigation with Pagination", () => {
       );
 
       // Get initial hook call
-      const firstCall = (usePagination as Mock).mock.calls[0][0];
+      const firstCall = mockUsePagination.mock.calls[0]?.[0];
+      if (!firstCall) throw new Error("Expected pagination options on initial render");
 
       // Clear mock and re-render (simulating page refresh)
-      (usePagination as Mock).mockClear();
+      mockUsePagination.mockClear();
 
       rerender(
         <BookmarksWithPagination
@@ -334,12 +338,12 @@ describe("Tag Navigation with Pagination", () => {
       );
 
       // Should call hook with exact same parameters
-      const secondCall = (usePagination as Mock).mock.calls[0][0];
+      const secondCall = mockUsePagination.mock.calls[0]?.[0];
       expect(secondCall).toEqual(firstCall);
     });
 
     it("should not lose tag filter when component re-renders", async () => {
-      (usePathname as Mock).mockReturnValue("/bookmarks/tags/react");
+      mockUsePathname.mockReturnValue("/bookmarks/tags/react");
 
       const { rerender } = render(
         <BookmarksWithPagination
@@ -391,7 +395,7 @@ describe("Tag Navigation with Pagination", () => {
         },
       ];
 
-      (usePagination as Mock).mockReturnValue({
+      mockUsePagination.mockReturnValue({
         items: bookmarksWithSpecialTags,
         currentPage: 1,
         totalPages: 1,
@@ -422,7 +426,7 @@ describe("Tag Navigation with Pagination", () => {
     });
 
     it("should handle empty results for tag filter", () => {
-      (usePagination as Mock).mockReturnValue({
+      mockUsePagination.mockReturnValue({
         items: [],
         currentPage: 1,
         totalPages: 0,

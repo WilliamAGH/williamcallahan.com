@@ -18,7 +18,7 @@ export function getLogoSourcePriority(): LogoSourcePriority[] {
   // Define sources in priority order: high-quality direct → standard direct → third-party
   const rawSources: Array<{
     name: LogoSource;
-    urlFn?: (d: string) => string;
+    urlFn: LogoSourcePriority["urlFn"] | undefined;
     size: string;
   }> = [
     // High-quality direct icons

@@ -115,7 +115,7 @@ export interface WindowProps<T = unknown> extends BaseComponentProps {
   /** Child content */
   children?: ReactNode;
   /** Optional slug used for display in window title bar */
-  titleSlug?: string;
+  titleSlug?: string | undefined;
   /** Explicit window title overriding generic title (used in bookmarks window) */
   windowTitle?: string;
   /** Explicit unique window identifier */
@@ -129,11 +129,11 @@ export interface PaginationProps {
   /** Current page number */
   currentPage?: number;
   /** Total number of pages */
-  totalPages?: number;
+  totalPages?: number | undefined;
   /** Items per page */
-  itemsPerPage?: number;
+  itemsPerPage?: number | undefined;
   /** Total item count */
-  totalCount?: number;
+  totalCount?: number | undefined;
 }
 
 /**

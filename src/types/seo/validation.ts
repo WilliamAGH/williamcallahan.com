@@ -12,9 +12,9 @@ export interface OGImageValidation {
 
 export interface OGImage {
   url: string;
-  width?: number;
-  height?: number;
-  alt?: string;
+  width?: number | undefined;
+  height?: number | undefined;
+  alt?: string | undefined;
 }
 
 export interface OGMetadata {
@@ -23,8 +23,8 @@ export interface OGMetadata {
   url: string;
   type: string;
   images: OGImage[];
-  siteName?: string;
-  locale?: string;
+  siteName?: string | undefined;
+  locale?: string | undefined;
 }
 
 /**

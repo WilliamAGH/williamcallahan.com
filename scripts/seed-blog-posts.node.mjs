@@ -14,20 +14,24 @@ import { withDatabase } from "./lib/with-database.node.mjs";
 
 const PREFIX = "[seed-blog-posts]";
 
+/** @param {string} flag */
 function hasFlag(flag) {
   return process.argv.slice(2).includes(flag);
 }
 
+/** @param {string} postsDirectory @param {string[]} fileNames */
 async function readBlogPostInputs(postsDirectory, fileNames) {
   return Promise.all(
     fileNames.map(async (fileName) => {
       const source = await fs.readFile(path.join(postsDirectory, fileName), "utf8");
+      /** @type {{ content: string, data: unknown }} */
       const { content, data } = matter(source);
       return blogPostInputSchema.parse({ frontmatter: data, rawContent: content });
     }),
   );
 }
 
+/** @param {import("../src/types/schemas/blog-frontmatter.ts").BlogPostInput[]} posts */
 async function upsertValidatedBlogPosts(posts) {
   return withDatabase(async () => {
     const { upsertBlogPosts } = await import("../src/lib/db/mutations/blog-posts.ts");

@@ -11,7 +11,7 @@ export interface MacOSWindowProps {
   /** Window content */
   children: ReactNode;
   /** Window title */
-  title?: string;
+  title?: string | undefined;
   /** Whether window is active/focused */
   isActive?: boolean;
   /** Whether window can be closed */
@@ -21,14 +21,14 @@ export interface MacOSWindowProps {
   /** Whether window can be maximized */
   maximizable?: boolean;
   /** Close callback */
-  onClose?: () => void;
+  onClose?: (() => void) | undefined;
   /** Minimize callback */
-  onMinimize?: () => void;
+  onMinimize?: (() => void) | undefined;
   /** Maximize callback */
-  onMaximize?: () => void;
+  onMaximize?: (() => void) | undefined;
   /** Custom CSS classes */
   className?: string;
-  isMaximized?: boolean;
+  isMaximized?: boolean | undefined;
   /** Whether the window should clip overflowing content. Defaults to true. */
   clipContent?: boolean;
 }
@@ -40,13 +40,13 @@ export interface WindowTab {
 
 export interface MacOSWindowExtendedProps extends MacOSWindowProps {
   contentClassName?: string;
-  tabs?: WindowTab[];
-  activeTabId?: string;
-  onTabClick?: (id: string) => void;
+  tabs?: WindowTab[] | undefined;
+  activeTabId?: string | undefined;
+  onTabClick?: ((id: string) => void) | undefined;
   /** To control traffic light appearance */
   showTrafficLights?: boolean;
   /** Whether window is maximized */
-  isMaximized?: boolean;
+  isMaximized?: boolean | undefined;
 }
 
 export interface WindowControlsProps {
@@ -59,17 +59,17 @@ export interface WindowControlsProps {
   /** Whether maximize button is enabled */
   maximizable?: boolean;
   /** Close callback */
-  onClose?: () => void;
+  onClose?: (() => void) | undefined;
   /** Minimize callback */
-  onMinimize?: () => void;
+  onMinimize?: (() => void) | undefined;
   /** Maximize callback */
-  onMaximize?: () => void;
+  onMaximize?: (() => void) | undefined;
   /** Additional CSS classes to apply to the container */
   className?: string;
   /** Size variant for responsive controls */
   size?: "sm" | "md" | "lg";
   /** Flag to indicate if window is currently maximized (affects button icon) */
-  isMaximized?: boolean;
+  isMaximized?: boolean | undefined;
 }
 
 export interface ImageWindowProps extends ImageProps {

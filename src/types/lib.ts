@@ -185,7 +185,7 @@ export interface MonitoredAsyncOperation {
   endTime?: number;
   status: "pending" | "completed" | "failed" | "timeout";
   error?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, unknown> | undefined;
 }
 
 // =============================================================================
@@ -411,11 +411,11 @@ export interface DataFetchOperationSummary {
   success: boolean;
   operation: string;
   itemsProcessed?: number;
-  error?: string;
+  error?: string | undefined;
   duration?: number;
   // Optional standardized fields for bookmarks refresh parity
-  changeDetected?: boolean;
-  lastFetchedAt?: number;
+  changeDetected?: boolean | undefined;
+  lastFetchedAt?: number | undefined;
 }
 
 // =============================================================================

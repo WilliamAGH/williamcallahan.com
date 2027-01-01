@@ -119,7 +119,7 @@ export interface ValidatedLogoMetadata {
  */
 export interface LogoResult extends BaseMediaResult {
   /** Public URL for the logo (typically original source URL) */
-  url?: string | null;
+  url?: string | null | undefined;
   /** Source service that provided the logo */
   source: LogoSource;
   /** Where the logo was retrieved from in this request */
@@ -180,7 +180,7 @@ export interface LogoDebugDetail {
     type: "hash" | "s3-check" | "external-fetch" | "s3-list";
     details: string;
     result: "success" | "failed";
-    error?: string;
+    error?: string | undefined;
   }[];
   s3Results?: {
     totalLogos: number;
@@ -193,8 +193,8 @@ export interface LogoDebugDetail {
   };
   finalResult: {
     found: boolean;
-    source?: string;
-    cdnUrl?: string;
-    error?: string;
+    source?: string | undefined;
+    cdnUrl?: string | undefined;
+    error?: string | undefined;
   };
 }
